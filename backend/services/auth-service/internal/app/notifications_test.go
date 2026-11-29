@@ -61,6 +61,10 @@ func TestNotificationIssuerBinding(t *testing.T) {
 		t.Fatal("inconsistent notification issuer accepted")
 	}
 	cfg.Login.Provider.Issuer = cfg.NotificationEvents.Publisher.Issuer
+	cfg.Registration.Enabled = true
+	cfg.Registration.Admin.BaseURL = "https://keycloak-internal.test"
+	cfg.Registration.Admin.Realm = "outbox-test"
+	cfg.Registration.Admin.Issuer = cfg.NotificationEvents.Publisher.Issuer
 	bound, err := cfg.prepareNotificationEvents()
 	if err != nil || bound.Login.NotificationIssuer != cfg.Login.Provider.Issuer {
 		t.Fatal("native login hook was not enabled")

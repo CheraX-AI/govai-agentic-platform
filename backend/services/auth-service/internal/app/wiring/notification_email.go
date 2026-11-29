@@ -16,7 +16,7 @@ import (
 func NotificationEmailObserver(
 	ctx context.Context, cfg config.Registration, pool *pgxpool.Pool, issuer string,
 ) (*notificationevents.EmailObserver, func(), error) {
-	if !cfg.Enabled || issuer != cfg.Admin.BaseURL+"/realms/"+cfg.Admin.Realm {
+	if !cfg.Enabled || issuer != cfg.Admin.IssuerURL() {
 		return nil, nil, notificationevents.ErrConfiguration
 	}
 	transport, err := newKeycloakTransport(cfg.CAFile)

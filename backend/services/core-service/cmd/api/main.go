@@ -16,6 +16,7 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/config"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/database"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -64,6 +65,21 @@ func run() error {
 	}
 
 	defer verifier.Close()
+
+	// core's database stays for its own features (agent-service owns conversations):
+	// refuse to start without a migrated database and a least-privileged runtime login.
+	startup, cancelStartup := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelStartup()
+	pool, err := database.Open(startup, c.DatabaseURL)
+	if err != nil {
+		return err
+	}
+
+	defer pool.Close()
+	if err := database.Ready(startup, pool); err != nil {
+		return err
+	}
+
 	gin.SetMode(gin.ReleaseMode)
 	agentConfig, err := config.LoadAgent(c.RequestTimeout)
 	if err != nil {

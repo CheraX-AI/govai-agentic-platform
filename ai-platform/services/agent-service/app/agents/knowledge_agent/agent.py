@@ -1,4 +1,4 @@
-"""The Knowledge Agent: retrieves documents, asks the LLM, and returns the answer with cited sources."""
+"""The Knowledge Agent: retrieves documents, asks the LLM, and returns an answer that does not name its sources."""
 
 import logging
 import re
@@ -11,8 +11,10 @@ from app.agents.knowledge_agent.prompts import (
     build_rag_messages,
     build_trace_config,
 )
-from app.agents.knowledge_agent.schemas import KnowledgeAnswer, SourceReference
+from app.agents.knowledge_agent.rewrite import rewrite_question
+from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.agents.knowledge_agent.validation import clean_question
+from app.llm.exceptions import LLMError
 from app.llm.provider import invoke_llm, load_llm_provider
 from app.tools.knowledge_rag_client import create_rag_client
 
@@ -20,8 +22,8 @@ logger = logging.getLogger(__name__)
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
-# A citation in the answer text, e.g. [2]
-CITATION_PATTERN = re.compile(r"\[(\d+)\]")
+# A document number the model may still write, e.g. [2] or [1, 3], with the space before it
+CITATION_PATTERN = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
 
 
 # Agent
@@ -35,16 +37,19 @@ class KnowledgeAgent:
         self.rag_client = rag_client
         self.service_scope = service_scope
 
-    def answer(self, question, request_id=None):
-        """Answer one question.
+    def answer(self, question, request_id=None, history=()):
+        """Answer one question; history is the earlier conversation, oldest first.
 
         Raises InvalidQuestionError for an empty, too short, or too long question
         (before any service is called), a KnowledgeServiceError when the
         documents cannot be retrieved, and an LLMError when the model fails, so an
         answer is never made without the documents.
         """
-    
+
         question = clean_question(question)
+
+        # Turn a follow-up such as "what about the fee?" into a full question before searching
+        question = rewrite_question(self.provider, question, history, request_id=request_id)
 
         # Find the matching chunks, limited to the scope's department and service if it has them
         sources = self.rag_client.retrieve(
@@ -56,35 +61,38 @@ class KnowledgeAgent:
 
         # Nothing was found: say so, without asking the model
         if not sources:
-            answer = self.build_answer(INSUFFICIENT_INFORMATION_REPLY, [])
-            self.log_answer(request_id, retrieved=0, cited=0)
+            answer = self.build_answer(INSUFFICIENT_INFORMATION_REPLY)
+            self.log_answer(request_id, retrieved=0)
             return answer
 
         # Build the prompt and ask the model, labelled for LangSmith
         messages = build_rag_messages(question, sources, self.service_scope)
         answer_text = invoke_llm(self.provider, messages, config=build_trace_config(self.service_scope))
 
-        # Keep only the documents the answer cites
-        answer = self.build_answer(answer_text, cited_references(answer_text, sources))
-        self.log_answer(request_id, retrieved=len(sources), cited=len(answer.sources))
+        # Citizens are not shown where the answer came from, so drop any document numbers
+        answer_text = remove_citations(answer_text)
+        if not answer_text:
+            raise LLMError("The model returned only document numbers")
+
+        answer = self.build_answer(answer_text)
+        self.log_answer(request_id, retrieved=len(sources))
 
         return answer
 
     # Helper methods
 
-    def build_answer(self, answer_text, sources):
+    def build_answer(self, answer_text):
 
         # The answer with the scope and prompt version that produced it
         answer = KnowledgeAnswer(
             answer=answer_text,
-            sources=sources,
             scope=self.service_scope.scope_id,
             prompt_version=PROMPT_VERSION,
         )
 
         return answer
 
-    def log_answer(self, request_id, retrieved, cited):
+    def log_answer(self, request_id, retrieved):
 
         # Log the outcome without the question or answer text
         logger.info(
@@ -93,7 +101,6 @@ class KnowledgeAgent:
                 "request_id": request_id,
                 "scope": self.service_scope.scope_id,
                 "retrieved": retrieved,
-                "cited": cited,
             },
         )
 
@@ -101,12 +108,12 @@ class KnowledgeAgent:
 # Public functions
 
 def create_knowledge_agent(env_file=ENV_FILE):
-    """Build the Knowledge Agent with the RAG client and the NVIDIA LLM from .env."""
+    """Build the Knowledge Agent with the RAG client and the Azure OpenAI LLM from .env."""
 
     # The RAG client first: it needs no connection to be created
     rag_client = create_rag_client(env_file=env_file)
 
-    # The NVIDIA chat model
+    # The Azure OpenAI chat model
     provider = load_llm_provider(env_file=env_file)
 
     agent = KnowledgeAgent(provider=provider, rag_client=rag_client)
@@ -114,27 +121,10 @@ def create_knowledge_agent(env_file=ENV_FILE):
     return agent
 
 
-def cited_references(answer_text, sources):
-    """The sources cited as [n] in the answer, in citation-number order."""
+def remove_citations(answer_text):
+    """Remove document numbers such as [1] or [1, 3] from the answer text."""
 
-    # Collect the cited numbers that match a retrieved source
-    cited_numbers = set()
-    for match in CITATION_PATTERN.finditer(answer_text):
-        number = int(match.group(1))
-        if 1 <= number <= len(sources):
-            cited_numbers.add(number)
+    # Drop each marker with the space before it, so no gap is left before punctuation
+    cleaned = CITATION_PATTERN.sub("", answer_text).strip()
 
-    # Describe each cited source by its title, file, and page
-    references = []
-    for number in sorted(cited_numbers):
-        source = sources[number - 1]
-        references.append(
-            SourceReference(
-                number=number,
-                document_title=source.document_title,
-                source_file=source.source_file,
-                page_number=source.page_number,
-            )
-        )
-
-    return references
+    return cleaned

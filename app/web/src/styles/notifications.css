@@ -20,6 +20,9 @@
 }
 
 .notification-disclosure { position: relative; }
+.notification-popover, .notification-detail { color-scheme: light; }
+[data-theme='dark'] .application-layout:not(.notification-light)
+  .notification-popover .shell-icon { filter: none; }
 .notification-bell {
   position: relative;
   display: grid;

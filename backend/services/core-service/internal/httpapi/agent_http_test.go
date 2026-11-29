@@ -103,9 +103,19 @@ func TestAgentHTTPResponseBoundary(t *testing.T) {
 			f := newFixture(t)
 			var calls atomic.Int32
 			var upstreamRequestID atomic.Value
+			var upstreamCitizen atomic.Value
 			upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				upstreamRequestID.Store(r.Header.Get("X-Request-ID"))
+				upstreamCitizen.Store(r.Header.Get("X-GovAI-Citizen"))
+				// A new conversation: only the question is in the body; the agent creates the ID
+				var sent map[string]string
+				if json.NewDecoder(r.Body).Decode(&sent) != nil ||
+					len(sent) != 1 ||
+					sent["message"] != "private-question" {
+					t.Error("unexpected agent request body")
+				}
+
 				if r.Header.Get("Authorization") != "Bearer synthetic-service-key" ||
 					r.Header.Get("Cookie") != "" {
 					t.Error("incorrect upstream credentials")
@@ -144,7 +154,12 @@ func TestAgentHTTPResponseBoundary(t *testing.T) {
 			}
 
 			defer agent.Close()
-			f.router, err = httpapi.NewRouter(f.verifier, agent, slog.New(slog.NewJSONHandler(f.logs, nil)), httpapi.Settings{})
+			f.router, err = httpapi.NewRouter(
+				f.verifier,
+				agent,
+				slog.New(slog.NewJSONHandler(f.logs, nil)),
+				httpapi.Settings{},
+			)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,11 +186,17 @@ func TestAgentHTTPResponseBoundary(t *testing.T) {
 				t.Fatal("request ID not forwarded to the agent")
 			}
 
+			// The verified token subject goes to the agent, which owns conversations
+			if upstreamCitizen.Load() != "synthetic-subject" {
+				t.Fatal("citizen not forwarded to the agent")
+			}
+
 			if tc.status == 200 {
 				var got chatcontract.Reply
 				if json.Unmarshal(r.Body.Bytes(), &got) != nil ||
 					got.Answer != "Synthetic answer only." ||
-					got.Sources == nil {
+					got.Sources == nil ||
+					got.ConversationID != "" {
 					t.Fatal("response contract mismatch")
 				}
 

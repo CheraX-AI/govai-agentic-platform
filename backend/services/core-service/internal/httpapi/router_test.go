@@ -22,20 +22,23 @@ import (
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
 )
 
 type fakeAgent struct {
-	calls     int
-	message   string
-	reply     chatcontract.Reply
-	err       error
-	panicCall bool
+	calls          int
+	message        string
+	conversationID string
+	reply          chatcontract.Reply
+	err            error
+	panicCall      bool
 }
 
 func (f *fakeAgent) Ask(ctx context.Context, q chatcontract.Question) (chatcontract.Reply, error) {
 	f.calls++
 	f.message = q.Text()
+	f.conversationID = q.ConversationID()
 	if f.panicCall {
 		panic("private upstream details")
 	}
@@ -105,7 +108,14 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
-	return &fixture{verifier: verifier, router: router, key: key, issuer: issuer, agent: agent, logs: logs}
+	return &fixture{
+		verifier: verifier,
+		router:   router,
+		key:      key,
+		issuer:   issuer,
+		agent:    agent,
+		logs:     logs,
+	}
 }
 
 func (f *fixture) token(t *testing.T, overrides map[string]any) string {
@@ -367,7 +377,12 @@ func checkConcurrencyBound(t *testing.T, settings httpapi.Settings, limit int) {
 	agent := &blockingAgent{started: make(chan struct{}, limit), release: make(chan struct{})}
 	var release sync.Once
 	defer release.Do(func() { close(agent.release) })
-	router, err := httpapi.NewRouter(f.verifier, agent, slog.New(slog.NewJSONHandler(io.Discard, nil)), settings)
+	router, err := httpapi.NewRouter(
+		f.verifier,
+		agent,
+		slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		settings,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,5 +417,59 @@ func checkConcurrencyBound(t *testing.T, settings httpapi.Settings, limit int) {
 		case <-time.After(3 * time.Second):
 			t.Fatal("admitted requests did not finish")
 		}
+	}
+}
+
+// agent-service owns conversations; core only forwards the citizen's ID and maps the agent's answer.
+func TestConversationIDGoesToTheAgentUnchanged(t *testing.T) {
+	f := newFixture(t)
+	id := "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"
+	f.agent.reply.ConversationID = id
+	r := f.send(f.token(t, nil), `{"message":"hello","conversation_id":"`+id+`"}`)
+	var reply chatcontract.Reply
+	if r.Code != 200 || f.agent.conversationID != id || json.Unmarshal(r.Body.Bytes(), &reply) != nil || reply.ConversationID != id {
+		t.Fatal("conversation ID not passed through")
+	}
+}
+
+func TestNewConversationIDComesFromTheAgent(t *testing.T) {
+	f := newFixture(t)
+	f.agent.reply.ConversationID = "01936f3e-7b2a-7c4d-9e5f-0a1b2c3d4e5f"
+	r := f.send(f.token(t, nil), `{"message":"hello"}`)
+	var reply chatcontract.Reply
+	if r.Code != 200 || f.agent.conversationID != "" || json.Unmarshal(r.Body.Bytes(), &reply) != nil ||
+		reply.ConversationID != "01936f3e-7b2a-7c4d-9e5f-0a1b2c3d4e5f" {
+		t.Fatal("agent conversation ID not returned")
+	}
+}
+
+func TestAgentConversationErrorsAreMapped(t *testing.T) {
+	f := newFixture(t)
+	token := f.token(t, nil)
+	body := `{"message":"hello","conversation_id":"3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"}`
+	for _, tc := range []struct {
+		err          error
+		status       int
+		code, header string
+	}{
+		{chat.ErrNotFound, 404, "conversation_not_found", ""},
+		{chat.ErrBusy, 503, "chat_busy", "2"},
+	} {
+		f.agent.err = tc.err
+		r := f.send(token, body)
+		var got map[string]string
+		if r.Code != tc.status || json.Unmarshal(r.Body.Bytes(), &got) != nil || got["code"] != tc.code ||
+			r.Header().Get("Retry-After") != tc.header {
+			t.Fatalf("%v not mapped: status=%d", tc.err, r.Code)
+		}
+	}
+}
+
+func TestReplyInAnotherConversationIsRejected(t *testing.T) {
+	f := newFixture(t)
+	f.agent.reply.ConversationID = "01936f3e-7b2a-7c4d-9e5f-0a1b2c3d4e5f"
+	r := f.send(f.token(t, nil), `{"message":"hello","conversation_id":"3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"}`)
+	if r.Code != 502 {
+		t.Fatal("answer for another conversation accepted")
 	}
 }

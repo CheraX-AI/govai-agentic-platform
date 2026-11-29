@@ -5,6 +5,7 @@ import type { ApplicationPage } from './Sidebar'
 import { ContentContainer } from './ContentContainer'
 import { TopBar } from './TopBar'
 import '../../styles/application.css'
+import '../../styles/theme-dark.css'
 
 export function ApplicationLayout({
   page,
@@ -64,8 +65,13 @@ export function ApplicationLayout({
     return () => media.removeEventListener('change', onResize)
   }, [])
 
+  const notificationPage = page === 'notifications' || page === 'notification-settings'
+
   return (
-    <div className="application-layout">
+    <div className={notificationPage
+      ? 'application-layout notification-light'
+      : 'application-layout'}
+    >
       <a
         className="skip-link"
         href="#application-content"

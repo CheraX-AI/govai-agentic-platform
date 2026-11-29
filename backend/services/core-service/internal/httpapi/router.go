@@ -28,7 +28,8 @@ type Settings struct {
 	MaxConcurrent int           // chats answered at the same time, all users (default 8, 1-64)
 }
 
-// NewRouter protects chat requests and applies shared request limits.
+// NewRouter protects chat requests and applies shared request limits. It stores
+// nothing: agent-service owns conversations and their messages.
 func NewRouter(
 	verifier *authn.Verifier,
 	agent chat.Agent,
@@ -167,7 +168,8 @@ func NewRouter(
 		authn.RequireVerifiedEmail(),
 		authn.RequireRole("citizen"),
 		func(c *gin.Context) {
-			if _, ok := authn.Current(c); !ok {
+			identity, ok := authn.Current(c)
+			if !ok {
 				fail(c, 401, "unauthorized", "Authentication required.")
 				return
 			}
@@ -211,9 +213,12 @@ func NewRouter(
 			defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
 			question, err := chatcontract.Parse(c.Request.Body)
 			if err != nil {
-				if errors.Is(err, chatcontract.ErrTooLarge) {
+				switch {
+				case errors.Is(err, chatcontract.ErrTooLarge):
 					fail(c, 413, "request_too_large", "Question exceeds the request limit.")
-				} else {
+				case errors.Is(err, chatcontract.ErrInvalidConversationID):
+					fail(c, 400, "invalid_conversation_id", "conversation_id must be a lowercase UUID.")
+				default:
 					fail(c, 400, "invalid_message", "Provide a nonempty message of at most 4000 characters.")
 				}
 
@@ -226,16 +231,32 @@ func NewRouter(
 				return
 			}
 
+			// agent-service owns conversations: it creates the ID or checks that this
+			// citizen owns it, using the verified token subject, never a client value.
+			ctx = chat.WithCitizen(ctx, identity.Subject)
 			reply, err := agent.Ask(ctx, question)
 			if err != nil || ctx.Err() != nil {
-				if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				switch {
+				case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 					fail(c, 504, "chat_timeout", "Chat request timed out.")
-				} else if errors.Is(err, chat.ErrResponse) {
+				// Unknown and other citizens' IDs both get 404, so IDs cannot be probed
+				case errors.Is(err, chat.ErrNotFound):
+					fail(c, 404, "conversation_not_found", "Conversation not found.")
+				case errors.Is(err, chat.ErrBusy):
+					c.Header("Retry-After", "2")
+					fail(c, 503, "chat_busy", "This message is still being answered. Try again shortly.")
+				case errors.Is(err, chat.ErrResponse):
 					fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
-				} else {
+				default:
 					fail(c, 503, "chat_unavailable", "Chat temporarily unavailable. Try again later.")
 				}
 
+				return
+			}
+
+			// An agent that answers in a different conversation than the one asked about is broken
+			if requested := question.ConversationID(); requested != "" && reply.ConversationID != requested {
+				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
 				return
 			}
 

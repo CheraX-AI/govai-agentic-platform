@@ -42,7 +42,7 @@ func (cfg Config) prepareNotificationEvents() (Config, error) {
 		cfg.Web.Enabled && cfg.Web.Provider.Issuer != issuer ||
 		cfg.Recovery.Enabled && cfg.Recovery.Service.Issuer != issuer ||
 		cfg.Registration.Enabled &&
-			cfg.Registration.Admin.BaseURL+"/realms/"+cfg.Registration.Admin.Realm != issuer {
+			cfg.Registration.Admin.IssuerURL() != issuer {
 		return Config{}, notificationevents.ErrConfiguration
 	}
 	cfg.Login.NotificationIssuer = issuer

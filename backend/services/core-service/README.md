@@ -36,7 +36,9 @@ media/TLS/CORS boundaries, cookie-only rejection, safe failures/logs and concurr
 admission limits. Success answers/citations in tests are explicitly synthetic.
 Local server startup and trusted-CA health 200 / unauthenticated chat 401 passed.
 Existing authentication/profile storage remains in auth-service; core only relies
-on validated JWT citizen/email claims and performs no profile/database lookup.
+on validated JWT citizen/email claims and performs no profile lookup. It stores no
+conversation data: agent-service owns conversations (see "Conversations (owned by
+agent-service)").
 
 ## Current GA-65 limits
 
@@ -132,7 +134,7 @@ A valid token can remain accepted until expiry after logout, per the shared offl
 JWT policy; no immediate bearer-revocation guarantee is added by this API.
 
 Restarting after Ctrl+C is safe. No migrations or external identity changes occur
-at startup. Run module tests from this directory; this is independent of the auth
+at startup; startup only checks that the database is migrated. Run module tests from this directory; this is independent of the auth
 service module and local dependencies use the existing pkg/authn replace directive.
 ## GA-67 response and error verification
 
@@ -151,3 +153,65 @@ These checks use synthetic fixtures; actual Knowledge Agent compatibility,
 real generated answers/citations, and teammate web/mobile integration remain
 pending. The adapter remains disabled in the local configuration. Clients must
 render agent text safely; this backend does not turn AI output into trusted HTML.
+
+## Conversations (owned by agent-service)
+
+agent-service owns conversations: it creates the IDs, records and checks the owner,
+keeps every question and answer (encrypted with its own keys), and holds the history.
+core-service stores no conversation data. It verifies the citizen's token, then
+forwards the question with the citizen's identity.
+
+- Request: `{"message": "...", "conversation_id": "<uuid>"}`. `conversation_id` is
+  optional; leaving it out starts a new conversation, which agent-service creates.
+- Reply: `{"answer": "...", "sources": [], "conversation_id": "<uuid>"}`. Send the ID
+  back with the next message to continue the same conversation.
+- The owner is always the verified token subject (`sub`), never a request field;
+  unknown fields such as `citizen_id` are rejected.
+- What core sends agent-service: the body `{"message", "conversation_id"?}` exactly as
+  the citizen sent it, plus `Authorization: Bearer <KNOWLEDGE_AGENT_BEARER_TOKEN>` and
+  `X-GovAI-Citizen: <sub>`. agent-service trusts the citizen header only together with
+  the service token, so keep that token secret (accepted risk in the memory plan:
+  anyone with it could act as any citizen).
+
+| Situation | Status and code |
+| --- | --- |
+| Malformed ID (not a lowercase UUID) | **400** `invalid_conversation_id` (agent not called) |
+| Unknown ID, or another citizen's (agent 404) | **404** `conversation_not_found`: the same answer, so IDs cannot be probed |
+| The same question is still being answered (agent 409) | **503** `chat_busy` with `Retry-After: 2` |
+| A reply that names a different conversation than the one asked about | **502** `invalid_agent_response` |
+| Agent or its storage down | **503** `chat_unavailable` |
+
+Retries, the quick-repeat replay and stale pending questions are handled by
+agent-service with the same rules core-service used before (see the agent-service
+README, "Conversations and memory").
+
+## Database
+
+core-service keeps its `govai_core` database for its own features; it holds no
+conversation tables. Migration `004_drop_conversations.sql` removed
+`core.conversations` and `core.conversation_messages` (test data only) when
+conversations moved to agent-service. After pulling a new migration, run
+`go run ./cmd/migrate` again. The API refuses to start if `CORE_DATABASE_URL` is
+missing, the schema is not migrated, or the login is too privileged.
+
+One-time setup, from this folder:
+
+```powershell
+# 1. Create the database and logins (as a PostgreSQL superuser, new random passwords)
+psql -U postgres -h 127.0.0.1 -p <port> -v owner_password='<random>' -v app_password='<random>' -f internal/database/setup/create_database.sql
+# 2. Put CORE_MIGRATION_DATABASE_URL (owner) in .env.migrate and CORE_DATABASE_URL (app) in .env
+# 3. Apply the schema with the owner login
+go run ./cmd/migrate
+# 4. Optional migration test: needs a login that can create databases and SET ROLE govai_core_app
+#    (a local superuser); each test creates and drops its own govai_core_test_* database
+$env:CORE_TEST_ADMIN_DATABASE_URL = "postgres://postgres:<password>@127.0.0.1:<port>/postgres?sslmode=disable"; go test -tags integration ./internal/database/
+```
+
+Tests: `internal/httpapi/router_test.go` (conversation ID passed through, agent 404 and
+409 mapped, a reply in another conversation rejected), `internal/chat/http_agent_test.go`
+(the citizen header is always sent and never empty; 404 and 409 mapping) and the agent
+HTTP test through the authenticated router.
+
+Migration checksums are taken over LF line endings, so a Windows checkout (CRLF) and
+the Linux image agree. `internal/database/database_test.go` pins every shipped
+migration: never edit an applied file, add a new one.
