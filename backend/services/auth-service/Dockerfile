@@ -2,7 +2,7 @@
 #   docker build -f services/auth-service/Dockerfile -t govai-auth .
 
 # ---- Build: compile a static Linux binary ----
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 
 # Download dependencies first so Docker can cache them between builds.
