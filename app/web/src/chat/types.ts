@@ -1,4 +1,5 @@
 import type { ChatReply, ChatSource } from '../services/chatApi'
+import type { MessagePresentation } from '../services/messageTemplates'
 
 export type SourceReference = ChatSource
 
@@ -8,6 +9,7 @@ export type Message = {
   text: string
   createdAt: number
   sources?: SourceReference[]
+  presentation?: MessagePresentation
 }
 
 // The UI accepts either the existing gateway service or an explicitly injected fixture.

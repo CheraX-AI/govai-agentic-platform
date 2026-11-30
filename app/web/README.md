@@ -219,3 +219,15 @@ useProfile -> profileApi -> auth-service. UI components call the hook's actions;
 they do not issue requests or store credentials. See [profile implementation and
 verification](ga255-profile-status.md) for operation details and remaining live
 integration checks. No new registration/login architecture is introduced.
+
+## GA-260 web message templates
+
+`/preview/templates` is a development-only T01–T08 gallery matching the desktop
+samples reviewed on 30 November 2026. Review one template at a time with the
+selector or Previous/Next arrows. Supported GA-302 blocks also render through the existing protected chat,
+with legacy text fallback. Source panels, safe Markdown and copy/fallback controls
+are included; map/contact/link/document actions remain disconnected GA-289 previews.
+No prompts or agent generation behavior were changed.
+
+See [the implementation and verification record](message-templates-status.md) for
+file connections, review steps, limitations and test commands.

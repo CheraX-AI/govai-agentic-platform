@@ -1,0 +1,46 @@
+@font-face { font-family: 'GovAI Sinhala'; src: url('/assets/fonts/Yaldevi.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'GovAI Tamil'; src: url('/assets/fonts/NotoSansTamil.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+.message-templates { font-family: 'GovAI Inter', 'GovAI Sinhala', 'GovAI Tamil', sans-serif; min-width: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
+.template-bubble { background: #f5f5f5; border: 1px solid #ececec; border-radius: 6px 24px 24px 24px; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; color: #142033; }
+.message-templates h3 { font-size: 17px; line-height: 1.5; margin: 0 0 10px; font-weight: 650; }
+.message-templates h4 { font-size: 17px; line-height: 24px; margin: 2px 0 5px; font-weight: 650; }
+.message-templates p { margin: 0 0 8px; white-space: pre-wrap; }
+.message-templates p:last-child { margin-bottom: 0; }
+.message-templates ul, .message-templates ol { padding-left: 24px; margin: 8px 0; }
+.message-templates li { padding-block: 3px; }
+.message-templates button { font: inherit; cursor: pointer; }
+.message-templates button:focus-visible, .template-table-scroll:focus-visible, .template-dialog textarea:focus-visible { outline: 3px solid #891b30; outline-offset: 3px; }
+.template-card { min-width: 0; background: white; border: 1px solid #e5e7eb; border-radius: 20px; padding: 22px 24px; box-shadow: 0 2px 4px #14203305; }
+.message-templates .template-steps { padding: 0; margin: 0; list-style: none; }
+.template-steps > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 17px; padding: 0 0 23px; position: relative; }
+.template-steps > li:last-child { padding-bottom: 0; }
+.template-steps > li:not(:last-child)::before { content: ''; position: absolute; top: 37px; bottom: 5px; left: 15px; width: 2px; background: #f7c7d2; }
+.template-step-number { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #a30f2d; color: white; font-size: 16px; font-weight: 650; }
+.template-steps p { color: #666; font-size: 14px; }
+.message-templates .template-checklist { list-style: none; padding: 0; }
+.template-checklist li { display: flex; gap: 12px; margin-block: 8px; }
+.template-checklist li > div { min-width: 0; }
+.template-notice { background: #f8fafc; padding: 14px; border-radius: 10px; }
+.template-notice.warning { background: #fff8ea; }
+.template-notice strong { display: block; margin-bottom: 6px; }
+.template-faq + .template-faq { margin-top: 20px; padding-top: 16px; border-top: 1px solid #ececec; }
+.template-table-scroll { overflow-x: auto; max-width: 100%; }
+.template-table-scroll table { width: 100%; min-width: 420px; border-collapse: collapse; text-align: left; }
+.template-table-scroll th, .template-table-scroll td { padding: 12px; min-width: 130px; border: 1px solid #e5e7eb; vertical-align: top; }
+.template-table-scroll th { background: #f8fafc; }
+.template-table-scroll caption { text-align: left; color: #666; padding-bottom: 8px; font-size: 13px; }
+.template-citations { display: flex; gap: 6px; flex-wrap: wrap; }
+.template-citations button, .template-inline-citation { min-height: 44px; min-width: 44px; border: 1px solid #f1d5dd; color: #891b30; background: #fcf3f5; border-radius: 8px; padding: 4px 8px; }
+.template-sources { border-top: 1px solid #e5e7eb; padding-top: 12px; }
+.message-templates .template-sources h3 { font-size: 13px; color: #666; margin-bottom: 6px; }
+.template-sources button { display: block; min-height: 44px; text-align: left; width: 100%; border: 0; background: transparent; padding: 8px 0; font-size: 13px; color: #666; overflow-wrap: anywhere; }
+.template-sources span { color: #891b30; font-weight: 650; }
+.template-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: #666; font-size: 12px; }
+.template-controls button { min-height: 44px; border: 0; padding: 8px 4px; background: transparent; color: #891b30; }
+.template-dialog { width: min(580px, calc(100vw - 32px)); max-height: calc(100svh - 48px); overflow: auto; margin: auto; border: 1px solid #e5e7eb; border-radius: 18px; padding: 24px; color: #142033; font: inherit; overflow-wrap: anywhere; }
+.template-dialog::backdrop { background: #14203366; }
+.template-dialog h2 { font-size: 22px; margin: 0 0 16px; }
+.template-dialog h3, .template-dialog p { margin-block: 12px; }
+.template-dialog-close { display: block; margin-left: auto; min-height: 44px; border: 1px solid #e5e7eb; border-radius: 8px; background: white; padding: 8px 16px; }
+.template-dialog textarea { width: 100%; min-height: 220px; resize: vertical; padding: 12px; font: inherit; border: 1px solid #d9dee5; border-radius: 8px; }
+@media(max-width:600px) { .template-bubble, .template-card { padding: 14px; } .template-steps > li { gap: 10px; } }

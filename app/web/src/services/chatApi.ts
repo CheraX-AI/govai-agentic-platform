@@ -1,8 +1,10 @@
 // A document cited in the answer: number matches the [n] marker in the answer text.
 // page and url are optional (the documents have no public address yet).
+import { parsePresentation } from './messageTemplates.ts'
+import type { MessagePresentation } from './messageTemplates'
 export type ChatSource = { number: number; title: string; page?: number; url?: string }
 // conversationId is the backend's ID for the open chat. It is never shown in the UI.
-export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string }
+export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string; presentation?: MessagePresentation }
 export class ChatError extends Error {
  status: number
  constructor(status: number, message: string) { super(message); this.status = status }
@@ -10,6 +12,26 @@ export class ChatError extends Error {
 // The backend's conversation ID format: a lowercase UUID (backend/pkg/chatcontract).
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export function isConversationId(value: unknown): value is string { return typeof value === 'string' && CONVERSATION_ID.test(value) }
+// The additive presentation still shares the existing 64 KiB reply budget.
+async function boundedReply(response: Response) {
+ if (!response.body || Number(response.headers.get('Content-Length')) > 65536) return null
+ const reader = response.body.getReader()
+ const chunks: Uint8Array[] = []
+ let size = 0
+ try {
+  for (;;) {
+   const {done,value} = await reader.read()
+   if (done) break
+   size += value.byteLength
+   if (size > 65536) { await reader.cancel(); return null }
+   chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength }
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))
+ } catch { return null } finally { reader.releaseLock() }
+}
 // Leave conversationId out for the first message; the backend creates the conversation.
 export async function sendChat(message: string, signal: AbortSignal, conversationId?: string): Promise<ChatReply> {
  const text = message.trim()
@@ -34,7 +56,7 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
   const status=response.status
   throw new ChatError(status,status===401?'Your session ended. Please log in again.':status===403?'This chat request was not permitted.':status===400||status===413?'Check your question length and format.':status===429?'Too many requests. Please wait.':status===504?'The chat request timed out. Please try again later.':'Chat is temporarily unavailable. Please try again later.')
  }
- const reply = await response.json().catch(()=>null)
+ const reply = await boundedReply(response)
  if(typeof reply?.answer !== 'string' || !reply.answer.trim() || new TextEncoder().encode(reply.answer).length > 32768 || !Array.isArray(reply.sources) || reply.sources.length > 20) throw new ChatError(502,'Unable to retrieve a valid answer.')
  const numbers = new Set<number>()
  const sources: ChatSource[] = []
@@ -55,5 +77,6 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
  // The backend owns the ID: it must be well formed, and a continued chat must keep its ID.
  const returned = reply.conversation_id
  if((returned !== undefined && !isConversationId(returned)) || (conversationId && returned !== conversationId)) throw new ChatError(502,'Unable to retrieve a valid answer.')
- return {answer:reply.answer,sources,...(returned !== undefined ? {conversationId:returned} : {})}
+ const presentation = parsePresentation(reply.presentation, sources)
+ return {answer:reply.answer,sources,...(presentation ? {presentation} : {}),...(returned !== undefined ? {conversationId:returned} : {})}
 }
