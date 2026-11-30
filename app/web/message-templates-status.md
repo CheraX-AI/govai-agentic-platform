@@ -140,3 +140,7 @@ These checks are not a full screen-reader audit, a translation/glyph-shaping
 review or live backend end-to-end evidence. Streaming, remote cancellation,
 connected GA-289 actions and native editable Figma frames are not completed by
 this web change.
+
+GA-261 follow-up: [citation/evidence behavior and verification](ga261-citations-status.md)
+adds source switching, unavailable reference labels and synthetic citation review
+examples without changing the T01–T08 design gallery.

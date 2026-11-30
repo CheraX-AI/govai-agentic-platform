@@ -43,4 +43,15 @@
 .template-dialog h3, .template-dialog p { margin-block: 12px; }
 .template-dialog-close { display: block; margin-left: auto; min-height: 44px; border: 1px solid #e5e7eb; border-radius: 8px; background: white; padding: 8px 16px; }
 .template-dialog textarea { width: 100%; min-height: 220px; resize: vertical; padding: 12px; font: inherit; border: 1px solid #d9dee5; border-radius: 8px; }
+.template-missing-citation { color: #666; text-decoration: underline dotted; text-underline-offset: 3px; }
+.message-templates .template-evidence-unavailable { color: #666; font-size: 12px; border-top: 1px solid #e5e7eb; padding-top: 12px; }
+.source-evidence-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.source-evidence-choices button { min-width: 44px; min-height: 44px; border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 10px; color: #891b30; background: white; }
+.source-evidence-choices button[aria-pressed='true'] { background: #fcf3f5; border-color: #a30f2d; }
+.source-evidence dl { margin: 16px 0; }
+.source-evidence dt { font-size: 12px; font-weight: 600; color: #666; }
+.source-evidence dd { margin: 5px 0 0; }
+.source-evidence-preview { background: #f8fafc; padding: 14px; border-radius: 12px; font-size: 13px; line-height: 1.6; }
+.template-dialog .source-evidence-preview p { margin: 8px 0 0; }
+.template-source-url { overflow-wrap: anywhere; user-select: text; }
 @media(max-width:600px) { .template-bubble, .template-card { padding: 14px; } .template-steps > li { gap: 10px; } }

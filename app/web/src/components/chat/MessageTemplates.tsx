@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import type { ChatSource } from '../../services/chatApi'
 import { parsePresentation, parseSafeMarkdown } from '../../services/messageTemplates'
 import type { MessageBlock } from '../../services/messageTemplates'
+import { SourceEvidence } from './SourceEvidence'
 import '../../styles/messageTemplates.css'
 
 export function MessageTemplates({ answer, presentation, sources = [], children }: {
@@ -26,16 +27,24 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
   function refs(numbers?: number[]) {
     return numbers?.length ? <div className="template-citations">{numbers.map(number => <button type="button" key={number} onClick={event => open(event, number)} aria-label={`Open source ${number}`}>[{number}]</button>)}</div> : null
   }
+  function markers(value: string): ReactNode {
+    const parts = value.split(/(\[\d{1,3}\])/g)
+    if (parts.length > 300) return value
+    return parts.map((part, index) => {
+      const marker = /^\[([1-9]\d{0,2})\]$/.exec(part)
+      const source = marker ? sources.find(item => item.number === Number(marker[1])) : undefined
+      if (source) return <button type="button" className="template-inline-citation" key={index} onClick={event => open(event, source.number)} aria-label={`Open source ${source.number}: ${source.title}`}>{part}</button>
+      return /^\[\d{1,3}\]$/.test(part) ? <span key={index} className="template-missing-citation" aria-label={`Source ${part.slice(1, -1)} unavailable`} title="Source information is unavailable">{part}</span> : part
+    })
+  }
   function inline(value: string): ReactNode {
     // Raw HTML and links remain React text. Destination validation is GA-289.
     const readable = value.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1 ($2)')
-    const parts = readable.split(/(\*\*[^*\n]+\*\*|\[\d{1,3}\])/g)
+    const parts = readable.split(/(\*\*[^*\n]+\*\*)/g)
     if (parts.length > 300) return readable
     return parts.map((part, index) => {
-      if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>
-      const number = /^\[(\d+)\]$/.exec(part)
-      const source = number ? sources.find(s => s.number === Number(number[1])) : undefined
-      return source ? <button type="button" className="template-inline-citation" key={index} onClick={event => open(event, source.number)} aria-label={`Open source ${source.number}`}>{part}</button> : part
+      if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{markers(part.slice(2, -2))}</strong>
+      return <span key={index}>{markers(part)}</span>
     })
   }
   function table(columns: string[], rows: string[][], caption?: string) {
@@ -67,13 +76,13 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
   }
   function block(value: MessageBlock) {
     return <section key={value.id} className={value.type === 'text' ? 'template-text' : 'template-card'}>
-      {value.title && <h3>{value.title}</h3>}
+      {value.title && <h3>{inline(value.title)}</h3>}
       {value.type === 'text' && markdown(value.markdown)}
-      {value.type === 'procedure' && <ol className="template-steps">{value.steps.map((step, index) => <li key={step.id}><span className="template-step-number" aria-hidden="true">{index + 1}</span><div><h4>{step.title}</h4>{markdown(step.detail)}{refs(step.source_numbers)}</div></li>)}</ol>}
+      {value.type === 'procedure' && <ol className="template-steps">{value.steps.map((step, index) => <li key={step.id}><span className="template-step-number" aria-hidden="true">{index + 1}</span><div><h4>{inline(step.title)}</h4>{markdown(step.detail)}{refs(step.source_numbers)}</div></li>)}</ol>}
       {value.type === 'checklist' && <ul className="template-checklist">{value.items.map(item => <li key={item.id}><span aria-hidden="true">□</span><div>{inline(item.text)}{refs(item.source_numbers)}</div></li>)}</ul>}
       {value.type === 'table' && table(value.columns.map(column => column.label), value.rows, value.caption)}
-      {value.type === 'notice' && <div className={`template-notice ${value.severity}`}><strong>{value.severity === 'warning' ? 'Warning' : 'Information'}</strong><p>{value.text}</p>{value.date && <p>{value.date_label}: <time dateTime={value.date}>{value.date}</time></p>}</div>}
-      {value.type === 'faq' && value.items.map(item => <div key={item.id} className="template-faq"><h4>{item.question}</h4>{markdown(item.answer)}{refs(item.source_numbers)}</div>)}
+      {value.type === 'notice' && <div className={`template-notice ${value.severity}`}><strong>{value.severity === 'warning' ? 'Warning' : 'Information'}</strong><p>{inline(value.text)}</p>{value.date && <p>{value.date_label}: <time dateTime={value.date}>{value.date}</time></p>}</div>}
+      {value.type === 'faq' && value.items.map(item => <div key={item.id} className="template-faq"><h4>{inline(item.question)}</h4>{markdown(item.answer)}{refs(item.source_numbers)}</div>)}
       {refs(value.source_numbers)}
     </section>
   }
@@ -89,7 +98,6 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
     }
   }).join('\n\n')
   const copyText = `${answer}${structuredText && structuredText !== answer ? `\n\n${structuredText}` : ''}${sources.length ? '\n\nSources\n' + sources.map(source => `[${source.number}] ${source.title}${source.page ? ` — Page ${source.page}` : ''}${source.url ? `\n${source.url}` : ''}`).join('\n') : ''}`
-  const selectedSource = typeof panel === 'number' ? sources.find(source => source.number === panel) : undefined
   async function copy(event: MouseEvent<HTMLButtonElement>) {
     returnFocus.current = event.currentTarget
     try { await navigator.clipboard.writeText(copyText); setNotice('Response copied.') }
@@ -98,6 +106,7 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
   return <div className="message-templates">
     <div className="template-bubble">{validated ? validated.blocks.map(block) : markdown(answer)}{children}
       {sources.length > 0 && <section className="template-sources" aria-label="Source references"><h3>Source references</h3>{sources.map(source => <button key={source.number} type="button" onClick={event => open(event, source.number)} aria-label={`Open source ${source.number}: ${source.title}`}><span>[{source.number}]</span> {source.title}{source.page ? ` · p. ${source.page}` : ''}</button>)}</section>}
+      {!sources.length && <p className="template-evidence-unavailable">No source information was returned with this answer.</p>}
     </div>
     <div className="template-controls"><button type="button" onClick={event => void copy(event)}>Copy response</button><span role="status">{notice}</span></div>
     <dialog ref={dialog} className="template-dialog" aria-label={panel === 'copy' ? 'Copy response' : 'Source information'} onCancel={event => { event.preventDefault(); setPanel(null) }} onKeyDown={event => {
@@ -108,7 +117,7 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
       else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus() }
     }}>
       <button type="button" className="template-dialog-close" onClick={() => setPanel(null)} autoFocus>Close</button>
-      {panel === 'copy' ? <><h2>Copy response</h2><p>Select the text and copy it.</p><textarea aria-label="Response text to copy" readOnly value={copyText} onFocus={event => event.currentTarget.select()} /></> : selectedSource ? <><h2>Source {selectedSource.number}</h2><h3>{selectedSource.title}</h3><p>{selectedSource.page ? `Page ${selectedSource.page}` : 'Page information is unavailable.'}</p>{selectedSource.url && <p className="template-source-url">{selectedSource.url}</p>}<p>Only returned document information is shown. External links remain text.</p></> : <p>Source information is unavailable.</p>}
+      {panel === 'copy' ? <><h2>Copy response</h2><p>Select the text and copy it.</p><textarea aria-label="Response text to copy" readOnly value={copyText} onFocus={event => event.currentTarget.select()} /></> : typeof panel === 'number' ? <SourceEvidence number={panel} sources={sources} onSelect={setPanel} /> : null}
     </dialog>
   </div>
 }

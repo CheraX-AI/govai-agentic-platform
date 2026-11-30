@@ -15,8 +15,11 @@ backend, prompt, map provider or environment configuration is changed.
   Sinhala and Noto Sans Tamil fonts. Unknown Markdown remains literal text.
 - Source buttons open only the chosen message's returned title, optional page
   and optional URL text. Missing page data is stated explicitly; no excerpt,
-  date, official badge or evidence is invented. Inline [n] markers are styled
-  text; their source buttons below the answer provide 48 dp touch targets.
+  date, official badge or evidence is invented. GA-261 adds wrapping 48 dp
+  paragraph citation buttons, including bold citations, source switching and
+  unavailable-reference labels. The source list retains 48 dp touch targets.
+  See [GA-261 evidence details](../web/ga261-citations-status.md) for current
+  contract limits, review steps and remaining device checks.
 - “Select to copy” opens selectable answer/source text. Long-press and use the
   platform Select all/Copy menu. No clipboard dependency or automatic clipboard
   access is added. This is not a one-tap clipboard operation.

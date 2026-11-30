@@ -4,6 +4,9 @@ import { openBrowser, origin, frontendFixturePatterns } from './browserHarness.m
 
 const fixture = JSON.parse(await readFile(new URL('./template-contract.fixture.json', import.meta.url), 'utf8'))
 fixture.presentation.blocks[0].markdown = '# Sample guidance\n**Synthetic only.** <script>window.__templateAttack=1</script>\n<img src=x onerror=window.__templateAttack=1>\n[Unsafe](javascript:window.__templateAttack=1) [1]\nඅවශ්‍ය ලේඛන\nதேவையான ஆவணங்கள்'
+fixture.sources.push({ number: 2, title: 'Second synthetic source <img src=x onerror=window.__templateAttack=1>', url: 'https://sources.example.test/document' })
+fixture.presentation.blocks[0].markdown += '\n**Bold claim [2]**. Missing reference [99]. Noncanonical [01].'
+fixture.presentation.blocks.find(block => block.type === 'notice').text += ' Notice evidence [2].'
 const b = await openBrowser()
 const { send, evaluate, until, go } = b
 let replies = 0, apiCalls = 0
@@ -75,6 +78,9 @@ try {
   await evaluate('document.fonts.ready')
   assert.equal(await evaluate('document.fonts.check(\'15px "GovAI Sinhala"\') && document.fonts.check(\'15px "GovAI Tamil"\')'), true)
   assert.equal(await evaluate('document.querySelectorAll(".template-table-scroll th[scope=col]").length'), 2)
+  assert.equal(await evaluate('document.querySelectorAll("strong .template-inline-citation").length > 0'), true)
+  assert.equal(await evaluate('[...document.querySelectorAll(".template-missing-citation")].find(x=>x.getAttribute("aria-label")==="Source 99 unavailable")?.textContent'), '[99]')
+  assert.equal(await evaluate('[...document.querySelectorAll(".template-missing-citation")].find(x=>x.getAttribute("aria-label")==="Source 01 unavailable")?.textContent'), '[01]')
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false })
   assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true)
   assert.equal(await evaluate('document.querySelector(".template-table-scroll").scrollWidth > document.querySelector(".template-table-scroll").clientWidth'), true)
@@ -82,6 +88,18 @@ try {
   await evaluate('document.querySelector(".template-inline-citation").click()')
   await until('Boolean(document.querySelector("dialog[open]"))', 'inline citation')
   assert.equal(await evaluate('document.querySelector("dialog[open]").innerText.includes("Page 2")'), true)
+  await evaluate('[...document.querySelectorAll("dialog button")].find(x=>x.getAttribute("aria-label")?.startsWith("Show source 2:")).click()')
+  await until('document.querySelector("dialog[open] h2")?.textContent === "Source 2"', 'switch evidence source')
+  assert.equal(await evaluate('document.querySelector("dialog[open]").innerText.includes("Page information is unavailable.")'), true)
+  assert.equal(await evaluate('document.querySelector("dialog[open]").innerText.includes("Document preview unavailable")'), true)
+  assert.equal(await evaluate('document.querySelector("dialog[open]").innerText.includes("https://sources.example.test/document")'), true)
+  assert.equal(await evaluate('document.querySelectorAll("dialog[open] img,dialog[open] script,dialog[open] iframe,dialog[open] a[href]").length'), 0)
+  assert.equal(await evaluate('window.__templateAttack || 0'), 0)
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 600, deviceScaleFactor: 1, mobile: false })
+  assert.equal(await evaluate('(()=>{const r=document.querySelector("dialog[open]").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()'), true, 'source panel fits a narrow short screen')
+  await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false })
+  const evidenceScreenshot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+  await writeFile('node_modules/.tmp/template-evidence/web-source-panel.png', Buffer.from(evidenceScreenshot.data, 'base64'))
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
   assert.equal(await evaluate('document.querySelector("dialog[open]").contains(document.activeElement)'), true)

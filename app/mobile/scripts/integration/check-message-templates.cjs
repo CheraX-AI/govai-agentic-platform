@@ -85,6 +85,35 @@ const { templateExamples } = load('services/templatePreviewData');
 assert.deepEqual(templateExamples.map(t => t.id), ['T01','T02','T03','T04','T05','T06','T07','T08']);
 for (const example of templateExamples) if (example.presentation) assert.ok(parsePresentation(example.presentation, []), example.id);
 
+// GA-261: inline/bold citation controls, correct message-local evidence and
+// unavailable references. This is a component tree, not a native device engine.
+const evidenceProps = {
+  answer: '**Known [1]** and another source [2]. Missing [99]. Noncanonical [01].',
+  sources: [{ number: 1, title: 'First source', page: 7 }, { number: 2, title: 'Second source', url: 'https://sources.example.test/document' }],
+};
+states = []; tree = render(evidenceProps);
+const inlineSource = tree.find(n => n.type === 'Pressable' && n.props.accessibilityLabel === 'Open source 1: First source');
+assert.ok(inlineSource); assert.ok(inlineSource.props.style.minHeight >= 48);
+assert.ok(tree.find(n => n.type === 'Text' && n.props.accessibilityLabel === 'Source 99 unavailable'));
+assert.ok(tree.find(n => n.type === 'Text' && n.props.accessibilityLabel === 'Source 01 unavailable'));
+inlineSource.props.onPress(); tree = render(evidenceProps);
+assert.ok(tree.includes('Page 7'));
+const switchSource = tree.find(n => n.type === 'Pressable' && n.props.accessibilityLabel === 'Show source 2: Second source');
+assert.ok(switchSource.props.style[0].minHeight >= 48);
+switchSource.props.onPress(); tree = render(evidenceProps);
+assert.ok(tree.includes('Second source'));
+assert.ok(tree.includes('Page information is unavailable.'));
+assert.ok(tree.includes('Document preview unavailable'));
+assert.ok(tree.includes('https://sources.example.test/document'));
+assert.ok(!tree.some(n => n.props?.href || n.type === 'WebView'));
+tree = render({ answer: 'Another answer', sources: [{ number: 2, title: 'Different message source', page: 11 }] });
+assert.ok(tree.includes('Different message source')); assert.ok(!tree.includes('Second source'));
+tree = render({ answer: 'Evidence was removed', sources: [] });
+assert.ok(tree.includes('Source information is unavailable.')); assert.ok(!tree.includes('Different message source'));
+tree.find(n => n.type === 'Modal').props.onRequestClose(); tree = render({ answer: 'No evidence', sources: [] });
+assert.ok(!tree.find(n => n.type === 'Modal').props.visible);
+assert.ok(tree.includes('No source information was returned with this answer.'));
+
 (async () => {
   const { sendChat } = load('services/chatApi');
   let sent;

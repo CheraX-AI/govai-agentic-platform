@@ -19,8 +19,11 @@ export function createChatPreviewService(outcome: 'success' | 'error' = 'success
         reject(new ChatError(503, 'Synthetic preview error. No backend request was made.'))
       } else {
         resolve({
-          answer: 'Synthetic preview reply [2]. This fixture is not AI-generated government guidance. No backend request was made.',
-          sources: [{ number: 2, title: 'Synthetic document - preview only', page: 3 }],
+          answer: 'Synthetic preview reply **with a known page [2]**. A second source has no page [1]. This reference is missing [99]. These are citation examples, not AI-generated government guidance. No backend request was made.',
+          sources: [
+            { number: 2, title: 'Synthetic document - preview only', page: 3 },
+            { number: 1, title: 'Synthetic document without a page - preview only' },
+          ],
         })
       }
     }, 600)

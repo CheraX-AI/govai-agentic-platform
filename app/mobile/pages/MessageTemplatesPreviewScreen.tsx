@@ -39,7 +39,7 @@ export default function MessageTemplatesPreviewScreen({ onExit }: { onExit: () =
         <Text style={s.caption}>Local visual fixtures · No government guidance verified</Text>
         <View style={s.question}><Text style={s.questionText}>{example.question}</Text></View>
         <View style={s.sender}><Image source={conversationAssets.avatar} style={s.avatar} accessible={false} /><Text style={s.cardTitle}>GovAI</Text><Text style={s.caption}>Sample response</Text></View>
-        <MessageTemplateRenderer answer={example.answer} presentation={example.presentation} sources={example.id === 'T01' ? [{ number: 1, title: 'Synthetic design fixture — not an official document' }] : []}>
+        <MessageTemplateRenderer answer={example.answer} presentation={example.presentation} sources={example.id === 'T01' ? [{ number: 1, title: 'Synthetic design fixture — not an official document' }, { number: 2, title: 'Second synthetic design fixture — not an official document', page: 3 }] : []}>
           {example.cards?.map((card, i) => <ActionPreview key={i} card={card} />)}
           {example.id === 'T08' && <StatePreview />}
         </MessageTemplateRenderer>
