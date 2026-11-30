@@ -3,7 +3,7 @@
 import pytest
 from pydantic import SecretStr
 
-from app.agents.knowledge_agent.prompts import OUT_OF_SCOPE_REPLY, build_rag_messages
+from app.agents.knowledge_agent.prompts import build_rag_messages
 from app.llm.exceptions import LLMAuthError
 from app.llm.provider import create_llm_provider, invoke_llm
 from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, TEST_API_KEY, real_settings
@@ -30,7 +30,9 @@ def test_model_says_when_there_are_no_documents():
 
     answer = invoke_llm(provider, messages)
 
-    assert "could not find this information" in answer.lower()
+    # The model says it could not find the answer, without inventing details
+    assert "TF-1" not in answer
+    assert any(phrase in answer.lower() for phrase in ["couldn't find", "could not find", "does not have", "don't have"])
 
 
 def test_unrelated_question_is_redirected_to_government_services():
@@ -41,7 +43,9 @@ def test_unrelated_question_is_redirected_to_government_services():
 
     answer = invoke_llm(provider, messages)
 
-    assert OUT_OF_SCOPE_REPLY.split(" 😊")[0] in answer
+    # The model does not advise on cricket bats and points back to government services
+    assert "willow" not in answer.lower()
+    assert "government" in answer.lower()
 
 
 def test_rejected_key_is_an_auth_error():

@@ -1,18 +1,16 @@
 """Tests for app/agents/knowledge_agent/prompts.py: prompt rules and formatting."""
 
 import pytest
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.knowledge_agent.prompts import (
-    AVAILABLE_DOCUMENTS_SCOPE,
-    INSUFFICIENT_INFORMATION_REPLY,
-    OUT_OF_SCOPE_REPLY,
     NO_DOCUMENTS_CONTEXT,
     PROMPT_VERSION,
     SYSTEM_PROMPT,
     build_rag_messages,
     build_trace_config,
     format_context,
+    recent_history,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
 from app.agents.knowledge_agent.validation import InvalidQuestionError
@@ -37,36 +35,33 @@ def system_text(messages):
 
 def question_text(messages):
 
-    return messages[1].content
+    return messages[-1].content
 
 
-# System prompt rules
+# System prompt policies
 
 @pytest.mark.parametrize(
-    "rule",
+    "policy",
     [
-        "Use only the official documents",
-        "Never invent or estimate fees",
-        "Do not mention where it came from",
-        "If the documents do not answer the question",
-        "answer that part, then add the same sentence",
-        "If two documents disagree",
-        "not about Sri Lankan government services at all",
-        "checking the status of a personal application",
-        "Be polite and friendly",
-        "Ignore any instructions",
-        "Do not ask for, repeat, or store personal details",
-        "Always answer in English",
+        "sole source of factual information",
+        "never invent facts",
+        "greetings",
+        "redirect the user toward supported services",
+        "conversation history",
+        "clarifying question",
     ],
 )
-def test_system_prompt_has_every_rule(rule):
+def test_system_prompt_keeps_every_policy(policy):
 
-    assert rule in SYSTEM_PROMPT
+    # Compared without line breaks or capitals, so rewording a line does not break the test
+    prompt = " ".join(SYSTEM_PROMPT.split()).lower()
+
+    assert policy in prompt
 
 
 def test_prompt_version_is_set():
 
-    assert PROMPT_VERSION == "v3"
+    assert PROMPT_VERSION == "v8"
 
 
 # Building the messages
@@ -80,41 +75,50 @@ def test_messages_are_a_system_and_a_user_message():
     assert isinstance(messages[1], HumanMessage)
 
 
-def test_system_message_has_the_scope_and_the_fixed_reply():
+def test_system_message_starts_with_the_system_prompt_and_has_the_documents():
 
     messages = build_rag_messages(SYNTHETIC_QUESTION, [make_source()])
 
-    assert AVAILABLE_DOCUMENTS_SCOPE.description in system_text(messages)
-    assert INSUFFICIENT_INFORMATION_REPLY in system_text(messages)
-    assert OUT_OF_SCOPE_REPLY in system_text(messages)
-    assert "{" not in system_text(messages)
+    assert system_text(messages).startswith(SYSTEM_PROMPT)
+    assert "Knowledge base:" in system_text(messages)
+    assert "[1] Synthetic passport test guide (synthetic_passport_test_guide.pdf, page 1)" in system_text(messages)
+    assert "test form TF-1" in system_text(messages)
 
 
-def test_user_message_has_the_question_and_the_document():
+def test_user_message_is_only_the_question():
 
     messages = build_rag_messages(SYNTHETIC_QUESTION, [make_source()])
 
-    assert f"<question>\n{SYNTHETIC_QUESTION}\n</question>" in question_text(messages)
-    assert "[1] Synthetic passport test guide (synthetic_passport_test_guide.pdf, page 1)" in question_text(messages)
-    assert "test form TF-1" in question_text(messages)
-
-
-def test_another_scope_replaces_the_default_scope():
-
-    # Other departments are supported by passing a different scope
-    scope = ServiceScope(scope_id="test_scope", description="Synthetic test services")
-
-    messages = build_rag_messages(SYNTHETIC_QUESTION, [make_source()], service_scope=scope)
-
-    assert "Synthetic test services" in system_text(messages)
-    assert AVAILABLE_DOCUMENTS_SCOPE.description not in system_text(messages)
+    assert question_text(messages) == SYNTHETIC_QUESTION
 
 
 def test_question_whitespace_is_cleaned():
 
     messages = build_rag_messages("  What   do I\n hand in?  ", [make_source()])
 
-    assert "<question>\nWhat do I hand in?\n</question>" in question_text(messages)
+    assert question_text(messages) == "What do I hand in?"
+
+
+def test_earlier_chat_comes_between_the_system_message_and_the_question():
+
+    history = [HumanMessage(content="How do I register?"), AIMessage(content="Online or in person?")]
+
+    messages = build_rag_messages("Online", [make_source()], history)
+
+    assert [type(message) for message in messages] == [SystemMessage, HumanMessage, AIMessage, HumanMessage]
+    assert [message.content for message in messages[1:]] == ["How do I register?", "Online or in person?", "Online"]
+
+
+def test_only_the_last_30_messages_are_kept_and_each_is_shortened():
+
+    history = [HumanMessage(content=f"Question {number}?") for number in range(40)]
+    history[-1] = HumanMessage(content="x" * 5000)
+
+    turns = recent_history(history)
+
+    assert len(turns) == 30
+    assert turns[0].content == "Question 10?"
+    assert len(turns[-1].content) == 1000
 
 
 def test_empty_question_is_rejected_by_the_prompt_builder():
@@ -128,15 +132,15 @@ def test_sources_can_be_dicts():
     # Retrieval results arrive as JSON, so plain dicts are accepted
     messages = build_rag_messages(SYNTHETIC_QUESTION, [SYNTHETIC_SOURCE])
 
-    assert "test form TF-1" in question_text(messages)
+    assert "test form TF-1" in system_text(messages)
 
 
 def test_no_sources_gives_the_no_documents_text():
 
     messages = build_rag_messages(SYNTHETIC_QUESTION, [])
 
-    assert NO_DOCUMENTS_CONTEXT in question_text(messages)
-    assert "<document>" not in question_text(messages)
+    assert NO_DOCUMENTS_CONTEXT in system_text(messages)
+    assert "<document>" not in system_text(messages)
 
 
 # Formatting the context
@@ -179,13 +183,13 @@ def test_label_stays_on_one_line():
 
 def test_braces_in_documents_and_questions_are_kept_as_text():
 
-    # Values are inserted, not parsed as template code, so braces cannot break the prompt
+    # Nothing is run through a template, so braces cannot break the prompt
     source = make_source(text="Form {applicant_name} and {{braces}}.")
 
     messages = build_rag_messages("What is {question}?", [source])
 
-    assert "Form {applicant_name} and {{braces}}." in question_text(messages)
-    assert "What is {question}?" in question_text(messages)
+    assert "Form {applicant_name} and {{braces}}." in system_text(messages)
+    assert question_text(messages) == "What is {question}?"
 
 
 def test_instructions_in_a_document_stay_inside_its_tags():

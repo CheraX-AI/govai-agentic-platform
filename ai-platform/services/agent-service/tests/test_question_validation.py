@@ -6,7 +6,6 @@ from app.agents.knowledge_agent.validation import (
     EMPTY_QUESTION_REPLY,
     LONG_QUESTION_REPLY,
     MAX_QUESTION_LENGTH,
-    SHORT_QUESTION_REPLY,
     InvalidQuestionError,
     clean_question,
 )
@@ -16,17 +15,22 @@ from app.agents.knowledge_agent.validation import (
     "question, reply",
     [
         ("   ", EMPTY_QUESTION_REPLY),
-        ("hi", SHORT_QUESTION_REPLY),
         ("x" * (MAX_QUESTION_LENGTH + 1), LONG_QUESTION_REPLY),
     ],
 )
-def test_unsearchable_questions_are_rejected_with_a_reply(question, reply):
+def test_unanswerable_questions_are_rejected_with_a_reply(question, reply):
 
     # The error message is the reply shown to the citizen
     with pytest.raises(InvalidQuestionError) as error:
         clean_question(question)
 
     assert str(error.value) == reply
+
+
+def test_short_messages_such_as_greetings_are_accepted():
+
+    assert clean_question("hi") == "hi"
+    assert clean_question(" ok ") == "ok"
 
 
 def test_question_limits_are_inclusive():

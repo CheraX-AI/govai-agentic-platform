@@ -6,14 +6,12 @@ from pathlib import Path
 
 from app.agents.knowledge_agent.prompts import (
     AVAILABLE_DOCUMENTS_SCOPE,
-    INSUFFICIENT_INFORMATION_REPLY,
     PROMPT_VERSION,
     build_rag_messages,
     build_trace_config,
 )
-from app.agents.knowledge_agent.rewrite import rewrite_question
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.agents.knowledge_agent.validation import clean_question
+from app.agents.knowledge_agent.validation import MIN_SEARCH_LENGTH, clean_question
 from app.llm.exceptions import LLMError
 from app.llm.provider import invoke_llm, load_llm_provider
 from app.tools.knowledge_rag_client import create_rag_client
@@ -40,33 +38,27 @@ class KnowledgeAgent:
     def answer(self, question, request_id=None, history=()):
         """Answer one question; history is the earlier conversation, oldest first.
 
-        Raises InvalidQuestionError for an empty, too short, or too long question
+        Raises InvalidQuestionError for an empty or too long question
         (before any service is called), a KnowledgeServiceError when the
-        documents cannot be retrieved, and an LLMError when the model fails, so an
-        answer is never made without the documents.
+        documents cannot be retrieved, and an LLMError when the model fails.
         """
 
         question = clean_question(question)
 
-        # Turn a follow-up such as "what about the fee?" into a full question before searching
-        question = rewrite_question(self.provider, question, history, request_id=request_id)
+        # A message like "hi" or "ok" is too short to search, so the model answers it without documents
+        sources = []
+        if len(question) >= MIN_SEARCH_LENGTH:
 
-        # Find the matching chunks, limited to the scope's department and service if it has them
-        sources = self.rag_client.retrieve(
-            question,
-            department_id=self.service_scope.department_id,
-            service_id=self.service_scope.service_id,
-            request_id=request_id,
-        )
+            # Find the matching chunks, limited to the scope's department and service if it has them
+            sources = self.rag_client.retrieve(
+                question,
+                department_id=self.service_scope.department_id,
+                service_id=self.service_scope.service_id,
+                request_id=request_id,
+            )
 
-        # Nothing was found: say so, without asking the model
-        if not sources:
-            answer = self.build_answer(INSUFFICIENT_INFORMATION_REPLY)
-            self.log_answer(request_id, retrieved=0)
-            return answer
-
-        # Build the prompt and ask the model, labelled for LangSmith
-        messages = build_rag_messages(question, sources, self.service_scope)
+        # Build the messages and ask the model, labelled for LangSmith
+        messages = build_rag_messages(question, sources, history)
         answer_text = invoke_llm(self.provider, messages, config=build_trace_config(self.service_scope))
 
         # Citizens are not shown where the answer came from, so drop any document numbers

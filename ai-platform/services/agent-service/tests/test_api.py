@@ -434,26 +434,26 @@ def test_first_message_creates_a_conversation_and_returns_its_id(setup):
     assert setup.store.statuses(conversation_id) == ["completed"]
 
 
-def test_greeting_gets_a_friendly_reply_and_a_real_conversation(setup):
+def test_greeting_goes_to_the_knowledge_agent_and_starts_a_conversation(setup):
 
     response = setup.ask("Hi")
 
     conversation_id = response.json()["conversation_id"]
     assert response.status_code == 200
-    assert response.json()["answer"].startswith("Hello! 👋 Welcome to GovAI.")
-    assert setup.agent.histories == []
+    assert response.json()["answer"] == "Answer to: Hi"
+    assert len(setup.agent.histories) == 1
     assert setup.store.statuses(conversation_id) == ["completed"]
     assert setup.listed() == [conversation_id]
 
 
-def test_thanks_after_an_answer_is_answered_politely(setup):
+def test_thanks_after_an_answer_goes_to_the_knowledge_agent_with_history(setup):
 
     conversation_id = setup.ask("First question?").json()["conversation_id"]
 
     response = setup.ask("Thank you!", conversation_id)
 
-    assert response.json()["answer"].startswith("You're welcome!")
-    assert len(setup.agent.histories) == 1
+    assert response.json()["answer"] == "Answer to: Thank you!"
+    assert len(setup.agent.histories) == 2
 
 
 def test_failed_first_question_leaves_no_ghost_conversation():

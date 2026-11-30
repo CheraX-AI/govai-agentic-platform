@@ -2,7 +2,7 @@
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, SHORT_QUESTION_REPLY, InvalidQuestionError
+from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.graph.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
@@ -134,11 +134,11 @@ def test_llm_failure_gives_a_safe_reply():
 def test_unsearchable_question_gets_its_reply_not_the_unavailable_message():
 
     # e.g. "x?": the citizen is told how to ask, not that the assistant is down
-    agent = FakeKnowledgeAgent(error=InvalidQuestionError(SHORT_QUESTION_REPLY))
+    agent = FakeKnowledgeAgent(error=InvalidQuestionError(LONG_QUESTION_REPLY))
 
     result = ask(build_graph(agent), "x?")
 
-    assert result["messages"][-1].content == SHORT_QUESTION_REPLY
+    assert result["messages"][-1].content == LONG_QUESTION_REPLY
     assert result["knowledge_answer"] is None
 
 
@@ -172,7 +172,7 @@ def test_unavailable_service_is_marked_as_unavailable():
 
 def test_invalid_question_is_marked_as_invalid():
 
-    agent = FakeKnowledgeAgent(error=InvalidQuestionError(SHORT_QUESTION_REPLY))
+    agent = FakeKnowledgeAgent(error=InvalidQuestionError(LONG_QUESTION_REPLY))
 
     result = ask(build_graph(agent), "x?")
 
@@ -209,28 +209,18 @@ def remembered(graph, conversation_id):
     return texts
 
 
-def test_greeting_is_answered_without_the_knowledge_agent():
+def test_greeting_goes_to_the_knowledge_agent():
 
     agent = FakeKnowledgeAgent()
 
     result = ask(build_graph(agent), "Hello!")
 
-    assert result["reply"].content.startswith("Hello! 👋 Welcome to GovAI.")
+    assert result["reply"].content == "Answer to: Hello!"
     assert result["failure"] is None
-    assert agent.calls == []
-
-
-def test_greeting_inside_a_question_goes_to_the_knowledge_agent():
-
-    agent = FakeKnowledgeAgent()
-
-    result = ask(build_graph(agent), "Hi, how do I renew my passport?")
-
-    assert result["reply"].content == "Answer to: Hi, how do I renew my passport?"
     assert len(agent.calls) == 1
 
 
-def test_small_talk_is_remembered_like_an_answered_turn():
+def test_greeting_is_remembered_like_an_answered_turn():
 
     agent = FakeKnowledgeAgent()
     graph = build_graph(agent, memory_saver())
@@ -238,7 +228,7 @@ def test_small_talk_is_remembered_like_an_answered_turn():
     ask_in(graph, "c1", "Good morning")
     ask_in(graph, "c1", "How do I renew my passport?")
 
-    history = agent.calls[0]["history"]
+    history = agent.calls[1]["history"]
     assert [message.content for message in history][0] == "Good morning"
     assert remembered(graph, "c1")[-1] == "Answer to: How do I renew my passport?"
 
@@ -296,7 +286,7 @@ def test_failed_turn_is_not_remembered():
 
 def test_invalid_question_is_not_remembered():
 
-    agent = FakeKnowledgeAgent(errors=[InvalidQuestionError(SHORT_QUESTION_REPLY), None])
+    agent = FakeKnowledgeAgent(errors=[InvalidQuestionError(LONG_QUESTION_REPLY), None])
     graph = build_graph(agent, memory_saver())
 
     ask_in(graph, "c1", "x?")
