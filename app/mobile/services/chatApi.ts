@@ -1,7 +1,9 @@
 import { apiRequest, boundedJson, utf8Length } from './publicRequest';
+import { parsePresentation } from './messageTemplates';
+import type { MessagePresentation } from './messageTemplates';
 export type ChatSource = { number: number; title: string; page?: number; url?: string };
 // conversationId is the backend's ID for the open chat. It is never shown in the UI.
-export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string };
+export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string; presentation?: MessagePresentation };
 export class ChatError extends Error {
  constructor(public status: number, message: string) { super(message); }
 }
@@ -43,5 +45,6 @@ export async function sendChat(base: string, token: string, message: string, sig
  // The backend owns the ID: it must be well formed, and a continued chat must keep its ID.
  const returned = reply.conversation_id
  if((returned !== undefined && !isConversationId(returned)) || (conversationId && returned !== conversationId)) throw new ChatError(502,'Unable to retrieve a valid answer.')
- return {answer:reply.answer,sources,...(returned !== undefined ? {conversationId:returned} : {})}
+ const presentation = parsePresentation(reply.presentation, sources);
+ return {answer:reply.answer,sources,...(presentation ? {presentation} : {}),...(returned !== undefined ? {conversationId:returned} : {})}
 }

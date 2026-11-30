@@ -107,7 +107,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
           // A reply for a thread that New Chat or logout already dropped is ignored, ID included.
           if (controller.signal.aborted || leaving.current || request.current !== attempt || threadRef.current?.id !== attempt.thread) return;
           captureFollow();
-          const updated = { ...threadRef.current, conversationId: reply.conversationId ?? threadRef.current.conversationId, messages: [...threadRef.current.messages, { id: ++sequence.current, role: 'ai' as const, text: reply.answer, sources: reply.sources, live: true }] };
+          const updated = { ...threadRef.current, conversationId: reply.conversationId ?? threadRef.current.conversationId, messages: [...threadRef.current.messages, { id: ++sequence.current, role: 'ai' as const, text: reply.answer, sources: reply.sources, presentation: reply.presentation, live: true }] };
           threadRef.current = updated; setThread(updated); request.current = null; setPending(false); setMessageError('');
         } catch (error) {
           if (controller.signal.aborted || leaving.current || request.current !== attempt) return;

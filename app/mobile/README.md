@@ -1561,3 +1561,22 @@ physical-phone/keyboard/font-scale checks and AI privacy end-to-end tests are
 not claimed. A temporary read-only Pixel emulator booted, but Expo Go download
 could not complete successfully here; no rendered emulator result is claimed.
 The temporary preview server/download and read-only emulator were stopped.
+
+## GA-301 / GA-303 mobile answer templates
+
+The mobile chat now accepts optional GA-302 version-1 presentation data. A native
+renderer displays safe text/Markdown, procedures, read-only checklists, tables,
+notices, FAQs and message-local sources; malformed/unknown blocks keep the legacy
+answer. Raw HTML is never executed and external URLs remain inactive text. Existing
+transport and conversation IDs remain unchanged. Agent generation is unchanged.
+
+Run `npm.cmd run preview:templates:dev` for the development-only T01–T08
+review gallery. C01–C08 and the additional gallery examples were removed at the
+user’s request; the reusable renderer still supports text, checklists, tables,
+FAQs, multilingual text and safe fallbacks. Gallery external action
+cards are disabled fixtures, not GA-289 integrations or verified government data.
+Native long-press selection provides copy; no clipboard dependency is installed.
+
+File connections, scope boundaries, phone review and test commands are in
+[the mobile template implementation record](message-templates-status.md).
+Editable approved Figma frames and physical-device verification remain pending.
