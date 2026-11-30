@@ -8,7 +8,7 @@ require (
 	github.com/gin-gonic/gin v1.12.0
 	github.com/jackc/pgx/v5 v5.7.6
 	github.com/joho/godotenv v1.5.1
-	github.com/nyaruka/phonenumbers/v2 v2.0.14
+	github.com/nyaruka/phonenumbers/v2 v2.1.0
 )
 
 require (
