@@ -1,7 +1,8 @@
 import { NavigationItem } from './NavigationItem'
 import { SidebarAccount } from './SidebarAccount'
 
-export type ApplicationPage = 'home' | 'recent' | 'chat'
+export type ApplicationPage =
+  | 'home' | 'recent' | 'chat' | 'notifications' | 'notification-settings'
 
 export function Sidebar({ page, onLogout, onNewChat, conversationAvailable }: {
   page: ApplicationPage
