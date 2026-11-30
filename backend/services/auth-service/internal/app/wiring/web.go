@@ -106,7 +106,7 @@ func webWithIdentifiers(
 		sessionStore = guarded
 	}
 
-	service, err := websession.New(l, rotation, provider, profiles, sessionStore, c.Lifetime)
+	service, err := websession.New(l, rotation, provider, profiles, sessionStore, c.Lifetime, c.IdleTimeout)
 	if err != nil {
 		return fail()
 	}

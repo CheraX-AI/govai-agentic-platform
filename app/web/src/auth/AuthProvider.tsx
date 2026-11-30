@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { browserAuthAdapter } from '../services/browserAuthAdapter'
+import { browserAuthAdapter, SESSION_NOTICE } from '../services/browserAuthAdapter'
 import { AuthContext } from './AuthContext'
 import type { AuthenticationAdapter, AuthState } from './types'
+import { activityDue, sessionDeadline, TOKEN_REFRESH_INTERVAL } from './sessionActivity'
 
 const defaultAdapter = browserAuthAdapter
 
@@ -13,12 +14,15 @@ export function AuthProvider({ children, adapter = defaultAdapter }: { children:
   const mounted = useRef(false)
   const publish = useCallback((next: AuthState) => { current.current = next; if (mounted.current) setState(next) }, [])
   const retry = useCallback(async () => {
+    const wasAuthenticated = current.current.status === 'authenticated'
     const request = ++generation.current
     publish({ status: 'checking' })
     try {
       const session = await adapter.restore()
       if (!mounted.current || request !== generation.current) return
-      publish(session && session.expiresAt > Date.now() ? { status: 'authenticated', session } : { status: 'unauthenticated' })
+      publish(session && sessionDeadline(session) > Date.now()
+        ? { status: 'authenticated', session }
+        : { status: 'unauthenticated', reason: wasAuthenticated ? 'expired' : undefined })
     } catch { if (mounted.current && request === generation.current) publish({ status: 'error' }) }
   }, [adapter, publish])
   const logout = useCallback(async () => {
@@ -48,13 +52,16 @@ export function AuthProvider({ children, adapter = defaultAdapter }: { children:
     void retry()
     function checkExpiry() {
       const snapshot = current.current
-      if (snapshot.status === 'authenticated' && snapshot.session.expiresAt <= Date.now()) {
-        const request = ++generation.current
-        publish({ status: 'unauthenticated', reason: 'expired' })
-        void adapter.logout().catch(() => { if (mounted.current && request === generation.current) publish({ status: 'error' }) })
+      if (snapshot.status === 'authenticated' && sessionDeadline(snapshot.session) <= Date.now()) {
+        // Another tab may have extended idle time; ask the server before ending the session.
+        void retry()
       }
     }
     const interval = setInterval(checkExpiry, 250)
+    const sessionChanged = (event: StorageEvent) => {
+      if (event.key === SESSION_NOTICE && adapter === defaultAdapter) void retry()
+    }
+    addEventListener('storage', sessionChanged)
     addEventListener('focus', checkExpiry)
     addEventListener('popstate', checkExpiry)
     addEventListener('pageshow', checkExpiry)
@@ -62,18 +69,65 @@ export function AuthProvider({ children, adapter = defaultAdapter }: { children:
     const cancel = () => { mounted.current = false; generation.current += 1 }
     return () => {
       cancel(); clearInterval(interval)
+      removeEventListener('storage', sessionChanged)
       removeEventListener('focus', checkExpiry); removeEventListener('popstate', checkExpiry); removeEventListener('pageshow', checkExpiry); document.removeEventListener('visibilitychange', checkExpiry)
     }
   }, [adapter, retry, publish])
   useEffect(() => {
     if (state.status !== 'authenticated') return
-    const interval = setInterval(() => {
-      if (document.visibilityState !== 'visible') return
-      void adapter.refresh().catch(() => { void retry() })
-    }, 120_000)
+    let lastInput = 0
+    let acknowledged = 0
+    let lastAttempt = Number.NEGATIVE_INFINITY
+    let lastRefresh = Date.now()
+    let inFlight = false
+    let cancelled = false
+
+    const tick = () => {
+      const snapshot = current.current
+      if (cancelled || inFlight || snapshot.status !== 'authenticated') return
+      const now = Date.now()
+      if (sessionDeadline(snapshot.session) <= now) { void retry(); return }
+      const visible = document.visibilityState === 'visible'
+      const userActive = activityDue(lastInput, acknowledged, lastAttempt, now, visible)
+      if (!visible || (!userActive && now - lastRefresh < TOKEN_REFRESH_INTERVAL)) return
+
+      const reported = lastInput
+      const request = generation.current
+      if (userActive) lastAttempt = now
+      inFlight = true
+      void (async () => {
+        try {
+          const session = userActive
+            ? await adapter.activity()
+            : (await adapter.refresh(), await adapter.restore())
+          if (cancelled || !mounted.current || request !== generation.current) return
+          if (!session || sessionDeadline(session) <= Date.now()) { void retry(); return }
+          if (session.userId !== snapshot.session.userId) throw new Error('Session identity changed.')
+          lastRefresh = Date.now()
+          if (userActive) acknowledged = reported
+          publish({ status: 'authenticated', session })
+        } catch {
+          if (!cancelled && mounted.current && request === generation.current) void retry()
+        } finally { inFlight = false }
+      })()
+    }
+
+    const interact = (event: Event) => {
+      if (!event.isTrusted || document.visibilityState !== 'visible') return
+      lastInput = Date.now()
+      tick()
+    }
+    const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
+    for (const event of events) document.addEventListener(event, interact, { passive: true })
+    const interval = setInterval(tick, 1_000)
     const check = () => { void retry() }
     addEventListener('focus', check)
-    return () => { clearInterval(interval); removeEventListener('focus', check) }
-  }, [state.status, adapter, retry])
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+      for (const event of events) document.removeEventListener(event, interact)
+      removeEventListener('focus', check)
+    }
+  }, [state.status, adapter, retry, publish])
   return <AuthContext.Provider value={{ state, retry, login, logout }}>{children}</AuthContext.Provider>
 }

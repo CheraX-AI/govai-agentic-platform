@@ -341,6 +341,9 @@ func (h *RegistrationHandler) mapError(c *gin.Context, err error, t time.Time) {
 		case "registration_invalid_key":
 			h.invalid(c, t)
 			return
+		case "account_already_registered":
+			h.duplicate(c, t)
+			return
 		case "registration_request_conflict":
 			h.respond(
 				c,
@@ -361,11 +364,19 @@ func (h *RegistrationHandler) mapError(c *gin.Context, err error, t time.Time) {
 	}
 
 	if errors.Is(err, registration.ErrNICConflict) {
-		h.received(c, t)
+		h.duplicate(c, t)
 		return
 	}
 
 	h.unavailable(c, t)
+}
+
+// Duplicate details never identify which personal field matched.
+func (h *RegistrationHandler) duplicate(c *gin.Context, t time.Time) {
+	h.respond(c, http.StatusConflict, registrationErrorBody{
+		Error: "An account with these details already exists.",
+		Code:  "account_already_registered",
+	}, t)
 }
 
 func safeRegistrationFields(fields map[string]string) map[string]string {

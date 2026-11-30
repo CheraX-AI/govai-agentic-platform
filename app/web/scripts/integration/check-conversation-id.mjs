@@ -8,6 +8,8 @@ const first = '3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34'
 const other = '01936f3e-7b2a-7c4d-9e5f-0a1b2c3d4e5f'
 const signal = new AbortController().signal
 const original = globalThis.fetch
+const originalStorage = globalThis.sessionStorage
+globalThis.sessionStorage = { getItem: () => 'A'.repeat(43) }
 
 // A fake gateway: answers CSRF, records each chat body, and sends a fresh copy of the reply each call
 function gateway(reply) {
@@ -60,6 +62,8 @@ try {
   await assert.rejects(sendChat('Synthetic question', signal, first), e => e.status === 404 && !e.message.includes('private'))
 } finally {
   globalThis.fetch = original
+  if (originalStorage === undefined) delete globalThis.sessionStorage
+  else globalThis.sessionStorage = originalStorage
 }
 
 // Tracker: first message has no ID, later ones reuse it

@@ -16,6 +16,7 @@ func (h *WebSessionHandler) isPath(path string) bool {
 		"/api/v1/web/session",
 		"/api/v1/web/csrf",
 		"/api/v1/web/refresh",
+		"/api/v1/web/activity",
 		"/api/v1/web/logout":
 		return true
 	}
