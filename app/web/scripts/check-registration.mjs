@@ -32,6 +32,12 @@ try {
     globalThis.fetch = async () => new Response('private upstream detail', {status})
     await assert.rejects(registerCitizen(payload, 'operation'), error => !error.message.includes('private upstream'))
   }
+  globalThis.fetch = async () => new Response(JSON.stringify({code:'account_already_registered',error:'private upstream detail'}), {status:409})
+  await assert.rejects(registerCitizen(payload, 'operation'), {message:'An account with these details already exists.'})
+  for (const body of ['invalid JSON', 'null', JSON.stringify({code:'request_conflict'})]) {
+    globalThis.fetch = async () => new Response(body, {status:409})
+    await assert.rejects(registerCitizen(payload, 'operation'), /temporarily unavailable/)
+  }
   globalThis.fetch = async () => { throw new Error('private transport detail') }
   await assert.rejects(registerCitizen(payload, 'operation'), /Unable to confirm/)
   await assert.rejects(registerCitizen(payload, 'operation', 'http://localhost:5001'), /configuration/)
