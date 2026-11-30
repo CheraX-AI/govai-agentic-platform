@@ -465,9 +465,7 @@ func TestServiceRejectsOverridesAndConflictsBeforeMutation(t *testing.T) {
 	_, err = s.Register(context.Background(), key(1), requestJSON("000000002V", "other@example.test", "password"))
 	code(t, err, "registration_request_conflict")
 	_, err = s.Register(context.Background(), key(2), requestJSON("000000001v", "other@example.test", "password"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	code(t, err, "account_already_registered")
 
 	if d.calls["create"] != 1 || len(d.ops) != 1 {
 		t.Fatal("conflicting NIC caused identity mutation")
@@ -563,15 +561,13 @@ func TestServiceDuplicateDoesNotAdoptOrOverwrite(t *testing.T) {
 	d.users["legacy"] = Identity{Subject: "legacy", Enabled: true}
 	d.owners["legacy"] = "someone-else"
 	s := service(t, d)
-	if _, err := register(s, key(1)); err != nil {
-		t.Fatal(err)
-	}
+	_, err := register(s, key(1))
+	code(t, err, "account_already_registered")
 
-	if _, err := register(s, key(1)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = register(s, key(1))
+	code(t, err, "account_already_registered")
 
-	if d.calls["find"] != 0 ||
+	if d.calls["create"] != 1 || d.calls["find"] != 0 ||
 		d.calls["profile"] != 0 ||
 		d.calls["enable"] != 0 ||
 		d.calls["email"] != 0 ||
@@ -632,9 +628,8 @@ func TestServiceCancellationAndConcurrentRetries(t *testing.T) {
 		second <- err
 	}()
 	// Another key with the reserved normalized number must not wait/create.
-	if _, err := register(s, key(2)); err != nil {
-		t.Fatal(err)
-	}
+	_, err = register(s, key(2))
+	code(t, err, "account_already_registered")
 
 	close(d.createRelease)
 	if err = <-first; err != nil {

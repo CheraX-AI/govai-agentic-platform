@@ -50,6 +50,7 @@ type WebCredentials struct {
 	webPrivate
 	Issuer, Subject, AccessToken, RefreshToken, CSRF string
 	AccessUntil, RefreshUntil                        int64
+	LastActivity                                     int64
 }
 
 type WebSnapshot struct {
@@ -104,6 +105,7 @@ func webPayload(c WebCredentials) map[string]string {
 		"csrf":          c.CSRF,
 		"access_until":  strconv.FormatInt(c.AccessUntil, 10),
 		"refresh_until": strconv.FormatInt(c.RefreshUntil, 10),
+		"last_activity": strconv.FormatInt(c.LastActivity, 10),
 	}
 }
 
@@ -169,6 +171,13 @@ func (s *WebSessionStore) open(b, hash []byte) (WebCredentials, error) {
 	c.RefreshUntil, parseErr = strconv.ParseInt(p["refresh_until"], 10, 64)
 	if parseErr != nil {
 		return WebCredentials{}, ErrStore
+	}
+	// Legacy sessions remain readable for logout, but cannot pass the idle policy.
+	if value := p["last_activity"]; value != "" {
+		c.LastActivity, parseErr = strconv.ParseInt(value, 10, 64)
+		if parseErr != nil || c.LastActivity < 0 {
+			return WebCredentials{}, ErrStore
+		}
 	}
 
 	if !validWebCredentials(c) {

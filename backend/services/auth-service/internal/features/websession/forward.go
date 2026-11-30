@@ -28,7 +28,7 @@ func (s *Service) WithAccess(ctx context.Context, raw, csrf string, forward func
 
 	c := snap.Credentials
 	if !csrfMatches(c.CSRF, csrf) ||
-		!snap.Expires.After(s.now()) ||
+		!s.active(snap) ||
 		c.AccessUntil <= s.now().Unix() ||
 		c.RefreshUntil <= s.now().Unix() ||
 		c.AccessToken == "" {

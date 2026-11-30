@@ -45,6 +45,11 @@ func (s *browserDouble) Refresh(context.Context, string, string) error {
 	return s.err
 }
 
+func (s *browserDouble) Activity(context.Context, string, string) error {
+	s.calls++
+	return s.err
+}
+
 func (s *browserDouble) End(context.Context, string, string) error {
 
 	s.calls++
@@ -85,6 +90,7 @@ func browserRouter(t *testing.T, s *browserDouble) *gin.Engine {
 	r.GET("/session", h.Check)
 	r.GET("/csrf", h.CSRF)
 	r.POST("/refresh", h.Refresh)
+	r.POST("/activity", h.Activity)
 	r.POST("/logout", h.Logout)
 	return r
 }
@@ -117,11 +123,11 @@ func browserRequest(path string) *http.Request {
 func TestBrowserCookieLifecycle(t *testing.T) {
 	s := &browserDouble{}
 	r := browserRouter(t, s)
-	for _, path := range []string{"/login", "/session", "/csrf", "/refresh", "/logout"} {
+	for _, path := range []string{"/login", "/session", "/csrf", "/refresh", "/activity", "/logout"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, browserRequest(path))
 		want := 200
-		if path == "/refresh" || path == "/logout" {
+		if path == "/refresh" || path == "/activity" || path == "/logout" {
 			want = 204
 		}
 
@@ -161,6 +167,42 @@ func TestBrowserCookieLifecycle(t *testing.T) {
 	}
 }
 
+func TestActivityRouteUsesBrowserSecurityBoundary(t *testing.T) {
+	s := &browserDouble{}
+	h := browserHandler(t, s)
+	r := handler.NewRouter(handler.RouterOptions{WebSessions: h})
+	request := browserRequest("/activity")
+	request.URL.Path = "/api/v1/web/activity"
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, request)
+	if w.Code != 204 || s.calls != 1 || w.Header().Get("Access-Control-Allow-Origin") != "https://govai.test" {
+		t.Fatalf("activity route did not apply browser origin/session policy: %d", w.Code)
+	}
+
+	request = httptest.NewRequest("OPTIONS", "https://govai.test/api/v1/web/activity", nil)
+	request.TLS = &tls.ConnectionState{}
+	request.Header.Set("Origin", "https://govai.test")
+	request.Header.Set("Access-Control-Request-Method", "POST")
+	request.Header.Set("Access-Control-Request-Headers", "X-GovAI-Web, X-CSRF-Token")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, request)
+	if w.Code != 204 || w.Header().Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatal("activity preflight failed")
+	}
+}
+
+func TestExpiredBrowserSessionClearsRetainedCookie(t *testing.T) {
+	for _, path := range []string{"/csrf", "/logout"} {
+		s := &browserDouble{err: websession.ErrDenied}
+		w := httptest.NewRecorder()
+		browserRouter(t, s).ServeHTTP(w, browserRequest(path))
+		cookies := w.Result().Cookies()
+		if w.Code != 401 || len(cookies) != 1 || cookies[0].MaxAge != -1 {
+			t.Fatalf("%s left expired cookie blocking re-login", path)
+		}
+	}
+}
+
 func TestBrowserRequestBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		name, path string
@@ -195,6 +237,9 @@ func TestBrowserRequestBoundaries(t *testing.T) {
 			403,
 		},
 		{"no csrf", "/refresh", func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, 403},
+		{"activity no csrf", "/activity", func(r *http.Request) { r.Header.Del("X-CSRF-Token") }, 403},
+		{"activity wrong origin", "/activity", func(r *http.Request) { r.Header.Set("Origin", "https://evil.test") }, 403},
+		{"activity body", "/activity", func(r *http.Request) { r.ContentLength = 1 }, 400},
 		{
 			"double csrf",
 			"/logout",

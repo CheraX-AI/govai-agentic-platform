@@ -17,6 +17,8 @@ type dependencies struct {
 	creates, refreshes, revokes          int
 	failProvider, failCommit, failCreate bool
 	failRead                             bool
+	now                                  func() time.Time
+	onRefresh                            func()
 }
 
 func (d *dependencies) Login(context.Context, login.Request) (login.Access, error) {
@@ -29,10 +31,14 @@ func (d *dependencies) Login(context.Context, login.Request) (login.Access, erro
 }
 
 func (d *dependencies) Verify(context.Context, string) (login.Claims, error) {
+	now := time.Now()
+	if d.now != nil {
+		now = d.now()
+	}
 	return login.Claims{
 		Issuer:   "https://issuer.test",
 		Subject:  "synthetic-subject",
-		Expires:  time.Now().Add(5 * time.Minute),
+		Expires:  now.Add(5 * time.Minute),
 		Verified: true,
 		Citizen:  true,
 	}, nil
@@ -187,6 +193,9 @@ func (d *dependencies) Terminate(context.Context, string) error {
 
 func (d *dependencies) RefreshBound(_ context.Context, _ string, owner login.SessionIdentity) (login.SessionTokens, error) {
 	d.refreshes++
+	if d.onRefresh != nil {
+		d.onRefresh()
+	}
 	if owner.Issuer != d.snap.Credentials.Issuer || owner.Subject != d.snap.Credentials.Subject {
 		return login.SessionTokens{}, login.ErrFailed
 	}
@@ -234,7 +243,7 @@ func TestWebSessionLifecycle(t *testing.T) {
 	ctx := context.Background()
 	if started.Cookie == "" ||
 		len(started.CSRF) != 43 ||
-		started.Expires.After(time.Now().Add(31*time.Minute)) {
+		started.Expires.After(time.Now().Add(61*time.Minute)) {
 		t.Fatal("incorrect session custody/expiry")
 	}
 

@@ -31,7 +31,7 @@ func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool,
 	}
 
 	if cfg.Registration.Enabled {
-		h, closeRegistration, err := wiring.Registration(cfg.Registration, store)
+		h, closeRegistration, err := wiring.Registration(cfg.Registration, store, ctx)
 		if err != nil {
 			return f, err
 		}
