@@ -1,0 +1,52 @@
+name: Trigger GovAI Deployment
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-deployment:
+    if: github.ref == 'refs/heads/main'
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Send deployment event
+        shell: bash
+
+        env:
+          GOVAI_DEPLOY_TOKEN: ${{ secrets.GOVAI_DEPLOY_TOKEN }}
+          COMMIT_SHA: ${{ github.sha }}
+
+        run: |
+          set -euo pipefail
+
+          test -n "$GOVAI_DEPLOY_TOKEN"
+
+          echo "Sending deployment event"
+          echo "Commit SHA: $COMMIT_SHA"
+
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 10 \
+            --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer $GOVAI_DEPLOY_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/skr2rathishan-oss/govai-deployment/dispatches \
+            -d "$(jq -n \
+              --arg sha "$COMMIT_SHA" \
+              '{
+                event_type: "govai-deploy",
+                client_payload: {
+                  commit_sha: $sha
+                }
+              }')"
+
+          echo "Deployment event sent successfully."
