@@ -19,7 +19,7 @@ numpy==2.5.4
 
 # S3 client for the SeaweedFS object storage (botocore is imported directly for its errors)
 boto3==1.43.123
-botocore==1.43.123
+botocore==1.44.12
 
 # HTTP client for the ChromaDB vector database (no local database or models)
 chromadb-client==1.5.9
