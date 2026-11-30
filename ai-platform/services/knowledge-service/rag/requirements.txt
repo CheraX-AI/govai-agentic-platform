@@ -35,4 +35,4 @@ streamlit==1.66.1
 python-dotenv==1.2.4
 
 # Tests
-pytest==9.1.1
+pytest==9.2.0
