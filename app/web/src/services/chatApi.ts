@@ -7,7 +7,8 @@ export type ChatSource = { number: number; title: string; page?: number; url?: s
 export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string; presentation?: MessagePresentation }
 export class ChatError extends Error {
  status: number
- constructor(status: number, message: string) { super(message); this.status = status }
+ kind: 'request' | 'empty'
+ constructor(status: number, message: string, kind: 'request' | 'empty' = 'request') { super(message); this.status = status; this.kind = kind }
 }
 // The backend's conversation ID format: a lowercase UUID (backend/pkg/chatcontract).
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -57,7 +58,7 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
   throw new ChatError(status,status===401?'Your session ended. Please log in again.':status===403?'This chat request was not permitted.':status===400||status===413?'Check your question length and format.':status===429?'Too many requests. Please wait.':status===504?'The chat request timed out. Please try again later.':'Chat is temporarily unavailable. Please try again later.')
  }
  const reply = await boundedReply(response)
- if(typeof reply?.answer !== 'string' || !reply.answer.trim() || new TextEncoder().encode(reply.answer).length > 32768 || !Array.isArray(reply.sources) || reply.sources.length > 20) throw new ChatError(502,'Unable to retrieve a valid answer.')
+ if(typeof reply?.answer !== 'string' || new TextEncoder().encode(reply.answer).length > 32768 || !Array.isArray(reply.sources) || reply.sources.length > 20) throw new ChatError(502,'Unable to retrieve a valid answer.')
  const numbers = new Set<number>()
  const sources: ChatSource[] = []
  for(const source of reply.sources) {
@@ -77,6 +78,7 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
  // The backend owns the ID: it must be well formed, and a continued chat must keep its ID.
  const returned = reply.conversation_id
  if((returned !== undefined && !isConversationId(returned)) || (conversationId && returned !== conversationId)) throw new ChatError(502,'Unable to retrieve a valid answer.')
+ if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty')
  const presentation = parsePresentation(reply.presentation, sources)
  return {answer:reply.answer,sources,...(presentation ? {presentation} : {}),...(returned !== undefined ? {conversationId:returned} : {})}
 }

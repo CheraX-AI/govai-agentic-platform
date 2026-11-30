@@ -144,3 +144,7 @@ this web change.
 GA-261 follow-up: [citation/evidence behavior and verification](ga261-citations-status.md)
 adds source switching, unavailable reference labels and synthetic citation review
 examples without changing the T01–T08 design gallery.
+
+GA-262 follow-up: [chat controls, structured copy and verification](ga262-chat-controls-status.md)
+records empty/error states, duplicate prevention, retry/edit behavior and the
+existing New chat and manual-reading scroll checks.

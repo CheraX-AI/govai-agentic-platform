@@ -3,7 +3,7 @@ import type { ChatService } from '../chat/types.ts'
 
 // Explicit development preview only. Never a fallback from a failed real request.
 
-export function createChatPreviewService(outcome: 'success' | 'error' = 'success'): ChatService {
+export function createChatPreviewService(outcome: 'success' | 'error' | 'empty' = 'success'): ChatService {
   return (_message, signal) => new Promise((resolve, reject) => {
     signal.throwIfAborted()
     const abort = () => {
@@ -17,6 +17,8 @@ export function createChatPreviewService(outcome: 'success' | 'error' = 'success
       signal.removeEventListener('abort', abort)
       if (outcome === 'error') {
         reject(new ChatError(503, 'Synthetic preview error. No backend request was made.'))
+      } else if (outcome === 'empty') {
+        reject(new ChatError(502, 'No answer was returned. You can try again.', 'empty'))
       } else {
         resolve({
           answer: 'Synthetic preview reply **with a known page [2]**. A second source has no page [1]. This reference is missing [99]. These are citation examples, not AI-generated government guidance. No backend request was made.',

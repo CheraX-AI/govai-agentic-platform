@@ -112,3 +112,29 @@ export function parseSafeMarkdown(value: string): MarkdownPart[] {
 export function languageFont(text: string): string {
   return /[\u0B80-\u0BFF]/.test(text) ? 'NotoSansTamil_400Regular' : /[\u0D80-\u0DFF]/.test(text) ? 'Yaldevi_400Regular' : 'Inter_400Regular';
 }
+
+// Plain Markdown/text for copying the displayed guidance, including evidence.
+// Unknown presentation uses only the legacy answer, never unvalidated fields.
+export function responseCopyText(answer: string, presentation: unknown, sources: ChatSource[] = []): string {
+  const validated = parsePresentation(presentation, sources);
+  const refs = (numbers?: number[]) => numbers?.length ? ` ${numbers.map(number => `[${number}]`).join(' ')}` : '';
+  const structured = validated?.blocks.map(block => {
+    const title = block.title ? `${block.title}\n` : '';
+    let body: string;
+    switch (block.type) {
+      case 'text': body = block.markdown; break;
+      case 'procedure': body = block.steps.map((step, i) => `${i + 1}. ${step.title}\n${step.detail}${refs(step.source_numbers)}`).join('\n'); break;
+      case 'checklist': body = block.items.map(item => `- ${item.text}${refs(item.source_numbers)}`).join('\n'); break;
+      case 'table': {
+        const cell = (value: string) => value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+        const row = (values: string[]) => `| ${values.map(cell).join(' | ')} |`;
+        body = `${block.caption ? block.caption + '\n' : ''}${[row(block.columns.map(column => column.label)), row(block.columns.map(() => '---')), ...block.rows.map(row)].join('\n')}`;
+        break;
+      }
+      case 'notice': body = `${block.severity}: ${block.text}${block.date ? `\n${block.date_label}: ${block.date}` : ''}`; break;
+      case 'faq': body = block.items.map(item => `${item.question}\n${item.answer}${refs(item.source_numbers)}`).join('\n\n'); break;
+    }
+    return title + body + refs(block.source_numbers);
+  }).join('\n\n');
+  return `${answer}${structured && structured !== answer ? `\n\n${structured}` : ''}${sources.length ? '\n\nSources\n' + sources.map(source => `[${source.number}] ${source.title}${source.page ? ` — Page ${source.page}` : ''}${source.url ? `\n${source.url}` : ''}`).join('\n') : ''}`;
+}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ChatSource } from '../services/chatApi';
-import { languageFont, parsePresentation, parseSafeMarkdown } from '../services/messageTemplates';
+import { languageFont, parsePresentation, parseSafeMarkdown, responseCopyText } from '../services/messageTemplates';
 import type { MessageBlock } from '../services/messageTemplates';
 import { layout } from '../layout';
 import { SourceEvidence } from './SourceEvidence';
@@ -54,7 +54,7 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
       {refs(value.source_numbers)}
     </View>;
   }
-  const copyText = `${answer}${sources.length ? '\n\nSources\n' + sources.map(source => `[${source.number}] ${source.title}${source.page ? ` — Page ${source.page}` : ''}${source.url ? `\n${source.url}` : ''}`).join('\n') : ''}`;
+  const copyText = responseCopyText(answer, validated, sources);
   return <View style={s.root}>
     <View style={s.bubble}>{validated ? validated.blocks.map(block) : markdown(answer)}{children}
       {sources.length > 0 && <View style={s.sourceList}><Text style={s.caption}>Source references</Text>{sources.map(source => <Pressable key={source.number} accessibilityRole="button" accessibilityLabel={`Open source ${source.number}: ${source.title}${source.page ? `, page ${source.page}` : ''}`} style={s.sourceButton} onPress={() => setSourceNumber(source.number)}><Text style={[s.caption, { fontFamily: languageFont(source.title) }]}>[{source.number}] {source.title}{source.page ? ` · p. ${source.page}` : ''}</Text></Pressable>)}</View>}

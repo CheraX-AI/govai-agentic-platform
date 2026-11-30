@@ -43,6 +43,7 @@ export function ConversationView({ conversation, showDate = true }: {
           if (following.current) setLatest(false)
         }}
       >
+        <div className="conversation-column">
         {!conversation.messages.length ? (
           <div className="chat-welcome">
             <h2>How can I help you today?</h2>
@@ -55,7 +56,7 @@ export function ConversationView({ conversation, showDate = true }: {
         {conversation.messages.map(message => <ChatMessage key={message.id} message={message} />)}
         <div className="chat-feedback" role="status">
           {conversation.status === 'pending'
-            ? 'Getting your answer...'
+            ? <span className="chat-typing"><span className="chat-typing-dots" aria-hidden="true">•••</span>GovAI is preparing a response…</span>
             : conversation.status === 'success'
               ? 'Reply received.'
               : conversation.status === 'cancelled'
@@ -66,12 +67,11 @@ export function ConversationView({ conversation, showDate = true }: {
           <div className="chat-error">
             <p role="alert">{conversation.error.message}</p>
             {conversation.canRetry && (
-              <button type="button" onClick={conversation.retry}>
-                Send again (may duplicate processing)
-              </button>
+              <><p className="chat-retry-note">Your question is kept. Retrying sends it again; the earlier request may already have been processed.</p><button type="button" aria-label="Retry failed response" onClick={conversation.retry}>Retry response</button></>
             )}
           </div>
         )}
+        </div>
       </div>
       {latest && (
         <button

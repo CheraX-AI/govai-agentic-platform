@@ -99,7 +99,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 8px 16px;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
 }
 
 .chat-date {
@@ -120,12 +120,13 @@
 
 .chat-message {
   margin: 20px 0 28px;
-  max-width: 90%;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
 .chat-message.citizen {
   margin-left: auto;
+  margin-right: 0;
   max-width: 78%;
   text-align: right;
 }
@@ -412,3 +413,13 @@
     min-height: 480px;
   }
 }
+
+/* Accessible loading content; decorative motion respects system preferences. */
+.chat-typing { display: inline-flex; gap: 10px; align-items: center; }
+.chat-typing-dots { color: #8b1a2e; letter-spacing: 3px; animation: chat-pulse 1.2s ease-in-out infinite; }
+.chat-retry-note { font-size: 12px; line-height: 1.6; color: #666; }
+@keyframes chat-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .chat-typing-dots { animation: none; } }
+
+/* Messages and composer share one centred conversation column. */
+.conversation-column { width: 100%; max-width: 850px; margin-inline: auto; }

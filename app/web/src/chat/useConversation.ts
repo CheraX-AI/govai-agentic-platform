@@ -13,7 +13,7 @@ export function useConversation(
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState<
-    'idle' | 'pending' | 'success' | 'error' | 'cancelled'
+    'idle' | 'pending' | 'success' | 'empty' | 'error' | 'cancelled'
   >('idle')
   const [error, setError] = useState<ChatError | null>(null)
   const [canRetry, setCanRetry] = useState(false)
@@ -73,6 +73,8 @@ export function useConversation(
       // Cancellation/reset may win even when a service resolves after being aborted.
 
       if (controller.signal.aborted || active.current !== controller) return
+      // Injected preview services obey the same empty-response UI rule.
+      if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty')
       if (!conversationId.save(snapshot, reply.conversationId)) return
       setMessages(previous => [
         ...previous,
@@ -99,7 +101,7 @@ export function useConversation(
 
       if (next.status === 401 || next.status === 404) conversationId.clear()
       setError(next)
-      setStatus('error')
+      setStatus(next.kind === 'empty' ? 'empty' : 'error')
       if (next.status === 401) onSessionRejected?.()
     } finally {
       if (active.current === controller) active.current = null
@@ -114,6 +116,9 @@ export function useConversation(
       Array.from(value).length > 4000 ||
       new TextEncoder().encode(JSON.stringify({ message: value, conversation_id: conversationId.current() })).length > 16384
     ) {
+      failed.current = null
+      setCanRetry(false)
+      setStatus('error')
       setError(new ChatError(
         400,
         'Enter a question of at most 4,000 Unicode characters within the 16 KiB message limit.',

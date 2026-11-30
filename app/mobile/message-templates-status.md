@@ -133,3 +133,7 @@ can remain plain text; no prompt or agent generation change was authorized.
 Separate editable approved Figma frames remain outstanding for GA-301; an Expo
 gallery does not complete that Figma acceptance criterion. Streaming and Stop
 remain separate stretch tasks.
+
+GA-262 follow-up: [chat controls, structured copy and verification](../web/ga262-chat-controls-status.md)
+records empty/error states, duplicate prevention, retry/edit behavior and the
+existing New chat and manual-reading scroll checks.

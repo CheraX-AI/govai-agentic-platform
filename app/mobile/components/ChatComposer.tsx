@@ -2,20 +2,20 @@ import type { RefObject } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { ChatIcon } from './ChatHeader';
 import { layout } from '../layout';
-export function ChatComposer({ inputRef, value, onChange, onSend, onFocus, onBlur, onLayout, onContentSizeChange, blocked, pending, conversation, error, assets }: {
+export function ChatComposer({ inputRef, value, onChange, onSend, onFocus, onBlur, onLayout, onContentSizeChange, blocked, pending, conversation, error, assets, live = false }: {
   inputRef: RefObject<TextInput | null>; value: string; onChange: (text: string) => void; onSend: () => void;
   onFocus: () => void; onBlur: () => void; onLayout: () => void; onContentSizeChange: () => void;
-  blocked: boolean; pending: boolean; conversation: boolean; error: string; assets: { plus: number; mic: number; send: number };
+  blocked: boolean; pending: boolean; conversation: boolean; error: string; assets: { plus: number; mic: number; send: number }; live?: boolean;
 }) {
   return <View onLayout={onLayout} style={styles.composerArea}>
     <View style={styles.composer}>
-      <ChatIcon label="Attach. Unavailable in this development preview." asset={assets.plus} size={20} tone="muted" />
+      <ChatIcon label="Attachments unavailable" asset={assets.plus} size={20} tone="muted" />
       <TextInput ref={inputRef} value={value} onChangeText={onChange} editable={!blocked} multiline
         placeholder={conversation ? 'Ask a follow-up question' : 'Ask GovAI anything'} placeholderTextColor="#666666"
-        accessibilityLabel="Message draft" accessibilityHint="Local demo only. Send prepares a mock response. Drafts are cleared when you exit."
+        accessibilityLabel="Message draft" accessibilityHint={live ? 'Send asks GovAI your question. Only the latest message is sent.' : 'Local demo only. Send prepares a mock response. Drafts are cleared when you exit.'}
         onFocus={onFocus} onBlur={onBlur} onContentSizeChange={onContentSizeChange} style={styles.input} />
-      <ChatIcon label="Microphone. Unavailable in this development preview." asset={assets.mic} size={17} />
-      <ChatIcon label="Send local message" asset={assets.send} size={17} tone="brand" onPress={onSend} disabled={blocked || pending} />
+      <ChatIcon label="Microphone unavailable" asset={assets.mic} size={17} />
+      <ChatIcon label={live ? 'Send message' : 'Send local message'} asset={assets.send} size={17} tone="brand" onPress={onSend} disabled={blocked || pending || !value.trim()} />
     </View>
     {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
   </View>;

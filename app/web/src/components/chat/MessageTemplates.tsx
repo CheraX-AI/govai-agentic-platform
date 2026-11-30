@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { ChatSource } from '../../services/chatApi'
-import { parsePresentation, parseSafeMarkdown } from '../../services/messageTemplates'
+import { parsePresentation, parseSafeMarkdown, responseCopyText } from '../../services/messageTemplates'
 import type { MessageBlock } from '../../services/messageTemplates'
 import { SourceEvidence } from './SourceEvidence'
 import '../../styles/messageTemplates.css'
@@ -86,18 +86,7 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
       {refs(value.source_numbers)}
     </section>
   }
-  const structuredText = validated?.blocks.map(value => {
-    const title = value.title ? `${value.title}\n` : ''
-    switch (value.type) {
-      case 'text': return title + value.markdown
-      case 'procedure': return title + value.steps.map((step, i) => `${i + 1}. ${step.title}\n${step.detail}`).join('\n')
-      case 'checklist': return title + value.items.map(item => `- ${item.text}`).join('\n')
-      case 'table': return title + [value.columns.map(column => column.label), ...value.rows].map(row => row.join(' | ')).join('\n')
-      case 'notice': return `${title}${value.severity}: ${value.text}${value.date ? `\n${value.date_label}: ${value.date}` : ''}`
-      case 'faq': return title + value.items.map(item => `${item.question}\n${item.answer}`).join('\n\n')
-    }
-  }).join('\n\n')
-  const copyText = `${answer}${structuredText && structuredText !== answer ? `\n\n${structuredText}` : ''}${sources.length ? '\n\nSources\n' + sources.map(source => `[${source.number}] ${source.title}${source.page ? ` — Page ${source.page}` : ''}${source.url ? `\n${source.url}` : ''}`).join('\n') : ''}`
+  const copyText = responseCopyText(answer, validated, sources)
   async function copy(event: MouseEvent<HTMLButtonElement>) {
     returnFocus.current = event.currentTarget
     try { await navigator.clipboard.writeText(copyText); setNotice('Response copied.') }
