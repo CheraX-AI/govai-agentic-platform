@@ -2,7 +2,7 @@
 langgraph==1.2.19
 
 # Local LangGraph server and Studio (`langgraph dev`)
-langgraph-cli[inmem]==0.4.40
+langgraph-cli[inmem]==0.4.44
 
 # Prompt templates and messages (ChatPromptTemplate)
 langchain-core==1.7.3
