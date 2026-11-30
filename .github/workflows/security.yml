@@ -31,12 +31,26 @@ jobs:
 
       - name: Scan for exposed secrets
         run: |
+          mkdir -p "$RUNNER_TEMP/gitleaks"
+
           docker run --rm \
+            --user "$(id -u):$(id -g)" \
             -v "$GITHUB_WORKSPACE:/repo:ro" \
+            -v "$RUNNER_TEMP/gitleaks:/reports" \
             zricethezav/gitleaks:v8.24.3 \
             git /repo \
-            --redact \
+            --redact=100 \
+            --report-format=json \
+            --report-path=/reports/gitleaks-report.json \
             --exit-code 1
+
+      - name: Upload redacted Gitleaks report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitleaks-security-report
+          path: ${{ runner.temp }}/gitleaks/gitleaks-report.json
+          retention-days: 7
 
   # ==========================================
   # 2. TRIVY - DEPENDENCY VULNERABILITIES
@@ -54,15 +68,24 @@ jobs:
           persist-credentials: false
 
       - name: Scan repository dependencies
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          scan-type: fs
-          scan-ref: .
-          scanners: vuln
-          severity: HIGH,CRITICAL
+          scan-type: 'fs'
+          scan-ref: '.'
+          scanners: 'vuln'
+          severity: 'HIGH,CRITICAL'
           ignore-unfixed: false
-          format: table
+          format: 'json'
+          output: 'trivy-vulnerability-report.json'
           exit-code: '1'
+
+      - name: Upload vulnerability report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-vulnerability-report
+          path: trivy-vulnerability-report.json
+          retention-days: 14
 
   # ==========================================
   # 3. TRIVY - CONFIGURATION SECURITY
@@ -80,14 +103,22 @@ jobs:
           persist-credentials: false
 
       - name: Scan infrastructure configurations
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
-          scan-type: config
-          scan-ref: .
-          scanners: misconfig
-          severity: HIGH,CRITICAL
-          format: table
+          scan-type: 'config'
+          scan-ref: '.'
+          severity: 'HIGH,CRITICAL'
+          format: 'json'
+          output: 'trivy-configuration-report.json'
           exit-code: '1'
+
+      - name: Upload configuration report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-configuration-report
+          path: trivy-configuration-report.json
+          retention-days: 14
 
   # ==========================================
   # 4. BANDIT - PYTHON SECURITY
