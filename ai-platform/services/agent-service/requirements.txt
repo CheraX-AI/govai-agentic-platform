@@ -8,7 +8,7 @@ langgraph-cli[inmem]==0.4.40
 langchain-core==1.7.3
 
 # Azure OpenAI chat model (ChatOpenAI on the Azure v1 endpoint)
-langchain-openai==1.7.3
+langchain-openai==1.8.5
 
 # Chat UI for the agent (scripts/chat_ui.py)
 chainlit==2.12.0
