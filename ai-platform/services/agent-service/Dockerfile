@@ -20,8 +20,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Copy the service code and the LangGraph entry point
-COPY agent.py langgraph.json ./
+# Copy the service code and the LangGraph config
+COPY langgraph.json ./
 COPY app ./app
 COPY scripts ./scripts
 

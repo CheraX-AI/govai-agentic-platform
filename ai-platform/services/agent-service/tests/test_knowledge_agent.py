@@ -6,7 +6,6 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from app.agents.knowledge_agent.agent import KnowledgeAgent, remove_citations
 from app.agents.knowledge_agent.prompts import (
     AVAILABLE_DOCUMENTS_SCOPE,
-    INSUFFICIENT_INFORMATION_REPLY,
     PROMPT_VERSION,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
@@ -91,15 +90,28 @@ def test_answer_uses_the_retrieved_documents():
     assert chat_model.calls == 1
 
 
-def test_no_documents_gives_the_fixed_reply_without_calling_the_model():
+def test_no_documents_still_goes_to_the_model():
 
-    # The model must never answer from its own knowledge
-    agent, _, chat_model = make_agent(sources=[])
+    # The system prompt decides what to say when the knowledge base has nothing
+    agent, rag_client, chat_model = make_agent(sources=[], replies=["I couldn't find that."])
 
     answer = agent.answer(SYNTHETIC_QUESTION)
 
-    assert answer.answer == INSUFFICIENT_INFORMATION_REPLY
-    assert chat_model.calls == 0
+    assert answer.answer == "I couldn't find that."
+    assert len(rag_client.calls) == 1
+    assert chat_model.calls == 1
+
+
+def test_short_message_skips_the_search_and_goes_to_the_model():
+
+    # "hi" is too short for the knowledge service, so the model answers it without documents
+    agent, rag_client, chat_model = make_agent(sources=[make_source(1)], replies=["Hello! How can I help?"])
+
+    answer = agent.answer("hi")
+
+    assert answer.answer == "Hello! How can I help?"
+    assert rag_client.calls == []
+    assert chat_model.calls == 1
 
 
 def test_default_scope_searches_every_document():
@@ -134,10 +146,10 @@ def test_question_is_cleaned_before_retrieval():
     assert rag_client.calls[0]["question"] == "What do I hand in?"
 
 
-@pytest.mark.parametrize("question", ["   ", "hi", "x" * 1001])
+@pytest.mark.parametrize("question", ["   ", "x" * 1001])
 def test_unsearchable_question_is_rejected_before_retrieval(question):
 
-    # The knowledge service would reject these, so it is never called
+    # These cannot be answered, so neither the knowledge service nor the model is called
     agent, rag_client, chat_model = make_agent()
 
     with pytest.raises(InvalidQuestionError):

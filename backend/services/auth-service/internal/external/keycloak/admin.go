@@ -27,6 +27,7 @@ var segment = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 // It must never be populated from future password-login client configuration.
 // BaseURL may include a fixed deployment prefix, but no trailing slash.
 type RegistrationConfig struct {
+	ConditionalExpiry bool
 	// Required server-only absolute top-level path, e.g. /ga48-registration.
 	RegistrationGroupPath                      string
 	BaseURL, Realm, ClientID, ClientSecret     string
@@ -533,6 +534,10 @@ func (a *Admin) ReadOwned(ctx context.Context, subject, operationID string) (reg
 
 	if user.ID != subject || !owned(user, operationID) {
 		return registration.Identity{}, failure(registration.AdminOwnership, false)
+	}
+	var flags struct{ Enabled, EmailVerified *bool }
+	if json.Unmarshal(body, &flags) != nil || flags.Enabled == nil || flags.EmailVerified == nil {
+		return registration.Identity{}, failure(registration.AdminUpstream, false)
 	}
 
 	return identity(user), nil

@@ -1,0 +1,6 @@
+# Optional overlay. Build the version-pinned helper before using this file.
+# Realm attributes and login theme must be configured separately after review.
+services:
+  keycloak:
+    volumes:
+      - ${KEYCLOAK_EXPIRY_JAR:?Set the path to the reviewed registration-expiry jar}:/opt/keycloak/providers/govai-registration-expiry.jar:ro

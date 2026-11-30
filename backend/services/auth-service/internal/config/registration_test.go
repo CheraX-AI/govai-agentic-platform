@@ -12,7 +12,8 @@ func registrationEnv(t *testing.T) {
 	t.Helper()
 	values := map[string]string{
 		"REGISTRATION_ENABLED": "true", "DATABASE_URL": "postgres://app@127.0.0.1/db?sslmode=disable",
-		"API_TLS_CERT_FILE": "private-cert.pem", "API_TLS_KEY_FILE": "private-key.pem",
+		"REGISTRATION_EXPIRY_ENABLED": "false",
+		"API_TLS_CERT_FILE":           "private-cert.pem", "API_TLS_KEY_FILE": "private-key.pem",
 		"REGISTRATION_FINGERPRINT_KEY": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
 		"REGISTRATION_RATE_KEY":        base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)),
 		"REGISTRATION_KEYCLOAK_URL":    "https://identity.example.test", "REGISTRATION_REALM": "GovAI",
@@ -24,6 +25,19 @@ func registrationEnv(t *testing.T) {
 	}
 	for k, v := range values {
 		t.Setenv(k, v)
+	}
+}
+
+func TestRegistrationExpiryOptIn(t *testing.T) {
+	registrationEnv(t)
+	t.Setenv("REGISTRATION_EXPIRY_ENABLED", "true")
+	c, err := LoadRegistration()
+	if err != nil || !c.ExpiryEnabled {
+		t.Fatal("expiry opt-in rejected")
+	}
+	t.Setenv("REGISTRATION_EXPIRY_ENABLED", "yes")
+	if _, err := LoadRegistration(); err == nil {
+		t.Fatal("invalid expiry flag accepted")
 	}
 }
 

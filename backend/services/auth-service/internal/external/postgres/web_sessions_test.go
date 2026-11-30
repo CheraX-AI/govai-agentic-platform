@@ -25,6 +25,7 @@ func TestWebSessionEncryption(t *testing.T) {
 		AccessToken:  "synthetic-access",
 		RefreshToken: "synthetic-refresh",
 		CSRF:         base64.RawURLEncoding.EncodeToString(make([]byte, 32)),
+		LastActivity: time.Now().Unix(),
 	}
 	hash := bytes.Repeat([]byte{3}, 32)
 	first, err := s.seal(credentials, hash)
@@ -33,6 +34,10 @@ func TestWebSessionEncryption(t *testing.T) {
 	}
 
 	second, _ := s.seal(credentials, hash)
+	decoded, err := s.open(first, hash)
+	if err != nil || decoded.LastActivity != credentials.LastActivity {
+		t.Fatal("activity timestamp did not survive encrypted round trip")
+	}
 	if bytes.Equal(first, second) || bytes.Contains(first, []byte("synthetic-refresh")) {
 		t.Fatal("encryption failed")
 	}

@@ -22,6 +22,7 @@ type WebSessionService interface {
 	Check(context.Context, string) (websession.Identity, string, error)
 	CSRF(context.Context, string) (string, error)
 	Refresh(context.Context, string, string) error
+	Activity(context.Context, string, string) error
 	End(context.Context, string, string) error
 }
 
@@ -318,7 +319,12 @@ func (h *WebSessionHandler) Check(c *gin.Context) {
 		return
 	}
 
-	c.JSON(200, gin.H{"subject": identity.Subject})
+	c.JSON(200, gin.H{
+		"subject":              identity.Subject,
+		"expires_at":           identity.Expires,
+		"idle_expires_at":      identity.IdleExpires,
+		"idle_timeout_seconds": int64(identity.IdleTimeout / time.Second),
+	})
 }
 
 // CSRF returns the current session request token.
@@ -331,12 +337,16 @@ func (h *WebSessionHandler) CSRF(c *gin.Context) {
 	defer done()
 	raw, ok := webCookie(c)
 	if !ok {
+		clearWebCookie(c)
 		webFail(c, 401, "session_rejected")
 		return
 	}
 
 	token, err := h.service.CSRF(ctx, raw)
 	if err != nil {
+		if errors.Is(err, websession.ErrDenied) {
+			clearWebCookie(c)
+		}
 		webError(c, err)
 		return
 	}
@@ -350,12 +360,16 @@ func (h *WebSessionHandler) CSRF(c *gin.Context) {
 }
 
 // Refresh rotates browser credentials after request checks.
-func (h *WebSessionHandler) Refresh(c *gin.Context) { h.write(c, false) }
+func (h *WebSessionHandler) Refresh(c *gin.Context) { h.write(c, "refresh") }
+
+// Activity uses the same cookie, origin and CSRF boundary as refresh.
+func (h *WebSessionHandler) Activity(c *gin.Context) { h.write(c, "activity") }
 
 // Logout ends the browser session after request checks.
-func (h *WebSessionHandler) Logout(c *gin.Context) { h.write(c, true) }
+func (h *WebSessionHandler) Logout(c *gin.Context) { h.write(c, "logout") }
 
-func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
+func (h *WebSessionHandler) write(c *gin.Context, action string) {
+	logout := action == "logout"
 	ctx, done, ok := h.begin(c, true)
 	if !ok {
 		return
@@ -364,6 +378,9 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 	defer done()
 	raw, ok := webCookie(c)
 	if !ok {
+		if logout {
+			clearWebCookie(c)
+		}
 		webFail(c, 401, "session_rejected")
 		return
 	}
@@ -382,6 +399,8 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 	var err error
 	if logout {
 		err = h.service.End(ctx, raw, tokens[0])
+	} else if action == "activity" {
+		err = h.service.Activity(ctx, raw, tokens[0])
 	} else {
 		err = h.service.Refresh(ctx, raw, tokens[0])
 	}
@@ -397,6 +416,9 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 	}
 
 	if err != nil {
+		if logout && errors.Is(err, websession.ErrDenied) {
+			clearWebCookie(c)
+		}
 		webError(c, err)
 		return
 	}

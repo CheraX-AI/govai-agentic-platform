@@ -46,7 +46,11 @@ type Started struct {
 	Expires      time.Time
 }
 
-type Identity struct{ Issuer, Subject string }
+type Identity struct {
+	Issuer, Subject      string
+	Expires, IdleExpires time.Time
+	IdleTimeout          time.Duration
+}
 
 type Login interface {
 	Login(context.Context, login.Request) (login.Access, error)
@@ -82,13 +86,14 @@ type RevocationStore interface {
 
 type Service struct {
 	private
-	login    Login
-	rotation Rotation
-	verifier login.AccessVerifier
-	profiles login.ProfileLookup
-	store    Store
-	lifetime time.Duration
-	now      func() time.Time
+	login       Login
+	rotation    Rotation
+	verifier    login.AccessVerifier
+	profiles    login.ProfileLookup
+	store       Store
+	lifetime    time.Duration
+	idleTimeout time.Duration
+	now         func() time.Time
 }
 
 // New connects browser sessions to login, refresh and persistent storage.
@@ -99,25 +104,35 @@ func New(
 	p login.ProfileLookup,
 	store Store,
 	lifetime time.Duration,
+	idleTimeouts ...time.Duration,
 ) (*Service, error) {
+	idleTimeout := min(30*time.Minute, lifetime)
+	if len(idleTimeouts) > 1 {
+		return nil, ErrUnavailable
+	}
+	if len(idleTimeouts) == 1 && idleTimeouts[0] != 0 {
+		idleTimeout = idleTimeouts[0]
+	}
 	if l == nil ||
 		r == nil ||
 		v == nil ||
 		p == nil ||
 		store == nil ||
 		lifetime < time.Minute ||
-		lifetime > 24*time.Hour {
+		lifetime > 24*time.Hour ||
+		idleTimeout < time.Minute || idleTimeout > lifetime {
 		return nil, ErrUnavailable
 	}
 
 	return &Service{
-		login:    l,
-		rotation: r,
-		verifier: v,
-		profiles: p,
-		store:    store,
-		lifetime: lifetime,
-		now:      time.Now,
+		login:       l,
+		rotation:    r,
+		verifier:    v,
+		profiles:    p,
+		store:       store,
+		lifetime:    lifetime,
+		idleTimeout: idleTimeout,
+		now:         time.Now,
 	}, nil
 }
 
@@ -174,9 +189,6 @@ func (s *Service) Start(ctx context.Context, request login.Request) (Started, er
 	now := s.now()
 	expires := now.Add(s.lifetime)
 	refreshExpiry := now.Add(time.Duration(issued.RefreshExpiresIn) * time.Second)
-	if refreshExpiry.Before(expires) {
-		expires = refreshExpiry
-	}
 
 	accessExpiry := now.Add(time.Duration(issued.ExpiresIn) * time.Second)
 	if claims.Expires.Before(accessExpiry) {
@@ -191,6 +203,7 @@ func (s *Service) Start(ctx context.Context, request login.Request) (Started, er
 		CSRF:         csrf,
 		AccessUntil:  accessExpiry.Unix(),
 		RefreshUntil: refreshExpiry.Unix(),
+		LastActivity: now.Unix(),
 	}
 	var raw string
 	if guarded {
@@ -216,7 +229,7 @@ func (s *Service) Check(ctx context.Context, raw string) (Identity, string, erro
 	}
 
 	c := snap.Credentials
-	if !snap.Expires.After(s.now()) || c.AccessUntil <= s.now().Unix() || c.RefreshUntil <= s.now().Unix() {
+	if !s.active(snap) || c.AccessUntil <= s.now().Unix() || c.RefreshUntil <= s.now().Unix() {
 		return Identity{}, "", ErrDenied
 	}
 
@@ -238,7 +251,25 @@ func (s *Service) Check(ctx context.Context, raw string) (Identity, string, erro
 		return Identity{}, "", ErrDenied
 	}
 
-	return Identity{Issuer: c.Issuer, Subject: c.Subject}, c.CSRF, nil
+	idleExpires := time.Unix(c.LastActivity, 0).Add(s.idleTimeout)
+	if refreshExpires := time.Unix(c.RefreshUntil, 0); refreshExpires.Before(idleExpires) {
+		idleExpires = refreshExpires
+	}
+	if snap.Expires.Before(idleExpires) {
+		idleExpires = snap.Expires
+	}
+	return Identity{
+		Issuer: c.Issuer, Subject: c.Subject,
+		Expires: snap.Expires, IdleExpires: idleExpires, IdleTimeout: s.idleTimeout,
+	}, c.CSRF, nil
+}
+
+// Reads and background refresh never move this server-owned activity timestamp.
+func (s *Service) active(snap postgres.WebSnapshot) bool {
+	last := time.Unix(snap.Credentials.LastActivity, 0)
+	return snap.Credentials.LastActivity > 0 &&
+		!last.After(s.now()) && snap.Expires.After(s.now()) &&
+		last.Add(s.idleTimeout).After(s.now())
 }
 
 func csrfMatches(a, b string) bool {
@@ -268,6 +299,15 @@ func (s *Service) CSRF(ctx context.Context, raw string) (string, error) {
 
 // Refresh rotates the provider credentials for a browser session.
 func (s *Service) Refresh(ctx context.Context, raw, csrf string) error {
+	return s.refresh(ctx, raw, csrf, false)
+}
+
+// Activity refreshes credentials and advances idle time only after a CSRF-checked user heartbeat.
+func (s *Service) Activity(ctx context.Context, raw, csrf string) error {
+	return s.refresh(ctx, raw, csrf, true)
+}
+
+func (s *Service) refresh(ctx context.Context, raw, csrf string, activity bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	snap, err := s.store.Load(ctx, raw)
@@ -276,7 +316,7 @@ func (s *Service) Refresh(ctx context.Context, raw, csrf string) error {
 	}
 
 	if !csrfMatches(snap.Credentials.CSRF, csrf) ||
-		!snap.Expires.After(s.now()) ||
+		!s.active(snap) ||
 		snap.Credentials.RefreshUntil <= s.now().Unix() {
 		return ErrDenied
 	}
@@ -286,7 +326,7 @@ func (s *Service) Refresh(ctx context.Context, raw, csrf string) error {
 		return storeError(err)
 	}
 
-	if !csrfMatches(snap.Credentials.CSRF, csrf) {
+	if !csrfMatches(snap.Credentials.CSRF, csrf) || !s.active(snap) {
 		return ErrDenied
 	}
 
@@ -313,12 +353,20 @@ func (s *Service) Refresh(ctx context.Context, raw, csrf string) error {
 		s.queueFailedRefresh(ctx, raw, snap.Credentials.Issuer, tokens.RefreshToken)
 		return ErrUnavailable
 	}
+	// A slow provider response cannot revive an idle or absolutely expired session.
+	if !s.active(snap) {
+		s.queueFailedRefresh(ctx, raw, snap.Credentials.Issuer, tokens.RefreshToken)
+		return ErrDenied
+	}
 
 	next := snap.Credentials
 	next.AccessToken = tokens.AccessToken
 	next.RefreshToken = tokens.RefreshToken
 	next.AccessUntil = s.now().Add(time.Duration(tokens.ExpiresIn) * time.Second).Unix()
 	next.RefreshUntil = s.now().Add(time.Duration(tokens.RefreshExpiresIn) * time.Second).Unix()
+	if activity {
+		next.LastActivity = s.now().Unix()
+	}
 	if ctx.Err() != nil || s.store.FinishRefresh(ctx, raw, snap, next) != nil {
 		s.queueFailedRefresh(ctx, raw, snap.Credentials.Issuer, tokens.RefreshToken)
 		return ErrUnavailable

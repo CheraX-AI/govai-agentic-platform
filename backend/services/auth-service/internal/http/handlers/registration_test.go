@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -170,14 +171,14 @@ func TestRegistrationHTTPHeaders(t *testing.T) {
 }
 
 func TestRegistrationHTTPOutcomes(t *testing.T) {
-	var received string
 	for _, tc := range []struct {
 		name   string
 		err    error
 		status int
 	}{
 		{"accepted", nil, 202},
-		{"duplicate", registration.ErrNICConflict, 202},
+		{"duplicate", registration.ErrNICConflict, 409},
+		{"duplicate service", &registration.ServiceError{Code: "account_already_registered"}, 409},
 		{"conflict", &registration.ServiceError{Code: "registration_request_conflict"}, 409},
 		{"policy", &registration.ServiceError{Code: "registration_policy_rejected"}, 422},
 		{"pending", &registration.ServiceError{Code: "registration_verification_pending"}, 503},
@@ -212,12 +213,14 @@ func TestRegistrationHTTPOutcomes(t *testing.T) {
 				t.Fatal("unsafe response")
 			}
 
-			if tc.name == "accepted" {
-				received = w.Body.String()
-			}
-
-			if tc.name == "duplicate" && w.Body.String() != received {
-				t.Fatal("enumerating duplicate response")
+			if strings.HasPrefix(tc.name, "duplicate") {
+				var body registrationErrorBody
+				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if body.Code != "account_already_registered" || body.Error != "An account with these details already exists." {
+					t.Fatal("missing safe duplicate message")
+				}
 			}
 
 			if tc.status == 503 && w.Header().Get("Retry-After") != "3" {

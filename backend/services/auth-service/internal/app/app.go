@@ -141,6 +141,7 @@ func readyHandler(cfg Config, pool *pgxpool.Pool) gin.HandlerFunc {
 		c.Header("Cache-Control", "no-store")
 		ctx := c.Request.Context()
 		if postgres.Ready(ctx, pool) != nil ||
+			(cfg.Registration.ExpiryEnabled && postgres.RegistrationExpiryReady(ctx, pool) != nil) ||
 			(cfg.Web.Enabled && postgres.WebSessionsReady(ctx, pool) != nil) ||
 			(len(cfg.Recovery.FenceKey) > 0 && postgres.RecoveryReady(ctx, pool) != nil) ||
 			(cfg.NotificationEvents.Enabled && postgres.NotificationOutboxReady(ctx, pool) != nil) {

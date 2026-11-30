@@ -16,7 +16,7 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 KEY_SIZE = 32
 MAX_KEY_ID = 255
 
-DEFAULT_MAX_TURNS = 6
+DEFAULT_MAX_TURNS = 15
 MAX_TURNS_LIMIT = 20
 
 # core-service waits up to a minute, so a pending turn older than this was abandoned
