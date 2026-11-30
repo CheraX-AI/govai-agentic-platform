@@ -12,7 +12,7 @@ langchain-core==1.7.0
 langchain-nvidia-ai-endpoints==1.5.0
 
 # Settings, chunk, and result models
-pydantic==2.14.1
+pydantic==2.14.4
 
 # Vector checks and similarity maths
 numpy==2.5.4
