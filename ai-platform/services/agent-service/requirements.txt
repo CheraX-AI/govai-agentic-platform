@@ -7,8 +7,8 @@ langgraph-cli[inmem]==0.4.40
 # Prompt templates and messages (ChatPromptTemplate)
 langchain-core==1.7.3
 
-# NVIDIA chat model (ChatNVIDIA)
-langchain-nvidia-ai-endpoints==1.5.0
+# Azure OpenAI chat model (ChatOpenAI on the Azure v1 endpoint)
+langchain-openai==1.7.3
 
 # Chat UI for the agent (scripts/chat_ui.py)
 chainlit==2.12.0
@@ -22,6 +22,15 @@ uvicorn==0.54.0
 
 # LangSmith tracing of the retrieval step (@traceable)
 langsmith==0.14.16
+
+# Long-term memory: conversations and every turn in PostgreSQL (app/conversations)
+psycopg[binary,pool]==3.3.9
+
+# Short-term memory: LangGraph's AsyncPostgresSaver on the same database (app/memory/checkpointer.py)
+langgraph-checkpoint-postgres==3.2.1
+
+# AES-256-GCM encryption of both stores
+cryptography==50.0.2
 
 # Settings and prompt data models
 pydantic==2.14.2

@@ -1,4 +1,4 @@
-"""End-to-end tests: the real Knowledge Agent with the running knowledge service and NVIDIA.
+"""End-to-end tests: the real Knowledge Agent with the running knowledge service and Azure OpenAI.
 
 Skipped unless agent-service/.env has the LLM and KNOWLEDGE_* settings and the
 knowledge service answers /health. The checks do not depend on which documents
@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
-from app.agents.knowledge_agent.prompts import INSUFFICIENT_INFORMATION_REPLY
 from app.llm.exceptions import LLMConfigError
 from app.tools.knowledge_rag_client import KnowledgeServiceConfigError, load_rag_client_settings
 
@@ -35,11 +34,11 @@ def knowledge_agent():
     except httpx.HTTPError:
         pytest.skip(f"knowledge service is not running at {settings.base_url}")
 
-    # The NVIDIA settings must be in .env too
+    # The Azure OpenAI settings must be in .env too
     try:
         agent = create_knowledge_agent()
     except LLMConfigError as error:
-        pytest.skip(f"NVIDIA LLM settings are not available in agent-service/.env ({error})")
+        pytest.skip(f"Azure OpenAI LLM settings are not available in agent-service/.env ({error})")
 
     return agent
 
@@ -51,10 +50,9 @@ def test_answer_does_not_name_its_documents(knowledge_agent):
     # A general question that any government service guide can answer
     answer = knowledge_agent.answer("What documents do I need to submit?")
 
-    # Either an answer without document numbers, or the fixed reply when the documents do not say
+    # Whether it answers or says it could not confirm, it shows no document numbers
     assert answer.answer
-    if answer.answer != INSUFFICIENT_INFORMATION_REPLY:
-        assert not re.search(r"\[\d+\]", answer.answer)
+    assert not re.search(r"\[\d+\]", answer.answer)
 
 
 def test_agent_does_not_answer_from_outside_knowledge(knowledge_agent):

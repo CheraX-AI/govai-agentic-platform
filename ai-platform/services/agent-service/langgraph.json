@@ -1,7 +1,7 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "govai_agent": "./agent.py:graph"
+    "govai_agent": "./app/graph/workflow.py:create_graph"
   },
   "env": ".env"
 }
