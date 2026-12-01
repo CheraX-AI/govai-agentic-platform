@@ -1,6 +1,7 @@
 """The agent graph: START -> knowledge_agent -> [remember] -> END."""
 
 import logging
+from typing import TypedDict
 
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -24,8 +25,26 @@ logger = logging.getLogger(__name__)
 
 # Models
 
+class ConversationContext(TypedDict, total=False):
+    """What the conversation is about; kept between turns, but empty again when memory is rebuilt from PostgreSQL."""
+
+    active_service: str | None
+    user_intent: str | None
+    conversation_summary: str | None
+    task_context: dict
+
+
 class AgentState(MessagesState):
     """Conversation state shared by every node; messages holds the chat."""
+
+    # Kept between turns; a dict, so memory stores it encrypted
+    context: ConversationContext
+
+    # The question rewritten to stand alone; cleared before saving, as memory would store a str unencrypted
+    clarified_query: str | None
+
+    # Earlier facts found for this run; cleared before saving
+    retrieved_memories: list[str]
 
     # The message sent back to the citizen; a message, not a str, so memory stores it encrypted
     reply: AIMessage | None
@@ -84,7 +103,7 @@ class KnowledgeAgentNode:
 
 
 class RememberNode:
-    """Graph node that trims the remembered chat before it is saved."""
+    """Graph node that trims the remembered chat and clears per-run fields before it is saved."""
 
     def __init__(self, max_turns):
 
@@ -99,7 +118,8 @@ class RememberNode:
         for message in forget:
             removals.append(RemoveMessage(id=message.id))
 
-        update = {"messages": removals}
+        # The checkpoint is saved once, after this node, so per-run fields never carry over or sit unencrypted
+        update = {"messages": removals, "clarified_query": None, "retrieved_memories": []}
 
         return update
 
