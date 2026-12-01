@@ -1,3 +1,4 @@
+import './testTabSession.mjs'
 import assert from 'node:assert/strict'
 import { getProfile, saveProfile, getProfilePhoto, uploadProfilePhoto, ProfileError, MAX_PHOTO_BYTES } from '../../src/services/profileApi.ts'
 
@@ -23,7 +24,7 @@ function stub(respond) {
 try {
   stub(() => Response.json({ ...profile, subject: 'must-not-forward' }))
   assert.deepEqual(await getProfile(signal), profile)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
 
   stub((url, options) => {
     assert.equal(new URL(url).pathname, '/api/v1/web/profile')
@@ -34,6 +35,12 @@ try {
   })
   await saveProfile({ ...fields, full_name: 'FORGED', nic: 'FORGED', subject: 'other', address: { ...fields.address, owner: 'other' } }, 3, signal)
   assert.equal(calls.length, 2)
+
+  globalThis.sessionStorage.setItem('govai-web-tab-session', 'B'.repeat(43))
+  stub(() => { throw new Error('A stale tab must not request another citizen profile') })
+  await assert.rejects(getProfile(signal), error => error.status === 401)
+  assert.equal(calls.length, 1, 'stale profile read stops after CSRF ownership check')
+  globalThis.sessionStorage.setItem('govai-web-tab-session', 'A'.repeat(43))
 
   const photo = new Blob([new Uint8Array(MAX_PHOTO_BYTES)], { type: 'image/jpeg' })
   stub((url, options) => {
@@ -66,7 +73,7 @@ try {
     await assert.rejects(getProfile(signal), error => error.status === 502)
   }
   globalThis.fetch = async () => Response.json({ csrf_token: 'bad' })
-  await assert.rejects(saveProfile(fields, 3, signal), error => error.status === 502)
+  await assert.rejects(saveProfile(fields, 3, signal), error => error.status === 503)
   let attempts = 0
   globalThis.fetch = async () => { attempts++; throw Error('private network detail') }
   await assert.rejects(saveProfile(fields, 3, signal), error => error.status === 503 && !error.message.includes('private'))

@@ -12,7 +12,7 @@ from app.agents.knowledge_agent.schemas import KnowledgeSource
 from app.graph.workflow import build_graph
 from app.llm.provider import astream_llm
 from app.tools.knowledge_rag_client import KnowledgeRagClient, RagClientSettings
-from helpers import SYNTHETIC_SOURCE, TEST_MODEL, TEST_NVIDIA_KEY
+from helpers import SYNTHETIC_SOURCE, TEST_MODEL, TEST_API_KEY
 
 TOKEN = "synthetic-service-token-0123456789abcdef"
 
@@ -54,7 +54,7 @@ def test_asgi_disconnect_cancels_real_graph_and_provider(phase):
         scope={"type":"http", "asgi":{"version":"3.0","spec_version":"2.4"}, "http_version":"1.1", "method":"POST",
                "scheme":"https", "path":CHAT_PATH, "raw_path":CHAT_PATH.encode(), "query_string":b"", "root_path":"",
                "server":("synthetic.test",443),"client":("127.0.0.1",1234),
-               "headers":[(b"content-type",b"application/json"),(b"accept",STREAM_MEDIA.encode()),(b"authorization",("Bearer "+TOKEN).encode())]}
+               "headers":[(b"content-type",b"application/json"),(b"accept",STREAM_MEDIA.encode()),(b"authorization",("Bearer "+TOKEN).encode()),(b"x-govai-citizen",b"synthetic-citizen")]}
         async with app.router.lifespan_context(app):
             task=asyncio.create_task(app(scope,receive,send))
             await asyncio.wait_for(entered.wait(),2)
@@ -101,10 +101,10 @@ def test_async_retrieval_cancels_http_await_and_preserves_contract():
             assert closed.is_set()
     asyncio.run(scenario())
 
-def test_installed_nvidia_client_closes_local_http_stream_on_cancel():
-    # Real installed SDK, local SSE server, synthetic token: never calls NVIDIA.
+def test_installed_azure_client_closes_local_http_stream_on_cancel():
+    # Real installed SDK, local SSE server, synthetic token: never calls Azure.
     from aiohttp import web
-    from langchain_nvidia_ai_endpoints import ChatNVIDIA
+    from langchain_openai import ChatOpenAI
     async def scenario():
         closed, first = asyncio.Event(), asyncio.Event()
         async def handler(request):
@@ -123,7 +123,7 @@ def test_installed_nvidia_client_closes_local_http_stream_on_cancel():
         site=web.TCPSite(runner,"127.0.0.1",0);await site.start()
         port=site._server.sockets[0].getsockname()[1]
         try:
-            model=ChatNVIDIA(model=TEST_MODEL,api_key=TEST_NVIDIA_KEY,base_url=f"http://127.0.0.1:{port}/v1",usage_telemetry_enabled=False,timeout=2)
+            model=ChatOpenAI(model=TEST_MODEL,api_key=TEST_API_KEY,base_url=f"http://127.0.0.1:{port}/v1",timeout=2,max_retries=0)
             task=asyncio.create_task(astream_llm(SimpleNamespace(chat_model=model),[('human','Synthetic question')],lambda text:first.set()))
             await asyncio.wait_for(first.wait(),3);task.cancel()
             with pytest.raises(asyncio.CancelledError):await task

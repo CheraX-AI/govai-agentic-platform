@@ -1,5 +1,8 @@
 # GA-264 response streaming verification
 
+> Integration update: see [GA-201 Dev merge status](ga201-dev-merge-status.md).
+> Memory-enabled chat uses JSON fallback; backend Stop is not guaranteed for that path.
+
 Date: 1 December 2026. Synthetic test data only; not government guidance.
 
 ## Implemented
@@ -32,7 +35,7 @@ The browser check requires the local web development server on port 5173 and
 uses the existing Edge test helper. It never calls a real auth or AI service.
 
 Client tests cover 42 web/native parser/API cases plus hook assertions: first text
-before final, byte-split Sinhala/Tamil, legacy JSON, unsupported frames/version,
+before final, byte-split UTF-8 punctuation, legacy JSON, unsupported frames/version,
 out-of-order/missing final, oversized text/frames, abort, source rejection,
 presentation fallback and stale progress after reset. Native interaction tests
 also check partial/error/edit/retry/final state and late callbacks.

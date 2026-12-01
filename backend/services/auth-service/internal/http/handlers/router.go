@@ -196,6 +196,7 @@ func NewRouter(options RouterOptions) *gin.Engine {
 		router.GET("/api/v1/web/session", web.Check)
 		router.GET("/api/v1/web/csrf", web.CSRF)
 		router.POST("/api/v1/web/refresh", web.Refresh)
+		router.POST("/api/v1/web/activity", web.Activity)
 		router.POST("/api/v1/web/logout", web.Logout)
 	}
 

@@ -109,10 +109,6 @@ export function parseSafeMarkdown(value: string): MarkdownPart[] {
   return result;
 }
 
-export function languageFont(text: string): string {
-  return /[\u0B80-\u0BFF]/.test(text) ? 'NotoSansTamil_400Regular' : /[\u0D80-\u0DFF]/.test(text) ? 'Yaldevi_400Regular' : 'Inter_400Regular';
-}
-
 // Plain Markdown/text for copying the displayed guidance, including evidence.
 // Unknown presentation uses only the legacy answer, never unvalidated fields.
 export function responseCopyText(answer: string, presentation: unknown, sources: ChatSource[] = []): string {

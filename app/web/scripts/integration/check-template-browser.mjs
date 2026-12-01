@@ -3,7 +3,7 @@ import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { openBrowser, origin, frontendFixturePatterns } from './browserHarness.mjs'
 
 const fixture = JSON.parse(await readFile(new URL('./template-contract.fixture.json', import.meta.url), 'utf8'))
-fixture.presentation.blocks[0].markdown = '# Sample guidance\n**Synthetic only.** <script>window.__templateAttack=1</script>\n<img src=x onerror=window.__templateAttack=1>\n[Unsafe](javascript:window.__templateAttack=1) [1]\nඅවශ්‍ය ලේඛන\nதேவையான ஆவணங்கள்'
+fixture.presentation.blocks[0].markdown = '# Sample guidance\n**Synthetic only.** <script>window.__templateAttack=1</script>\n<img src=x onerror=window.__templateAttack=1>\n[Unsafe](javascript:window.__templateAttack=1) [1]\nRequired documents\nSupporting documents'
 fixture.sources.push({ number: 2, title: 'Second synthetic source <img src=x onerror=window.__templateAttack=1>', url: 'https://sources.example.test/document' })
 fixture.presentation.blocks[0].markdown += '\n**Bold claim [2]**. Missing reference [99]. Noncanonical [01].'
 fixture.presentation.blocks.find(block => block.type === 'notice').text += ' Notice evidence [2].'
@@ -76,7 +76,6 @@ try {
   assert.equal(await evaluate('window.__templateAttack || 0'), 0)
   assert.equal(await evaluate('document.querySelectorAll(".template-bubble script,.template-bubble img,.template-bubble iframe,.template-bubble a").length'), 0)
   await evaluate('document.fonts.ready')
-  assert.equal(await evaluate('document.fonts.check(\'15px "GovAI Sinhala"\') && document.fonts.check(\'15px "GovAI Tamil"\')'), true)
   assert.equal(await evaluate('document.querySelectorAll(".template-table-scroll th[scope=col]").length'), 2)
   assert.equal(await evaluate('document.querySelectorAll("strong .template-inline-citation").length > 0'), true)
   assert.equal(await evaluate('[...document.querySelectorAll(".template-missing-citation")].find(x=>x.getAttribute("aria-label")==="Source 99 unavailable")?.textContent'), '[99]')

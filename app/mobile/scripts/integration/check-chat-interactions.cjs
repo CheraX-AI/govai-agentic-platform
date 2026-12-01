@@ -86,12 +86,12 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   calls[6].resolve({answer:'New answer',sources:[]}); await settle();
 
   // GA-264 partial text stays outside completed messages and is fenced by the active attempt.
-  sendQuestion('Streaming native question'); calls[7].progress('සිංහල தமிழ் partial');
+  sendQuestion('Streaming native question'); calls[7].progress('English example € partial');
   conversation = find(render(),'ChatConversation');
-  assert.equal(conversation.props.partial,'සිංහල தமிழ் partial');
+  assert.equal(conversation.props.partial,'English example € partial');
   assert.equal(conversation.props.thread.messages.filter(m=>m.role==='ai').length,1);
   calls[7].reject(new ChatError(502,'Interrupted')); await settle();
-  conversation = find(render(),'ChatConversation'); assert.equal(conversation.props.partial,'සිංහල தமிழ் partial');
+  conversation = find(render(),'ChatConversation'); assert.equal(conversation.props.partial,'English example € partial');
   conversation.props.onEdit(); assert.equal(find(render(),'ChatConversation').props.partial,'');
   find(render(),'ChatComposer').props.onSend(); calls[8].progress('Retry partial');
   calls[8].resolve({answer:'Complete answer',sources:[]}); await settle();

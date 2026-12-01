@@ -49,7 +49,7 @@ func (s *Service) checkedAccess(ctx context.Context, raw, csrf string, requireCS
 
 	c := snap.Credentials
 	if (requireCSRF && !csrfMatches(c.CSRF, csrf)) ||
-		!snap.Expires.After(s.now()) ||
+		!s.active(snap) ||
 		c.AccessUntil <= s.now().Unix() ||
 		c.RefreshUntil <= s.now().Unix() ||
 		c.AccessToken == "" {

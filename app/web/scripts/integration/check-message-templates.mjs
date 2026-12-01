@@ -1,3 +1,4 @@
+import './testTabSession.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { parsePresentation, parseSafeMarkdown } from '../../src/services/messageTemplates.ts'
@@ -9,11 +10,11 @@ assert.deepEqual(parsePresentation(fixture.presentation, fixture.sources), fixtu
 for (const mutate of [
   p => { p.version = 9 }, p => { p.blocks[0].type = 'office' }, p => { p.blocks[0].html = '<script>run()</script>' },
   p => { p.blocks[0].onClick = 'run()' }, p => { p.blocks[0].source_numbers = [99] }, p => { p.blocks[0].source_numbers = [1, 1] },
-  p => { p.blocks[1].id = p.blocks[0].id }, p => { p.blocks[0].markdown = null }, p => { p.blocks[0].markdown = 'අ'.repeat(4001) },
+  p => { p.blocks[1].id = p.blocks[0].id }, p => { p.blocks[0].markdown = null }, p => { p.blocks[0].markdown = '€'.repeat(4001) },
   p => { p.blocks.find(b => b.type === 'table').rows[0].push('ragged') }, p => { p.blocks.find(b => b.type === 'notice').date = '2026-02-30' },
 ]) { const p = structuredClone(fixture.presentation); mutate(p); assert.equal(parsePresentation(p, fixture.sources), undefined) }
 const boundary = structuredClone(fixture.presentation)
-boundary.blocks[0].markdown = 'අ'.repeat(4000)
+boundary.blocks[0].markdown = '€'.repeat(4000)
 assert.ok(parsePresentation(boundary, fixture.sources))
 assert.deepEqual(templateExamples.map(e => e.id), ['T01','T02','T03','T04','T05','T06','T07','T08'])
 const designs = await readFile(new URL('../../src/dev/TemplateDesignCards.tsx', import.meta.url), 'utf8')

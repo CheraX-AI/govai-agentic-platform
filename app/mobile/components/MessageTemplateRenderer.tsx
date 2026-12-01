@@ -2,13 +2,13 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ChatSource } from '../services/chatApi';
-import { languageFont, parsePresentation, parseSafeMarkdown, responseCopyText } from '../services/messageTemplates';
+import { parsePresentation, parseSafeMarkdown, responseCopyText } from '../services/messageTemplates';
 import type { MessageBlock } from '../services/messageTemplates';
 import { layout } from '../layout';
 import { SourceEvidence } from './SourceEvidence';
 
 function Label({ value, strong = false }: { value: string; strong?: boolean }) {
-  return <Text selectable style={[s.body, { fontFamily: languageFont(value) }, strong && !/[\u0B80-\u0DFF]/.test(value) && s.strong]}>{value}</Text>;
+  return <Text selectable style={[s.body, strong && s.strong]}>{value}</Text>;
 }
 export function MessageTemplateRenderer({ answer, presentation, sources = [], children }: { answer: string; presentation?: unknown; sources?: ChatSource[]; children?: ReactNode }) {
   const [sourceNumber, setSourceNumber] = useState<number | null>(null);
@@ -23,7 +23,7 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
     return parts.map((part, i) => {
       const marker = /^\[([1-9]\d{0,2})\]$/.exec(part);
       const match = marker ? sources.find(item => item.number === Number(marker[1])) : undefined;
-      return match ? <Pressable key={`${prefix}-${i}`} accessibilityRole="button" accessibilityLabel={`Open source ${match.number}: ${match.title}`} onPress={() => setSourceNumber(match.number)} style={s.reference}><Text style={s.referenceText}>{part}</Text></Pressable> : <Text key={`${prefix}-${i}`} selectable accessibilityLabel={/^\[\d{1,3}\]$/.test(part) ? `Source ${part.slice(1, -1)} unavailable` : undefined} style={[s.body, { fontFamily: languageFont(part) }, strong && languageFont(part) === 'Inter_400Regular' && s.strong, /^\[\d{1,3}\]$/.test(part) && s.missingReference]}>{part}</Text>;
+      return match ? <Pressable key={`${prefix}-${i}`} accessibilityRole="button" accessibilityLabel={`Open source ${match.number}: ${match.title}`} onPress={() => setSourceNumber(match.number)} style={s.reference}><Text style={s.referenceText}>{part}</Text></Pressable> : <Text key={`${prefix}-${i}`} selectable accessibilityLabel={/^\[\d{1,3}\]$/.test(part) ? `Source ${part.slice(1, -1)} unavailable` : undefined} style={[s.body, strong && s.strong, /^\[\d{1,3}\]$/.test(part) && s.missingReference]}>{part}</Text>;
     });
   }
   function inline(value: string) {
@@ -37,14 +37,14 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
     })}</View>;
   }
   function table(columns: string[], rows: string[][]) {
-    return <View style={s.tableWrap}><Text style={s.caption}>Swipe horizontally to read all columns.</Text><ScrollView horizontal accessibilityLabel="Guidance table. Scroll horizontally for additional columns." nestedScrollEnabled><View>{[columns, ...rows].map((row, i) => <View key={i} style={[s.tableRow, i === 0 && s.tableHead]}>{row.map((cell, j) => <View key={j} style={s.cell}><Text accessibilityRole={i === 0 ? 'header' : undefined} selectable style={[s.body, { fontFamily: languageFont(cell) }, i === 0 && s.strong]}>{i === 0 ? cell : `${columns[j]}: ${cell}`}</Text></View>)}</View>)}</View></ScrollView></View>;
+    return <View style={s.tableWrap}><Text style={s.caption}>Swipe horizontally to read all columns.</Text><ScrollView horizontal accessibilityLabel="Guidance table. Scroll horizontally for additional columns." nestedScrollEnabled><View>{[columns, ...rows].map((row, i) => <View key={i} style={[s.tableRow, i === 0 && s.tableHead]}>{row.map((cell, j) => <View key={j} style={s.cell}><Text accessibilityRole={i === 0 ? 'header' : undefined} selectable style={[s.body, i === 0 && s.strong]}>{i === 0 ? cell : `${columns[j]}: ${cell}`}</Text></View>)}</View>)}</View></ScrollView></View>;
   }
   function markdown(value: string) {
-    return parseSafeMarkdown(value).map((part, i) => part.kind === 'table' ? <View key={i}>{table(part.columns, part.rows)}</View> : <View key={i} style={s.markdownLine}>{part.kind === 'heading' ? <Text accessibilityRole="header" style={[s.heading, { fontFamily: languageFont(part.text) }]}>{part.text}</Text> : inline(part.text)}</View>);
+    return parseSafeMarkdown(value).map((part, i) => part.kind === 'table' ? <View key={i}>{table(part.columns, part.rows)}</View> : <View key={i} style={s.markdownLine}>{part.kind === 'heading' ? <Text accessibilityRole="header" style={[s.heading]}>{part.text}</Text> : inline(part.text)}</View>);
   }
   function block(value: MessageBlock) {
     return <View key={value.id} style={value.type === 'text' ? s.textBlock : s.card}>
-      {value.title && <Text accessibilityRole="header" style={[s.heading, { fontFamily: languageFont(value.title) }]}>{value.title}</Text>}
+      {value.title && <Text accessibilityRole="header" style={[s.heading]}>{value.title}</Text>}
       {value.type === 'text' && markdown(value.markdown)}
       {value.type === 'procedure' && value.steps.map((step, index) => <View key={step.id} style={s.step}><View style={s.rail}><View style={s.number}><Text style={s.numberText}>{index + 1}</Text></View>{index < value.steps.length - 1 && <View style={s.line} />}</View><View style={s.stepContent}><Label value={step.title} strong />{markdown(step.detail)}{refs(step.source_numbers)}</View></View>)}
       {value.type === 'checklist' && value.items.map(item => <View key={item.id} style={s.check}><Text accessible={false} style={s.body}>□</Text><View style={s.flex}><Label value={item.text} />{refs(item.source_numbers)}</View></View>)}
@@ -57,7 +57,7 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
   const copyText = responseCopyText(answer, validated, sources);
   return <View style={s.root}>
     <View style={s.bubble}>{validated ? validated.blocks.map(block) : markdown(answer)}{children}
-      {sources.length > 0 && <View style={s.sourceList}><Text style={s.caption}>Source references</Text>{sources.map(source => <Pressable key={source.number} accessibilityRole="button" accessibilityLabel={`Open source ${source.number}: ${source.title}${source.page ? `, page ${source.page}` : ''}`} style={s.sourceButton} onPress={() => setSourceNumber(source.number)}><Text style={[s.caption, { fontFamily: languageFont(source.title) }]}>[{source.number}] {source.title}{source.page ? ` · p. ${source.page}` : ''}</Text></Pressable>)}</View>}
+      {sources.length > 0 && <View style={s.sourceList}><Text style={s.caption}>Source references</Text>{sources.map(source => <Pressable key={source.number} accessibilityRole="button" accessibilityLabel={`Open source ${source.number}: ${source.title}${source.page ? `, page ${source.page}` : ''}`} style={s.sourceButton} onPress={() => setSourceNumber(source.number)}><Text style={[s.caption]}>[{source.number}] {source.title}{source.page ? ` · p. ${source.page}` : ''}</Text></Pressable>)}</View>}
       {!sources.length && <Text style={s.caption}>No source information was returned with this answer.</Text>}
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Select response text to copy" style={s.copy} onPress={() => setCopyOpen(true)}><Text style={s.referenceText}>Select to copy</Text></Pressable>
@@ -71,7 +71,7 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
 }
 const s = StyleSheet.create({
   root: { gap: 6 }, flex: { flex: 1, minWidth: 0 }, bubble: { backgroundColor: '#f5f5f5', borderWidth: 1, borderColor: '#ececec', borderRadius: 20, borderTopLeftRadius: 6, padding: 14, gap: 12 },
-  body: { color: '#142033', fontSize: 15, lineHeight: 24 }, strong: { fontFamily: 'Inter_600SemiBold' }, heading: { fontFamily: 'Inter_600SemiBold', color: '#142033', fontSize: 16, lineHeight: 25 },
+  body: { fontFamily: 'Inter_400Regular', color: '#142033', fontSize: 15, lineHeight: 24 }, strong: { fontFamily: 'Inter_600SemiBold' }, heading: { fontFamily: 'Inter_600SemiBold', color: '#142033', fontSize: 16, lineHeight: 25 },
   caption: { fontFamily: 'Inter_400Regular', color: '#666', fontSize: 12, lineHeight: 19 }, textBlock: { gap: 5 }, markdownLine: { marginBottom: 3 }, card: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 16, padding: 14, gap: 12 },
   step: { flexDirection: 'row', gap: 12 }, rail: { width: 28, alignItems: 'center' }, number: { minWidth: 28, minHeight: 28, borderRadius: 16, backgroundColor: '#a30f2d', alignItems: 'center', justifyContent: 'center', padding: 3 }, numberText: { color: '#fff', fontFamily: 'Inter_600SemiBold', fontSize: 13 }, line: { flex: 1, width: 2, backgroundColor: '#fecdd3', marginTop: 5, minHeight: 12 }, stepContent: { flex: 1, minWidth: 0, gap: 5, paddingBottom: 8 }, check: { flexDirection: 'row', gap: 10 },
   notice: { backgroundColor: '#f8fafc', borderRadius: 10, padding: 12, gap: 8 }, warning: { backgroundColor: '#fff8ea' }, faq: { gap: 6 }, tableWrap: { gap: 7 }, tableRow: { flexDirection: 'row' }, tableHead: { backgroundColor: '#f8fafc' }, cell: { width: 160, padding: 10, borderWidth: .5, borderColor: '#d9dee5' },

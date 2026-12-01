@@ -84,7 +84,7 @@ export async function openBrowser() {
       throw Error('Timed out: '+label)
     }
     const go=async(hash)=>{await send('Page.navigate',{url:new URL(hash,origin+'/').href});await until('Boolean(document.querySelector("h1"))','page heading')}
-    const fill=async(id,value)=>evaluate(`(()=>{const i=document.getElementById(${JSON.stringify(id)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(value)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
+    const fill=async(id,value)=>evaluate(`(()=>{const i=document.getElementById(${JSON.stringify(id)});Object.getOwnPropertyDescriptor(i instanceof HTMLTextAreaElement?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(i,${JSON.stringify(value)});i.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     const close=()=>{closed=true;for(const p of pending.values())clearTimeout(p.timer);socket.close();child.kill()}
     return {socket,send,evaluate,until,go,fill,close,exceptions}
   }catch(error){closed=true;socket?.close();child.kill();throw error}

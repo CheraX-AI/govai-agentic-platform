@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { conversationAssets, type LocalThread } from '../chatDemo';
-import { languageFont } from '../services/messageTemplates';
 import { layout } from '../layout';
 import { AiResponse, CitizenMessage } from './ChatMessage';
 export type ChatFollowController = { threadId: number | null; revision: number; capture?: () => void };
@@ -63,7 +62,7 @@ export function ChatConversation({ thread, partial, stopped = false, pending, fa
       }}>
       <View style={styles.date}><View style={styles.divider}/><Text style={styles.caption}>{live ? 'Today' : 'Today \u00b7 Local demo'}</Text><View style={styles.divider}/></View>
       {thread.messages.map(message => message.role==='citizen' ? <CitizenMessage key={message.id} message={message}/> : <AiResponse key={message.id} message={message}/>)}
-      {!!partial && <View accessibilityLabel="Incomplete GovAI response"><Text style={styles.caption}>{pending ? 'Response in progress - not yet complete' : stopped ? 'Stopped - incomplete' : 'Incomplete response - generation did not finish'}</Text><Text selectable style={[styles.body, { fontFamily: languageFont(partial) }]}>{partial}</Text></View>}
+      {!!partial && <View accessibilityLabel="Incomplete GovAI response"><Text style={styles.caption}>{pending ? 'Response in progress - not yet complete' : stopped ? 'Stopped - incomplete' : 'Incomplete response - generation did not finish'}</Text><Text selectable style={[styles.body]}>{partial}</Text></View>}
       {pending && <View style={styles.loading} accessibilityLiveRegion="polite"><ActivityIndicator color="#a30f2d" accessibilityLabel="Preparing response" /><Text style={styles.body}>{live ? 'Preparing response...' : 'Preparing local mock response...'}</Text></View>}
       {stopped && <View><Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>Response stopped. Any partial answer is incomplete.</Text>
         {canRetry && <><Text style={styles.caption}>Retrying sends your question again. The earlier request may already have been processed.</Text><Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry stopped response" style={styles.action}><Text style={styles.actionText}>Retry</Text></Pressable></>}

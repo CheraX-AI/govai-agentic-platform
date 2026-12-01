@@ -15,7 +15,7 @@ export function createChatPreviewService(outcome: 'success' | 'error' | 'empty' 
     // A short delay lets the same UI exercise pending and cancellation without I/O.
 
     const streaming = outcome === 'stream' || outcome === 'interrupted'
-    const answer = 'Synthetic progressive reply. සිංහල தமிழ். This text is incomplete until the final response arrives. Source [2] is available only after completion.'
+    const answer = 'Synthetic progressive reply. English example €. This text is incomplete until the final response arrives. Source [2] is available only after completion.'
     let length = 0
     const progress = setInterval(() => {
       if (!streaming || signal.aborted) return

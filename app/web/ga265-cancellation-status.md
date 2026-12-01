@@ -1,5 +1,8 @@
 # GA-265 Stop response
 
+> Integration update: see [GA-201 Dev merge status](ga201-dev-merge-status.md).
+> Memory-enabled chat uses JSON fallback; backend Stop is not guaranteed for that path.
+
 Date: 1 December 2026. Synthetic fixtures and local test servers only.
 
 ## Behavior

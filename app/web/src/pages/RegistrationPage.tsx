@@ -62,6 +62,7 @@ export default function RegistrationPage() {
   return <AuthLayout headingId="registration-heading" wide formProps={{ ref: form, onSubmit: submit, noValidate: true }}
     footerControls={<p>Verify your email before logging in.</p>}>
     <div className="heading"><h1 id="registration-heading">Create your account</h1><p>Enter the details exactly as they appear on your NIC.</p></div>
+    {status !== 'success' && new URLSearchParams(location.search).get('reason') === 'expired' && <StatusMessage kind="error">Registration expired. Please register again.</StatusMessage>}
     <InputField id="register-fullName" label="Full name (as on NIC)" icon="register-user" autoComplete="name" required value={values.fullName} disabled={pending} error={error('fullName')} onChange={event => change('fullName', event.target.value)} onBlur={() => blur('fullName')} />
     <div className="registration-row">
       <InputField id="register-nic" label="NIC number" icon="register-nic" autoCapitalize="none" spellCheck={false} required value={values.nic} disabled={pending} error={error('nic')} onChange={event => change('nic', event.target.value)} onBlur={() => blur('nic')} />

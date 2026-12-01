@@ -6,13 +6,12 @@ from pathlib import Path
 
 from app.agents.knowledge_agent.prompts import (
     AVAILABLE_DOCUMENTS_SCOPE,
-    INSUFFICIENT_INFORMATION_REPLY,
     PROMPT_VERSION,
     build_rag_messages,
     build_trace_config,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.agents.knowledge_agent.validation import clean_question
+from app.agents.knowledge_agent.validation import MIN_SEARCH_LENGTH, clean_question
 from app.llm.exceptions import LLMError
 from app.llm.provider import invoke_llm, load_llm_provider, stream_llm, astream_llm
 from app.tools.knowledge_rag_client import create_rag_client
@@ -36,33 +35,30 @@ class KnowledgeAgent:
         self.rag_client = rag_client
         self.service_scope = service_scope
 
-    def answer(self, question, request_id=None, on_text=None):
-        """Answer one question.
+    def answer(self, question, request_id=None, history=(), on_text=None):
+        """Answer one question; history is the earlier conversation, oldest first.
 
-        Raises InvalidQuestionError for an empty, too short, or too long question
+        Raises InvalidQuestionError for an empty or too long question
         (before any service is called), a KnowledgeServiceError when the
-        documents cannot be retrieved, and an LLMError when the model fails, so an
-        answer is never made without the documents.
+        documents cannot be retrieved, and an LLMError when the model fails.
         """
 
         question = clean_question(question)
 
-        # Find the matching chunks, limited to the scope's department and service if it has them
-        sources = self.rag_client.retrieve(
-            question,
-            department_id=self.service_scope.department_id,
-            service_id=self.service_scope.service_id,
-            request_id=request_id,
-        )
+        # A message like "hi" or "ok" is too short to search, so the model answers it without documents
+        sources = []
+        if len(question) >= MIN_SEARCH_LENGTH:
 
-        # Nothing was found: say so, without asking the model
-        if not sources:
-            answer = self.build_answer(INSUFFICIENT_INFORMATION_REPLY)
-            self.log_answer(request_id, retrieved=0)
-            return answer
+            # Find the matching chunks, limited to the scope's department and service if it has them
+            sources = self.rag_client.retrieve(
+                question,
+                department_id=self.service_scope.department_id,
+                service_id=self.service_scope.service_id,
+                request_id=request_id,
+            )
 
-        # Build the prompt and ask the model, labelled for LangSmith
-        messages = build_rag_messages(question, sources, self.service_scope)
+        # Build the messages and ask the model, labelled for LangSmith
+        messages = build_rag_messages(question, sources, history)
         if on_text is None:
             answer_text = invoke_llm(self.provider, messages, config=build_trace_config(self.service_scope))
         else:
@@ -88,6 +84,7 @@ class KnowledgeAgent:
             if final[len(published):]:
                 on_text(final[len(published):])
 
+
         # Citizens are not shown where the answer came from, so drop any document numbers
         answer_text = remove_citations(answer_text)
         if not answer_text:
@@ -98,17 +95,16 @@ class KnowledgeAgent:
 
         return answer
 
-    async def aanswer(self, question, request_id=None, on_text=None):
+    async def aanswer(self, question, request_id=None, history=(), on_text=None):
         """Async streaming counterpart; same retrieval scope, prompts and citation policy."""
         question = clean_question(question)
-        sources = await self.rag_client.aretrieve(
-            question, department_id=self.service_scope.department_id,
-            service_id=self.service_scope.service_id, request_id=request_id,
-        )
-        if not sources:
-            self.log_answer(request_id, retrieved=0)
-            return self.build_answer(INSUFFICIENT_INFORMATION_REPLY)
-        messages = build_rag_messages(question, sources, self.service_scope)
+        sources = []
+        if len(question) >= MIN_SEARCH_LENGTH:
+            sources = await self.rag_client.aretrieve(
+                question, department_id=self.service_scope.department_id,
+                service_id=self.service_scope.service_id, request_id=request_id,
+            )
+        messages = build_rag_messages(question, sources, history)
         published = ""
 
         def publish(raw):
@@ -161,12 +157,12 @@ class KnowledgeAgent:
 # Public functions
 
 def create_knowledge_agent(env_file=ENV_FILE):
-    """Build the Knowledge Agent with the RAG client and the NVIDIA LLM from .env."""
+    """Build the Knowledge Agent with the RAG client and the Azure OpenAI LLM from .env."""
 
     # The RAG client first: it needs no connection to be created
     rag_client = create_rag_client(env_file=env_file)
 
-    # The NVIDIA chat model
+    # The Azure OpenAI chat model
     provider = load_llm_provider(env_file=env_file)
 
     agent = KnowledgeAgent(provider=provider, rag_client=rag_client)

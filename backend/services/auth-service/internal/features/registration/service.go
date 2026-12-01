@@ -114,7 +114,7 @@ func (s *Service) Register(ctx context.Context, key string, body io.Reader) (Rec
 	session, err := s.journal.Reserve(ctx, reservation)
 	if err != nil {
 		if errors.Is(err, ErrNICConflict) {
-			return Receipt{Status: "received"}, nil
+			return Receipt{}, serviceError("account_already_registered")
 		}
 
 		if errors.Is(err, ErrRequestConflict) {
@@ -212,8 +212,10 @@ func (s *Service) withSession(ctx context.Context, session OperationSession, r *
 			return nil
 		}
 		switch op.Phase {
-		case Completed, Duplicate:
+		case Completed:
 			return Receipt{Status: "received"}, nil
+		case Duplicate:
+			return Receipt{}, serviceError("account_already_registered")
 		case Rejected:
 			return Receipt{}, serviceError("registration_policy_rejected")
 		case Attention:
@@ -256,7 +258,7 @@ func (s *Service) withSession(ctx context.Context, session OperationSession, r *
 				}
 
 				if op.Phase == Duplicate {
-					return Receipt{Status: "received"}, nil
+					return Receipt{}, serviceError("account_already_registered")
 				}
 
 				if op.Phase == Rejected {

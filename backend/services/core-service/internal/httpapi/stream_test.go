@@ -26,6 +26,9 @@ func (a *progressiveAgent) Ask(context.Context, chatcontract.Question) (chatcont
 }
 func (a *progressiveAgent) AskStream(ctx context.Context, q chatcontract.Question, emit func(string) error) (chatcontract.Reply, error) {
 	a.called++
+	if q.ConversationID() != "" {
+		return chatcontract.Reply{}, chat.ErrNotFound
+	}
 	if err := emit("Synthetic"); err != nil {
 		return chatcontract.Reply{}, err
 	}
@@ -37,12 +40,12 @@ func (a *progressiveAgent) AskStream(ctx context.Context, q chatcontract.Questio
 	if a.interrupted {
 		return chatcontract.Reply{}, chat.ErrUnavailable
 	}
-	return chatcontract.Reply{Answer: "Synthetic"}, nil
+	return chatcontract.Reply{Answer: "Synthetic", ConversationID: "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"}, nil
 }
 func TestAuthenticatedProgressiveRoute(t *testing.T) {
 	f := newFixture(t)
 	agent := &progressiveAgent{release: make(chan struct{})}
-	router, err := httpapi.NewRouter(f.verifier, agent, f.conversations, nil, httpapi.Settings{})
+	router, err := httpapi.NewRouter(f.verifier, agent, nil, httpapi.Settings{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +100,7 @@ func TestAuthenticatedProgressiveRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	denied.Body.Close()
-	if denied.StatusCode != 404 || agent.called != 1 {
+	if denied.StatusCode != 404 || agent.called != 2 {
 		t.Fatal("stream bypassed ownership")
 	}
 }

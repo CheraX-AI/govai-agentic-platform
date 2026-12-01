@@ -28,10 +28,10 @@ for (const mutate of [
   p => { p.blocks.find(b => b.type === 'table').rows[0].push('ragged'); },
   p => { p.blocks.find(b => b.type === 'notice').date = '2026-02-30'; },
   p => { delete p.blocks.find(b => b.type === 'notice').date_label; },
-  p => { p.blocks[0].markdown = 'අ'.repeat(4001); }, p => { p.blocks[0].markdown = '\ud800'; },
+  p => { p.blocks[0].markdown = '€'.repeat(4001); }, p => { p.blocks[0].markdown = '\ud800'; },
   p => { p.blocks[0].source_numbers = null; },
 ]) { const p = clone(); mutate(p); assert.equal(parsePresentation(p, contract.sources), undefined); }
-const valid = clone(); valid.blocks[0].markdown = 'අ'.repeat(4000); assert.ok(parsePresentation(valid, contract.sources));
+const valid = clone(); valid.blocks[0].markdown = '€'.repeat(4000); assert.ok(parsePresentation(valid, contract.sources));
 const detached = parsePresentation(contract.presentation, contract.sources); detached.blocks[0].markdown = 'changed'; assert.notEqual(contract.presentation.blocks[0].markdown, 'changed');
 const markdown = '# Steps\n\n**Prepare** your documents.\n1. Read the guide\n- Keep a copy\n\n| Type | Fee |\n| --- | --- |\n| Sample | Unknown |';
 const parts = parseSafeMarkdown(markdown);

@@ -25,7 +25,8 @@ const mobileMatrix = JSON.parse(await readFile(new URL('../../../mobile/scripts/
 assert.deepEqual(matrix, mobileMatrix, 'both clients exercise identical cases')
 const core = JSON.parse(await readFile(new URL('./template-contract.fixture.json', import.meta.url), 'utf8'))
 const shared = JSON.parse(await readFile(new URL('../../../../backend/pkg/chatcontract/testdata/presentation.json', import.meta.url), 'utf8'))
-assert.deepEqual(core, shared, 'existing shared Go fixture remains compatible')
+assert.ok(parsePresentation(shared.presentation, shared.sources), 'older shared Go fixture remains compatible')
+assert.deepEqual(core.presentation.blocks.map(({id,type})=>({id,type})), shared.presentation.blocks.map(({id,type})=>({id,type})), 'English fixture retains shared block contract')
 let compared = 0
 function compare(presentation, sources, valid, label) {
   const web = parsePresentation(presentation, sources), mobile = mobileParse(presentation, sources)
@@ -67,4 +68,4 @@ for (const [type,field] of [['text','markdown'],['procedure','steps'],['checklis
   delete block[field]
   compare({version:1,blocks:[block]},core.sources,false,`missing ${type}.${field}`)
 }
-console.log(`PASS: ${compared} web/mobile contract parity and boundary cases, shared Go fixture compatibility, multilingual/hostile strings, unknown action fallback and structured-copy parity. Synthetic fixtures only.`)
+console.log(`PASS: ${compared} web/mobile contract parity and boundary cases, shared Go fixture compatibility, English/hostile strings, unknown action fallback and structured-copy parity. Synthetic fixtures only.`)

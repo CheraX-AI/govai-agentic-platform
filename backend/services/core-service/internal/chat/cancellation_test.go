@@ -39,7 +39,7 @@ func TestCancellationReleasesUpstreamConnection(t *testing.T) {
 			}
 			defer agent.Close()
 			q, _ := chatcontract.Parse(strings.NewReader(`{"message":"Synthetic question"}`))
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(WithCitizen(context.Background(), "synthetic-citizen"))
 			defer cancel()
 			done := make(chan error, 1)
 			go func() {

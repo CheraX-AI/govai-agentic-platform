@@ -34,6 +34,7 @@ export default function ChatPreview() {
           <option value="stream">Synthetic streaming reply</option>
           <option value="interrupted">Synthetic interrupted stream</option>
         </select>
+        {' '}<button type="button" className="chat-new" onClick={conversation.reset}>New chat</button>
         {' '}<a href="/login">Go to login</a>
       </aside>
       <main className="application-content chat-content">

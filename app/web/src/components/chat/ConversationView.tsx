@@ -2,10 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { Conversation } from '../../chat/useConversation'
 import { ChatMessage } from './ChatMessage'
 
-export function ConversationView({ conversation, showDate = true }: {
-  conversation: Conversation
-  showDate?: boolean
-}) {
+export function ConversationView({ conversation }: { conversation: Conversation }) {
   const viewport = useRef<HTMLDivElement>(null)
   const following = useRef(true)
   const [latest, setLatest] = useState(false)
@@ -51,7 +48,7 @@ export function ConversationView({ conversation, showDate = true }: {
               Ask a question about government services in your own words.
             </p>
           </div>
-        ) : showDate && <p className="chat-date">Today</p>}
+        ) : <p className="chat-date">Today</p>}
         {conversation.messages.map(message => <ChatMessage key={message.id} message={message} />)}
         {conversation.partial && <section className="chat-partial" aria-label="Incomplete GovAI response">
           <p>{conversation.status === 'pending' ? 'Response in progress — not yet complete' : conversation.status === 'cancelled' ? 'Stopped — incomplete' : 'Incomplete response — generation did not finish'}</p>

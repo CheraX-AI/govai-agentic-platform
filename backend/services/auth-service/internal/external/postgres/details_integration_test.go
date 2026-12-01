@@ -187,16 +187,16 @@ func TestCitizenDetailsDatabase(t *testing.T) {
 
 	t.Run("checksum-protection", func(t *testing.T) {
 		var original string
-		if err := admin.QueryRow(ctx, "SELECT checksum FROM public.govai_auth_migrations WHERE version=7").Scan(&original); err != nil {
+		if err := admin.QueryRow(ctx, "SELECT checksum FROM public.govai_auth_migrations WHERE version=9").Scan(&original); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := admin.Exec(ctx, "UPDATE public.govai_auth_migrations SET checksum=$1 WHERE version=7", strings.Repeat("0", 64)); err != nil {
+		if _, err := admin.Exec(ctx, "UPDATE public.govai_auth_migrations SET checksum=$1 WHERE version=9", strings.Repeat("0", 64)); err != nil {
 			t.Fatal(err)
 		}
 		if CitizenDetailsReady(ctx, a.pool) == nil || MigrateCitizenDetails(ctx, admin) == nil {
 			t.Fatal("altered migration checksum accepted")
 		}
-		if _, err := admin.Exec(ctx, "UPDATE public.govai_auth_migrations SET checksum=$1 WHERE version=7", original); err != nil {
+		if _, err := admin.Exec(ctx, "UPDATE public.govai_auth_migrations SET checksum=$1 WHERE version=9", original); err != nil {
 			t.Fatal(err)
 		}
 	})

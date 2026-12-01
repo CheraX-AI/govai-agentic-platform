@@ -31,7 +31,7 @@ func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool,
 	}
 
 	if cfg.Registration.Enabled {
-		h, closeRegistration, err := wiring.Registration(cfg.Registration, store)
+		h, closeRegistration, err := wiring.Registration(cfg.Registration, store, ctx)
 		if err != nil {
 			return f, err
 		}
@@ -121,7 +121,7 @@ func (a *App) nicLogin(cfg Config, store *postgres.Store) (login.IdentifierResol
 		return nil, nil
 	}
 
-	expectedIssuer := cfg.Registration.Admin.BaseURL + "/realms/" + cfg.Registration.Admin.Realm
+	expectedIssuer := cfg.Registration.Admin.IssuerURL()
 	if (cfg.Login.Enabled && cfg.Login.Provider.Issuer != expectedIssuer) ||
 		(cfg.Web.Enabled && cfg.Web.Provider.Issuer != expectedIssuer) {
 		return nil, login.ErrUnavailable

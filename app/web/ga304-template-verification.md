@@ -1,5 +1,7 @@
 # GA-304: template verification record
 
+> Current scope (1 December 2026): recent chat rendering and test examples are English-only. Earlier multilingual verification below is historical and no longer describes the current template fonts or fixtures. See [English-only scope](ga201-english-only-status.md).
+
 Run date: 1 December 2026 (Asia/Colombo). Base implementation commit:
 `e139629` (GA-262). GA-304 adds tests, synthetic fixtures and documentation only;
 production UI, agent prompts, backend code, schemas, dependencies and environment

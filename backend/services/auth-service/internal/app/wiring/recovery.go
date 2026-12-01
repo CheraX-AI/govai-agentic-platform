@@ -30,7 +30,7 @@ func Recovery(
 		return nil, nil, config.ErrRecoveryConfig
 	}
 
-	if c.Service.Issuer != reg.Admin.BaseURL+"/realms/"+reg.Admin.Realm ||
+	if c.Service.Issuer != reg.Admin.IssuerURL() ||
 		c.Service.Issuer != web.Provider.Issuer ||
 		c.Origin != web.Origin {
 		return nil, nil, config.ErrRecoveryConfig
@@ -66,7 +66,12 @@ func Recovery(
 		return fail()
 	}
 
-	tokens, err := postgres.NewRecoveryChallenges(raw)
+	var tokens *postgres.RecoveryChallenges
+	if c.NotificationIssuer == "" {
+		tokens, err = postgres.NewRecoveryChallenges(raw)
+	} else {
+		tokens, err = postgres.NewRecoveryChallengesWithNotifications(raw, c.NotificationIssuer)
+	}
 	if err != nil {
 		return fail()
 	}

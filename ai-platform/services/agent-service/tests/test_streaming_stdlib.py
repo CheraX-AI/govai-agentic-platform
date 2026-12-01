@@ -21,7 +21,7 @@ def definitions(path, names, namespace):
 
 class StreamingAlgorithms(unittest.TestCase):
     def test_split_citation_policy_and_coalescing(self):
-        for raw in ["One [1] answer", "One [1, 2] answer", "සිංහල [2] தமிழ்", "One [", "One [12", "One [abc", "A" * 4000]:
+        for raw in ["One [1] answer", "One [1, 2] answer", "English [2] example €", "One [", "One [12", "One [abc", "A" * 4000]:
             with self.subTest(raw=raw[:20]):
                 def stream(provider, messages, publish, config=None):
                     for end in range(1, len(raw)+1): publish(raw[:end])
@@ -29,7 +29,7 @@ class StreamingAlgorithms(unittest.TestCase):
                 scope=SimpleNamespace(department_id=None,service_id=None,scope_id="synthetic")
                 ns=definitions("app/agents/knowledge_agent/agent.py", {"KnowledgeAgent", "remove_citations"}, {
                     "re":re,"CITATION_PATTERN":re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]"),
-                    "AVAILABLE_DOCUMENTS_SCOPE":scope,"PROMPT_VERSION":"synthetic", "logger":logging.getLogger("synthetic"),
+                    "MIN_SEARCH_LENGTH":3,"AVAILABLE_DOCUMENTS_SCOPE":scope,"PROMPT_VERSION":"synthetic", "logger":logging.getLogger("synthetic"),
                     "KnowledgeAnswer":lambda **kwargs:SimpleNamespace(**kwargs), "clean_question":lambda s:s,
                     "build_rag_messages":lambda *args:[],"build_trace_config":lambda *args:None,
                     "stream_llm":stream,"LLMError":Failure,

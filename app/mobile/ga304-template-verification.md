@@ -1,5 +1,7 @@
 # GA-304 mobile verification
 
+> Current scope (1 December 2026): recent chat rendering and test examples are English-only. Earlier multilingual verification below is historical and no longer describes the current template fonts or fixtures. See [English-only scope](../web/ga201-english-only-status.md).
+
 Run date: 1 December 2026 (Asia/Colombo). Test additions only; no mobile screen,
 font, prompt, backend, dependency or environment change.
 

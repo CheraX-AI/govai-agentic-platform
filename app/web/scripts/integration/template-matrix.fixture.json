@@ -19,7 +19,7 @@
             {
               "id": "intro",
               "type": "text",
-              "markdown": "**Synthetic only.** අවශ්‍ය ලේඛන தேவையான ஆவணங்கள்",
+              "markdown": "**Synthetic only.** Required documents‍Required documents",
               "source_numbers": [
                 1
               ]
@@ -95,14 +95,14 @@
       }
     },
     {
-      "id": "multilingual-long-content",
+      "id": "english-long-content",
       "valid": true,
       "reply": {
-        "answer": "Synthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும். [1]",
+        "answer": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents[1]",
         "sources": [
           {
             "number": 1,
-            "title": "Synthetic guide / පරීක්ෂණ මාර්ගෝපදේශය / சோதனை வழிகாட்டி",
+            "title": "Synthetic guide",
             "page": 2
           }
         ],
@@ -112,7 +112,7 @@
             {
               "id": "intro",
               "type": "text",
-              "markdown": "# Synthetic multilingual example\n**Read the example [1]**\nSynthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்.\nLongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_",
+              "markdown": "# Synthetic English example\n**Read the example [1]**\nSynthetic example only. Check the supplied guidance before continuing.\nRequired documentsLongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_",
               "source_numbers": [
                 1
               ]
@@ -124,7 +124,7 @@
                 {
                   "id": "prepare",
                   "title": "Prepare",
-                  "detail": "Synthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்.",
+                  "detail": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents",
                   "source_numbers": [
                     1
                   ]
@@ -137,7 +137,7 @@
               "items": [
                 {
                   "id": "form",
-                  "text": "Synthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்."
+                  "text": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents"
                 }
               ]
             },
@@ -146,28 +146,28 @@
               "type": "table",
               "columns": [
                 {
-                  "id": "english",
-                  "label": "English"
+                  "id": "service",
+                  "label": "Service"
                 },
                 {
-                  "id": "sinhala",
-                  "label": "සිංහල"
+                  "id": "requirements",
+                  "label": "Requirements"
                 },
                 {
-                  "id": "tamil",
-                  "label": "தமிழ்"
+                  "id": "notes",
+                  "label": "Notes"
                 }
               ],
               "rows": [
                 [
-                  "Synthetic example only. Check the supplied guidance before continuing.",
-                  "මෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.",
-                  "இது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்."
+                  "Sample service",
+                  "Required documents",
+                  "Check the supplied guidance before continuing."
                 ],
                 [
-                  "Synthetic example only. Check the supplied guidance before continuing.Synthetic example only. Check the supplied guidance before continuing.",
-                  "මෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.මෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.",
-                  "இது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்.இது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்."
+                  "Additional sample service",
+                  "Review the required documents carefully.",
+                  "This is a synthetic example, not official guidance."
                 ]
               ],
               "source_numbers": [
@@ -178,7 +178,7 @@
               "id": "note",
               "type": "notice",
               "severity": "warning",
-              "text": "Synthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்.",
+              "text": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents",
               "date": "2026-11-28",
               "date_label": "Fixture created"
             },
@@ -189,7 +189,7 @@
                 {
                   "id": "cost",
                   "question": "What is the fee?",
-                  "answer": "Synthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்."
+                  "answer": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents"
                 }
               ]
             }
@@ -294,7 +294,7 @@
       "id": "legacy-text",
       "valid": false,
       "reply": {
-        "answer": "Synthetic example only. Check the supplied guidance before continuing.\nමෙය පරීක්ෂණ උදාහරණයකි. අදාළ නිල උපදෙස් පරීක්ෂා කරන්න.\nஇது ஒரு சோதனை எடுத்துக்காட்டு. அதிகாரப்பூர்வ வழிகாட்டுதலைச் சரிபார்க்கவும்.",
+        "answer": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents",
         "sources": []
       }
     },
@@ -337,7 +337,7 @@
             {
               "id": "intro",
               "type": "text",
-              "markdown": "**Synthetic only.** අවශ්‍ය ලේඛන தேவையான ஆவணங்கள்",
+              "markdown": "**Synthetic only.** Required documents‍Required documents",
               "source_numbers": [
                 1
               ]

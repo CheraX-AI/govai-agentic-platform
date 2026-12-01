@@ -11,8 +11,7 @@ backend, prompt, map provider or environment configuration is changed.
   subset. It follows GA-302 shape, Unicode/size and ownership-of-source rules.
 - `components/MessageTemplateRenderer.tsx`: native paragraphs, headings, bold,
   ordered/unordered list text, horizontal tables, numbered procedure, read-only
-  checklist, warning/info notice and FAQ. It uses the existing Inter, Yaldevi
-  Sinhala and Noto Sans Tamil fonts. Unknown Markdown remains literal text.
+  checklist, warning/info notice and FAQ. It uses the existing Inter font for English content. Unknown Markdown remains literal text.
 - Source buttons open only the chosen message's returned title, optional page
   and optional URL text. Missing page data is stated explicitly; no excerpt,
   date, official badge or evidence is invented. GA-261 adds wrapping 48 dp
@@ -31,7 +30,7 @@ backend, prompt, map provider or environment configuration is changed.
 - `pages/MessageTemplatesPreviewScreen.tsx` and
   `services/templatePreviewData.ts`: development-only gallery containing only the eight T01–T08 categories.
   C01–C08 and the extra gallery entries were removed at the user’s request.
-  Supported checklist/table/FAQ, multilingual and fallback rendering remains
+  Supported checklist/table/FAQ, English and fallback rendering remains
   in the reusable renderer and contract tests. The same renderer is used in the live chat and gallery.
 - `App.tsx` conditionally requires the gallery under `__DEV__` and its explicit
   preview flag; native session loading is disabled while this gallery is open.

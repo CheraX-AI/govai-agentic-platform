@@ -1,3 +1,4 @@
+import './testTabSession.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -18,7 +19,7 @@ function load(file){
 const native=load(resolve(root,'mobile/services/chatStream.ts'))
 const nativeApi=load(resolve(root,'mobile/services/chatApi.ts'))
 const id='3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34'
-const answer='සිංහල தமிழ் <script>window.attack=1</script> [1]'
+const answer='English example € <script>window.attack=1</script> [1]'
 const reply={answer,sources:[{number:1,title:'Synthetic evidence',page:2}],conversation_id:id}
 const line=value=>JSON.stringify(value)+'\n'
 const wire=line({v:1,type:'text',text:answer})+line({v:1,type:'complete',reply})

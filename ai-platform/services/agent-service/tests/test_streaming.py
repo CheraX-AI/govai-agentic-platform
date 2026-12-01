@@ -12,7 +12,7 @@ from app.llm.provider import stream_llm
 from fastapi.testclient import TestClient
 from app.api.main import create_app, CHAT_PATH
 from app.api.config import AgentAPISettings
-AUTH = {"Authorization": "Bearer synthetic-service-token-0123456789abcdef"}
+AUTH = {"Authorization": "Bearer synthetic-service-token-0123456789abcdef", "X-GovAI-Citizen":"synthetic-citizen"}
 def make_client(graph):
     return TestClient(create_app(graph=graph, settings=AgentAPISettings(auth_mode="bearer", token="synthetic-service-token-0123456789abcdef")))
 
@@ -48,13 +48,13 @@ def test_disconnect_is_never_complete():
 
 def test_real_graph_custom_stream_mode():
     class Agent:
-        def answer(self, question, request_id=None, on_text=None):
+        def answer(self, question, request_id=None, history=(), on_text=None):
             on_text("Synthetic "); on_text("answer")
             return KnowledgeAnswer(answer="Synthetic answer", scope="govai_documents", prompt_version="v2")
     frames = [json.loads(line) for line in stream_answer(build_graph(Agent()), ChatRequest(message="Synthetic question"), {})]
     assert [f["type"] for f in frames] == ["text", "text", "complete"]
 
-@pytest.mark.parametrize("raw", [" One [1] answer ", "One [1, 2] answer", "සිංහල [2] தமிழ்", "One [", "One [12", "One [abc", "A"*4000])
+@pytest.mark.parametrize("raw", [" One [1] answer ", "One [1, 2] answer", "English [2] example €", "One [", "One [12", "One [abc", "A"*4000])
 def test_citation_policy_preserved_at_every_chunk_boundary(monkeypatch, raw):
     from app.agents.knowledge_agent import agent as module
     from app.agents.knowledge_agent.prompts import AVAILABLE_DOCUMENTS_SCOPE
@@ -83,7 +83,7 @@ def test_provider_stream_closes_and_bounds():
 def test_invalid_question_retains_existing_advice_response():
     from app.agents.knowledge_agent.validation import InvalidQuestionError
     class Agent:
-        def answer(self, question, request_id=None, on_text=None):
+        def answer(self, question, request_id=None, history=(), on_text=None):
             raise InvalidQuestionError("Synthetic advice on how to ask")
     frames = [json.loads(line) for line in stream_answer(build_graph(Agent()), ChatRequest(message="x"), {})]
     assert frames[-1]["type"] == "complete"

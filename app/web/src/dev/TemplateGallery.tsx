@@ -27,7 +27,7 @@ export default function TemplateGallery() {
     </header>
     <div className="application-body">
       <div className="desktop-sidebar" onClick={event => { if ((event.target as HTMLElement).closest('a')) event.preventDefault() }}>
-        <Sidebar page="chat" onNewChat={() => choose(0)} />
+        <Sidebar preview onLogout={() => {}} page="chat" onNewChat={() => choose(0)} />
       </div>
       <main className="template-gallery-main">
         <header className="template-gallery-toolbar">

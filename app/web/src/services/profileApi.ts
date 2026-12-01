@@ -1,3 +1,5 @@
+import { ownedWebCSRF, withWebSession, WebAuthError } from './browserAuthAdapter.ts'
+
 // Citizen profile requests use the existing HttpOnly browser session. No personal
 // details or photo blobs are written to browser storage or sent to the chat API.
 export type ProfileFields = {
@@ -141,6 +143,12 @@ async function request(
   options: RequestInit,
   signal?: AbortSignal
 ) {
+  return withWebSession(async () => {
+  if (signal?.aborted) throw new DOMException('Profile request cancelled.', 'AbortError')
+  let token: string
+  try { token = await ownedWebCSRF() }
+  catch (error) { throw new ProfileError(error instanceof WebAuthError && error.status === 401 ? 401 : 503, 'Your session could not be confirmed. Please log in again.') }
+  if (signal?.aborted) throw new DOMException('Profile request cancelled.', 'AbortError')
   const base = apiBase()
   const timeout = AbortSignal.timeout(30_000)
   let response: Response
@@ -151,7 +159,7 @@ async function request(
       cache: 'no-store',
       redirect: 'error',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { ...options.headers, 'X-GovAI-Web': '1' },
+      headers: { ...options.headers, 'X-GovAI-Web': '1', 'X-CSRF-Token': token },
     })
   } catch {
     if (signal?.aborted) throw new DOMException('Profile request cancelled.', 'AbortError')
@@ -162,17 +170,7 @@ async function request(
   }
   if (!response.ok) return failure(response)
   return response
-}
-async function csrf(signal?: AbortSignal): Promise<string> {
-  const response = await request('csrf', {}, signal)
-  const value: unknown = await response.json().catch(() => null)
-  if (
-    !record(value) ||
-    typeof value.csrf_token !== 'string' ||
-    !/^[A-Za-z0-9_-]{43}$/.test(value.csrf_token)
-  )
-    throw new ProfileError(502, 'Your session could not be confirmed. Please log in again.')
-  return value.csrf_token
+  })
 }
 export async function getProfile(signal?: AbortSignal): Promise<CitizenProfile> {
   const response = await request('profile', {}, signal)
@@ -200,10 +198,9 @@ export async function saveProfile(
   })
   if (new TextEncoder().encode(body).length > 16_384)
     throw new ProfileError(413, 'Your profile details are too long.')
-  const token = await csrf(signal)
   const response = await request(
     'profile',
-    { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token }, body },
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body },
     signal
   )
   return parseProfile(await response.json().catch(() => null))
@@ -227,14 +224,12 @@ export async function uploadProfilePhoto(
   if (!['image/jpeg', 'image/png'].includes(photo.type) || photo.size === 0)
     throw new ProfileError(415, 'Choose a JPEG or PNG photo.')
   if (photo.size > MAX_PHOTO_BYTES) throw new ProfileError(413, 'Choose a photo up to 2 MiB.')
-  const token = await csrf(signal)
   const response = await request(
     'profile/photo',
     {
       method: 'PUT',
       headers: {
         'Content-Type': photo.type,
-        'X-CSRF-Token': token,
         'If-Match': `"${currentRevision}"`,
       },
       body: photo,

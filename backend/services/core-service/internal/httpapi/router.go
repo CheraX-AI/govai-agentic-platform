@@ -14,15 +14,8 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
-	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/conversation"
 	"github.com/gin-gonic/gin"
 )
-
-// Conversations resolves the conversation ID for a citizen's message
-// (conversation.Service). owner is always the verified token subject.
-type Conversations interface {
-	Resolve(ctx context.Context, owner, requested string) (string, error)
-}
 
 func fail(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": message, "code": code})
@@ -35,15 +28,15 @@ type Settings struct {
 	MaxConcurrent int           // chats answered at the same time, all users (default 8, 1-64)
 }
 
-// NewRouter protects chat requests and applies shared request limits.
+// NewRouter protects chat requests and applies shared request limits. It stores
+// nothing: agent-service owns conversations and their messages.
 func NewRouter(
 	verifier *authn.Verifier,
 	agent chat.Agent,
-	conversations Conversations,
 	logger *slog.Logger,
 	settings Settings,
 ) (*gin.Engine, error) {
-	if verifier == nil || agent == nil || conversations == nil {
+	if verifier == nil || agent == nil {
 		return nil, errors.New("invalid chat router dependencies")
 	}
 
@@ -238,24 +231,9 @@ func NewRouter(
 				return
 			}
 
-			// The owner is the verified token subject, never a client-supplied value.
-			// Unknown and other citizens' IDs both get 404, so IDs cannot be probed.
-			conversationID, err := conversations.Resolve(ctx, identity.Subject, question.ConversationID())
-			if err != nil {
-				switch {
-				case errors.Is(err, conversation.ErrNotFound):
-					fail(c, 404, "conversation_not_found", "Conversation not found.")
-				case errors.Is(ctx.Err(), context.DeadlineExceeded):
-					fail(c, 504, "chat_timeout", "Chat request timed out.")
-				default:
-					logger.Warn("conversation storage unavailable", "request_id", c.Writer.Header().Get("X-Request-ID"))
-					fail(c, 503, "chat_unavailable", "Chat temporarily unavailable. Try again later.")
-				}
-
-				return
-			}
-
-			ctx = chat.WithConversationID(ctx, conversationID)
+			// agent-service owns conversations: it creates the ID or checks that this
+			// citizen owns it, using the verified token subject, never a client value.
+			ctx = chat.WithCitizen(ctx, identity.Subject)
 			stream := chatcontract.NewStreamWriter(c.Writer)
 			streaming := chatcontract.WantsStream(c.Request)
 			var reply chatcontract.Reply
@@ -269,20 +247,26 @@ func NewRouter(
 					stream.Fail()
 					return
 				}
-				if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				switch {
+				case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 					fail(c, 504, "chat_timeout", "Chat request timed out.")
-				} else if errors.Is(err, chat.ErrResponse) {
+				// Unknown and other citizens' IDs both get 404, so IDs cannot be probed
+				case errors.Is(err, chat.ErrNotFound):
+					fail(c, 404, "conversation_not_found", "Conversation not found.")
+				case errors.Is(err, chat.ErrBusy):
+					c.Header("Retry-After", "2")
+					fail(c, 503, "chat_busy", "This message is still being answered. Try again shortly.")
+				case errors.Is(err, chat.ErrResponse):
 					fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
-				} else {
+				default:
 					fail(c, 503, "chat_unavailable", "Chat temporarily unavailable. Try again later.")
 				}
 
 				return
 			}
 
-			// The agent does not choose the conversation; core-service does. An agent
-			// that echoes a different ID is broken, so its answer is not trusted.
-			if reply.ConversationID != "" && reply.ConversationID != conversationID {
+			// An agent that answers in a different conversation than the one asked about is broken
+			if requested := question.ConversationID(); requested != "" && reply.ConversationID != requested {
 				if stream.Started() {
 					stream.Fail()
 					return
@@ -291,9 +275,8 @@ func NewRouter(
 				return
 			}
 
-			reply.ConversationID = conversationID
 			if streaming {
-				if err := stream.Complete(reply); err != nil {
+				if e := stream.Complete(reply); e != nil {
 					if stream.Started() {
 						stream.Fail()
 					} else {

@@ -53,7 +53,7 @@ func TestHTTPAgentStreaming(t *testing.T) {
 			}
 			defer agent.Close()
 			q, _ := chatcontract.Parse(strings.NewReader(`{"message":"Synthetic question"}`))
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(WithCitizen(context.Background(), "synthetic-citizen"))
 			defer cancel()
 			text := ""
 			reply, err := agent.AskStream(ctx, q, func(s string) error {

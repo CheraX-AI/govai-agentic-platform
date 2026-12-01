@@ -18,6 +18,7 @@ import (
 
 type Registration struct {
 	Enabled                         bool
+	ExpiryEnabled                   bool
 	Admin                           keycloak.RegistrationConfig
 	FingerprintKey, RateKey         []byte
 	CAFile, TLSCertFile, TLSKeyFile string
@@ -54,6 +55,13 @@ func LoadRegistration() (Registration, error) {
 	default:
 		return c, ErrRegistrationConfig
 	}
+	switch os.Getenv("REGISTRATION_EXPIRY_ENABLED") {
+	case "", "false":
+	case "true":
+		c.ExpiryEnabled = true
+	default:
+		return Registration{}, ErrRegistrationConfig
+	}
 
 	c.TLSCertFile = os.Getenv("API_TLS_CERT_FILE")
 	c.TLSKeyFile = os.Getenv("API_TLS_KEY_FILE")
@@ -74,7 +82,8 @@ func LoadRegistration() (Registration, error) {
 	}
 
 	c.Admin = keycloak.RegistrationConfig{
-		BaseURL: os.Getenv("REGISTRATION_KEYCLOAK_URL"), Realm: os.Getenv("REGISTRATION_REALM"),
+		ConditionalExpiry: c.ExpiryEnabled,
+		BaseURL:           os.Getenv("REGISTRATION_KEYCLOAK_URL"), Realm: os.Getenv("REGISTRATION_REALM"),
 		ClientID: os.Getenv("REGISTRATION_CLIENT_ID"), ClientSecret: os.Getenv("REGISTRATION_CLIENT_SECRET"),
 		RegistrationGroupPath: os.Getenv("REGISTRATION_GROUP_PATH"),
 		VerificationClientID:  os.Getenv("REGISTRATION_VERIFICATION_CLIENT_ID"),
@@ -99,6 +108,26 @@ func LoadRegistration() (Registration, error) {
 		c.Admin.VerificationClientID == "" {
 		return Registration{}, ErrRegistrationConfig
 	}
+
+	// The public issuer may differ from the admin API address (Keycloak's public name);
+	// it must still be an https realm URL for the same realm.
+	if issuer := os.Getenv("REGISTRATION_ISSUER_URL"); issuer != "" {
+		iu, ie := url.Parse(issuer)
+		if ie != nil ||
+			iu.Scheme != "https" ||
+			iu.Hostname() == "" ||
+			iu.User != nil ||
+			iu.RawQuery != "" ||
+			iu.ForceQuery ||
+			iu.Fragment != "" ||
+			iu.RawPath != "" ||
+			iu.Path != "/realms/"+c.Admin.Realm {
+			return Registration{}, ErrRegistrationConfig
+		}
+
+		c.Admin.Issuer = issuer
+	}
+
 	// The adapter also validates URL paths, group and verification callback before
 	// any request. These settings are server-only and never taken from request JSON.
 	return c, nil

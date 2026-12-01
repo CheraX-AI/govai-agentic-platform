@@ -30,7 +30,7 @@ function flatten(node,result=[]) {
   return result;
 }
 const style=value=>Array.isArray(value)?Object.assign({},...value.map(style)):value&&typeof value==='object'?value:{};
-const {parsePresentation,responseCopyText,languageFont}=load('services/messageTemplates');
+const {parsePresentation,responseCopyText}=load('services/messageTemplates');
 const {MessageTemplateRenderer}=load('components/MessageTemplateRenderer');
 const matrix=JSON.parse(fs.readFileSync(path.join(__dirname,'template-matrix.fixture.json'),'utf8'));
 for(const fixture of matrix.cases){
@@ -52,9 +52,6 @@ for(const fixture of matrix.cases){
   if(!fixture.valid&&reply.answer)for(const line of reply.answer.split('\n').filter(Boolean))assert.ok(tree.includes(line),'full legacy fallback remains readable');
   assert.ok(responseCopyText(reply.answer,reply.presentation,reply.sources).includes(reply.answer));
 }
-assert.equal(languageFont('සිංහල'),'Yaldevi_400Regular');
-assert.equal(languageFont('தமிழ்'),'NotoSansTamil_400Regular');
-assert.equal(languageFont('English'),'Inter_400Regular');
 
 // Trusted client-side action-slot placeholder. No external action binding exists.
 states=[];cursor=0;
@@ -82,4 +79,4 @@ try {
   if(previousFlag===undefined)delete process.env.EXPO_PUBLIC_MESSAGE_TEMPLATES_PREVIEW;
   else process.env.EXPO_PUBLIC_MESSAGE_TEMPLATES_PREVIEW=previousFlag;
 }
-console.log(`PASS: ${matrix.cases.length} native renderer/fallback fixtures, T01–T08 gallery trees, safe content, multilingual font selection, uncapped text, named 48 dp controls and disconnected action slot. Stub component trees; physical layout, glyph shaping and screen readers remain unverified.`);
+console.log(`PASS: ${matrix.cases.length} native renderer/fallback fixtures, T01–T08 gallery trees, safe content, English Inter typography, uncapped text, named 48 dp controls and disconnected action slot. Stub component trees; physical layout, glyph shaping and screen readers remain unverified.`);

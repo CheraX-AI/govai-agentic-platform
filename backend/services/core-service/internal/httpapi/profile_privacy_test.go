@@ -25,10 +25,10 @@ func TestProfileFieldsExcludedAtAIBoundary(t *testing.T) {
 		calls.Add(1)
 		body, _ := io.ReadAll(r.Body)
 		var payload map[string]string
-		if json.Unmarshal(body, &payload) != nil || len(payload) != 2 || payload["message"] != "How do I renew a licence?" || payload["conversation_id"] == "" {
+		if json.Unmarshal(body, &payload) != nil || len(payload) != 1 || payload["message"] != "How do I renew a licence?" {
 			t.Error("AI payload exceeded the approved question/conversation contract")
 		}
-		if r.Header.Get("Authorization") != "Bearer synthetic-agent-key" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Citizen-Name") != "" || r.Header.Get("X-Citizen-Address") != "" {
+		if r.Header.Get("Authorization") != "Bearer synthetic-agent-key" || r.Header.Get("Cookie") != "" || r.Header.Get("X-GovAI-Citizen") == "" || r.Header.Get("X-Citizen-Name") != "" || r.Header.Get("X-Citizen-Address") != "" {
 			t.Error("citizen credentials/headers crossed the AI boundary")
 		}
 		for _, value := range private {
@@ -45,7 +45,7 @@ func TestProfileFieldsExcludedAtAIBoundary(t *testing.T) {
 		t.Fatal("test agent adapter setup failed")
 	}
 	defer agent.Close()
-	f.router, err = httpapi.NewRouter(f.verifier, agent, f.conversations, slog.New(slog.NewJSONHandler(f.logs, nil)), httpapi.Settings{})
+	f.router, err = httpapi.NewRouter(f.verifier, agent, slog.New(slog.NewJSONHandler(f.logs, nil)), httpapi.Settings{})
 	if err != nil {
 		t.Fatal("test core router setup failed")
 	}

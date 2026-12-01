@@ -266,3 +266,15 @@ recovery regressions and Android export passed. Native form checks are component
 simulations; physical-device layout and accessibility are not claimed. Start the
 normal mobile app using `npm.cmd start` without preview/demo environment flags;
 `preview:*` and `demo:*` commands intentionally open isolated development fixtures.
+
+### Citizen notifications (GA-286)
+
+The bottom-left account row now has a notification dropdown and protected inbox/settings
+routes. See [notification handoff](NOTIFICATIONS.md) for structure, editing,
+behavior and integration requirements. The current production service reports
+unavailable until the approved browser BFF and persistent runtime are connected.
+
+Use /preview/notifications on the Vite development server to review the full
+inbox, dropdown, message details and channel settings with labelled sample data.
+The preview is excluded from production and never substitutes for live results.
+Run node scripts/check-notifications.mjs for the standalone contract checks.

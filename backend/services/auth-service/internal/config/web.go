@@ -15,12 +15,13 @@ import (
 )
 
 type Web struct {
-	Enabled          bool
-	Provider         login.KeycloakConfig
-	Origin, CAFile   string
-	DataKey, RateKey []byte
-	Lifetime         time.Duration
-	Limits           RateLimits // set in cmd/api from *_RATE_LIMIT
+	NotificationIssuer    string // Bound by app notification configuration, never caller input.
+	Enabled               bool
+	Provider              login.KeycloakConfig
+	Origin, CAFile        string
+	DataKey, RateKey      []byte
+	Lifetime, IdleTimeout time.Duration
+	Limits                RateLimits // set in cmd/api from *_RATE_LIMIT
 }
 
 // Format hides the value when it is printed with fmt (Println, Printf, Sprintf).
@@ -104,11 +105,19 @@ func LoadWeb() (Web, error) {
 
 	value := os.Getenv("WEB_SESSION_LIFETIME")
 	if value == "" {
-		value = "30m"
+		value = "8h"
 	}
 
 	c.Lifetime, err = time.ParseDuration(value)
 	if err != nil || c.Lifetime < time.Minute || c.Lifetime > 24*time.Hour {
+		return Web{}, websession.ErrUnavailable
+	}
+	value = os.Getenv("WEB_SESSION_IDLE_TIMEOUT")
+	if value == "" {
+		value = "30m"
+	}
+	c.IdleTimeout, err = time.ParseDuration(value)
+	if err != nil || c.IdleTimeout < time.Minute || c.IdleTimeout > c.Lifetime {
 		return Web{}, websession.ErrUnavailable
 	}
 

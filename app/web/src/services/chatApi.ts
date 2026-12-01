@@ -1,3 +1,5 @@
+import { ownedWebCSRF, WebAuthError, withWebSession } from './browserAuthAdapter.ts'
+
 // A document cited in the answer: number matches the [n] marker in the answer text.
 // page and url are optional (the documents have no public address yet).
 import { readChatStream, STREAM_MEDIA } from './chatStream.ts'
@@ -48,12 +50,12 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
   catch { throw new ChatError(503,'Unable to confirm the chat response. Please try again later.') }
  }
  const headers = {'X-GovAI-Web':'1'}
- const csrfResponse = await request('csrf',{headers})
- if(csrfResponse.status===401) throw new ChatError(401,'Your session ended. Please log in again.')
- if(!csrfResponse.ok) throw new ChatError(503,'Chat is temporarily unavailable.')
- const csrf = await csrfResponse.json().catch(()=>null)
- if(typeof csrf?.csrf_token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(csrf.csrf_token)) throw new ChatError(503,'Unable to confirm your session.')
- const response = await request('chat',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-CSRF-Token':csrf.csrf_token,...(onText ? {Accept:STREAM_MEDIA} : {})},body:JSON.stringify(payload)})
+ const response = await withWebSession(async () => {
+  let csrf: string
+  try { csrf = await ownedWebCSRF() }
+  catch (error) { throw new ChatError(error instanceof WebAuthError && error.status === 401 ? 401 : 503, 'Unable to confirm your session. Please log in again.') }
+  return request('chat',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-CSRF-Token':csrf,...(onText ? {Accept:STREAM_MEDIA} : {})},body:JSON.stringify(payload)})
+ })
  if(!response.ok) {
   const status=response.status
   throw new ChatError(status,status===401?'Your session ended. Please log in again.':status===403?'This chat request was not permitted.':status===400||status===413?'Check your question length and format.':status===429?'Too many requests. Please wait.':status===504?'The chat request timed out. Please try again later.':'Chat is temporarily unavailable. Please try again later.')

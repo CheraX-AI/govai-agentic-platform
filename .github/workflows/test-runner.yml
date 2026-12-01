@@ -1,0 +1,27 @@
+name: Test University VM Runner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: [self-hosted, govai-deploy]
+
+    steps:
+      - name: Check VM
+        run: |
+          hostname
+          whoami
+
+      - name: Check Docker
+        run: |
+          docker --version
+          docker compose version
+
+      - name: Verify compatibility patch
+        run: |
+          test -s /home/govaip/govai-deployment/patches/vm-compatibility.patch
+          echo "VM compatibility patch exists"

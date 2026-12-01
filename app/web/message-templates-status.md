@@ -52,7 +52,7 @@ they do not copy a number or request location.
    `MessageTemplates.tsx`; citizen messages retain their existing bubble.
 5. `src/styles/messageTemplates.css` provides the approved grey panel, white
    cards, maroon numbered rail, responsive tables and source dialog. Existing
-   mobile Sinhala/Tamil font assets are reused with their OFL notices.
+   English Inter typography is used; template-specific Sinhala/Tamil fonts were removed on 1 December.
 6. `src/App.tsx` lazily includes `src/dev/TemplateGallery.tsx` only in development.
    `templatePreviewData.ts` defines the eight choices. `TemplateDesignCards.tsx`
    contains static JSX visual fixtures, not backend content or runtime HTML.
@@ -132,7 +132,7 @@ synthetic fixtures. No TLS certificate checks are disabled. Checks cover eight
 gallery variants, asset loading, disabled external actions, six T08 states,
 1440/1024/768/390 px overflow, live six-block rendering, inert HTML/unsafe URLs,
 per-message citations, keyboard focus/Escape, legacy fallback, denied clipboard,
-narrow table scrolling and Sinhala/Tamil font loading. Production JavaScript is
+narrow table scrolling and English Inter font loading. Production JavaScript is
 checked for absence of gallery fixture markers. Existing chat, conversation-ID,
 auth, profile, recovery and reset API checks are also run.
 

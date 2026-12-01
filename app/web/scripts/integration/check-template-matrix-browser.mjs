@@ -63,17 +63,16 @@ try{
     }
     checks.push(fixture.id)
   }
-  await reset();current=matrix.cases.find(item=>item.id==='multilingual-long-content').reply;await submit();await until('Boolean(document.querySelector(".template-table-scroll"))','multilingual content')
+  await reset();current=matrix.cases.find(item=>item.id==='english-long-content').reply;await submit();await until('Boolean(document.querySelector(".template-table-scroll"))','english content')
   await evaluate('document.fonts.ready')
-  assert.equal(await evaluate('document.fonts.check(\'15px "GovAI Sinhala"\')&&document.fonts.check(\'15px "GovAI Tamil"\')'),true)
   for(const [width,height] of [[1440,900],[390,600],[320,568]]){
     await viewport(width,height)
-    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'multilingual page overflow')
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true,'english page overflow')
     assert.equal(await withinViewport('.template-bubble'),true)
     assert.equal(await evaluate('document.querySelectorAll(".template-table-scroll th[scope=col]").length'),3)
     if(width===320)assert.equal(await evaluate('document.querySelector(".template-table-scroll").scrollWidth>document.querySelector(".template-table-scroll").clientWidth'),true)
     await evaluate('(()=>{const v=document.querySelector(".conversation-scroll"),a=document.querySelector(".chat-message.ai");v.scrollTop+=a.getBoundingClientRect().top-v.getBoundingClientRect().top})()')
-    await screenshot(`multilingual-${width}`)
+    await screenshot(`english-${width}`)
     if(width===320){
       await evaluate('document.querySelector(".chat-send").scrollIntoView({block:"nearest"})')
       assert.equal(await evaluate('(()=>{const r=document.querySelector(".chat-send").getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight+1})()'),true,'composer remains reachable in short layout')
@@ -100,7 +99,7 @@ try{
   assert.equal(await evaluate('(()=>{const marker=document.createElement("span");marker.className="chat-typing-dots";document.querySelector(".chat-feedback").append(marker);const animation=getComputedStyle(marker).animationName;marker.remove();return animation==="none"})()'),true,'typing animation respects reduced motion')
   assert.equal(await evaluate('localStorage.length+sessionStorage.length'),0)
   assert.deepEqual(errors,[]);assert.equal(b.exceptions.length,0)
-  const result={scope:'Synthetic browser fixtures; selected accessibility-tree/keyboard checks, not a full accessibility or translation audit.',checks,screenshots:['gallery-t08-1440.png','gallery-t08-320.png','multilingual-1440.png','multilingual-390.png','multilingual-320.png','source-panel-390.png'],pending:['Physical Android rendering and enlarged system fonts','Screen-reader behavior','Human Sinhala/Tamil shaping and translation review','Approved RAG document fixtures','Connected GA-289 action cards and live end-to-end integration']}
+  const result={scope:'Synthetic browser fixtures; selected accessibility-tree/keyboard checks, not a full accessibility or translation audit.',checks,screenshots:['gallery-t08-1440.png','gallery-t08-320.png','english-1440.png','english-390.png','english-320.png','source-panel-390.png'],pending:['Physical Android rendering and enlarged system fonts','Screen-reader behavior','Approved RAG document fixtures','Connected GA-289 action cards and live end-to-end integration']}
   await writeFile(`${folder}/report.json`,JSON.stringify(result,null,2)+'\n')
-  console.log(`PASS: ${checks.length} gallery/renderer cases, multilingual reflow, source dialog semantics/reverse-tab, safe fallback and inert actions. Screenshots/report: ${folder}. Selected synthetic checks only.`)
+  console.log(`PASS: ${checks.length} gallery/renderer cases, english reflow, source dialog semantics/reverse-tab, safe fallback and inert actions. Screenshots/report: ${folder}. Selected synthetic checks only.`)
 }catch(error){console.error('GA-304 diagnostics:',JSON.stringify({errors,exceptions:b.exceptions}));throw error}finally{b.close()}
