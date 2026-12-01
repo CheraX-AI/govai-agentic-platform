@@ -15,6 +15,7 @@ import (
 )
 
 type Web struct {
+	NotificationIssuer    string
 	Enabled               bool
 	Provider              login.KeycloakConfig
 	Origin, CAFile        string
