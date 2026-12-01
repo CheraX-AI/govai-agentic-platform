@@ -43,8 +43,8 @@ class LLMProvider(BaseModel):
 
 # Public functions
 
-def create_llm_provider(settings):
-    """Create the Azure OpenAI chat client from the settings. No API call is made."""
+def create_llm_provider(settings, max_retries=MAX_RETRIES):
+    """Create the Azure OpenAI chat client from the settings; max_retries 0 for an optional call. No API call is made."""
 
     try:
         # The Azure v1 endpoint speaks the OpenAI API, so no api-version is needed
@@ -55,7 +55,7 @@ def create_llm_provider(settings):
             temperature=settings.temperature,
             max_tokens=settings.max_tokens,
             timeout=settings.timeout_seconds,
-            max_retries=MAX_RETRIES,
+            max_retries=max_retries,
             # Chat Completions, which reports when the content filter cut an answer
             use_responses_api=False,
         )

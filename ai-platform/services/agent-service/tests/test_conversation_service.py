@@ -135,7 +135,7 @@ def test_restore_gives_the_last_answered_turns_oldest_first(service):
     failed = service.start(CITIZEN, started.conversation_id, "Four?")
     service.fail(failed)
 
-    messages = service.restore(started.conversation_id)
+    messages = service.restore(started.conversation_id)["messages"]
 
     assert [type(message) for message in messages] == [HumanMessage, AIMessage, HumanMessage, AIMessage]
     assert [message.content for message in messages] == ["Two?", "Answer to: Two?", "Three?", "Answer to: Three?"]
@@ -148,7 +148,7 @@ def test_new_conversation_needs_no_earlier_messages(service):
     started = service.start(CITIZEN, None, "Synthetic question?")
     service.checkpointer.errors["get_tuple"] = AssertionError("a new conversation has no checkpoint to read")
 
-    assert service.earlier_messages(started) == []
+    assert service.earlier_state(started)["messages"] == []
 
 
 def test_current_checkpoint_is_used_without_reading_the_turns(service):
@@ -159,7 +159,7 @@ def test_current_checkpoint_is_used_without_reading_the_turns(service):
 
     started = service.start(CITIZEN, first.conversation_id, "Two?")
 
-    assert service.earlier_messages(started) == []
+    assert service.earlier_state(started)["messages"] == []
     assert is_remembered(service, first.conversation_id)
 
 
@@ -168,7 +168,7 @@ def test_missing_checkpoint_is_restored_from_the_turns(service):
     first = answered_turn(service, "One?")
     started = service.start(CITIZEN, first.conversation_id, "Two?")
 
-    messages = service.earlier_messages(started)
+    messages = service.earlier_state(started)["messages"]
 
     assert [message.content for message in messages] == ["One?", "Answer to: One?"]
 
@@ -181,7 +181,7 @@ def test_checkpoint_of_another_turn_is_deleted_and_restored(service):
     service.fail(failed)
     started = service.start(CITIZEN, first.conversation_id, "Three?")
 
-    messages = service.earlier_messages(started)
+    messages = service.earlier_state(started)["messages"]
 
     assert [message.content for message in messages] == ["One?", "Answer to: One?"]
     assert not is_remembered(service, first.conversation_id)
@@ -201,7 +201,7 @@ def test_checkpoint_of_an_overlapping_run_is_rebuilt(service):
     service.complete(third, "Answer to: Three?")
 
     started = service.start(CITIZEN, conversation_id, "Four?")
-    messages = service.earlier_messages(started)
+    messages = service.earlier_state(started)["messages"]
 
     # The newest checkpoint misses "Two?", so every answered turn comes from the store
     assert [message.content for message in messages] == ["Two?", "Answer to: Two?", "Three?", "Answer to: Three?"]
@@ -216,7 +216,7 @@ def test_checkpoint_after_a_sequential_run_is_current(service):
 
     started = service.start(CITIZEN, first.conversation_id, "Three?")
 
-    assert service.earlier_messages(started) == []
+    assert service.earlier_state(started)["messages"] == []
 
 
 def test_untagged_checkpoint_is_never_current(service):
@@ -226,7 +226,7 @@ def test_untagged_checkpoint_is_never_current(service):
     remember(service, started.conversation_id)
     retried = service.start(CITIZEN, started.conversation_id, "One?")
 
-    assert service.earlier_messages(retried) == []
+    assert service.earlier_state(retried)["messages"] == []
     assert not is_remembered(service, started.conversation_id)
 
 
@@ -238,7 +238,7 @@ def test_unreadable_checkpoint_is_deleted_and_restored(service):
     service.checkpointer.serde = make_serializer()
     started = service.start(CITIZEN, first.conversation_id, "Two?")
 
-    messages = service.earlier_messages(started)
+    messages = service.earlier_state(started)["messages"]
 
     assert [message.content for message in messages] == ["One?", "Answer to: One?"]
     assert not is_remembered(service, first.conversation_id)
@@ -251,7 +251,54 @@ def test_checkpoint_read_failure_is_raised(service):
     service.checkpointer.errors["get_tuple"] = RuntimeError("down")
 
     with pytest.raises(RuntimeError):
-        service.earlier_messages(started)
+        service.earlier_state(started)["messages"]
+
+
+def test_current_checkpoint_sends_no_context(service):
+
+    first = answered_turn(service, "One?")
+    remember(service, first.conversation_id, first)
+    started = service.start(CITIZEN, first.conversation_id, "Two?")
+
+    # The checkpoint already holds the context, so none is sent to overwrite it
+    assert service.earlier_state(started) == {"messages": []}
+
+
+def test_restore_gives_the_context_of_the_newest_answered_turn(service):
+
+    first = service.start(CITIZEN, None, "One?")
+    service.complete(first, "Answer to: One?", {"active_service": "passport renewal"})
+    second = service.start(CITIZEN, first.conversation_id, "Two?")
+    service.complete(second, "Answer to: Two?", {"active_service": "passport renewal", "user_intent": "fees"})
+    started = service.start(CITIZEN, first.conversation_id, "Three?")
+
+    state = service.earlier_state(started)
+
+    assert state["context"] == {"active_service": "passport renewal", "user_intent": "fees"}
+
+
+def test_failed_turn_does_not_change_the_restored_context(service):
+
+    first = service.start(CITIZEN, None, "One?")
+    service.complete(first, "Answer to: One?", {"active_service": "passport renewal"})
+    failed = service.start(CITIZEN, first.conversation_id, "Two?")
+    remember(service, first.conversation_id, failed)
+    service.fail(failed)
+    started = service.start(CITIZEN, first.conversation_id, "Three?")
+
+    state = service.earlier_state(started)
+
+    # The failed run's checkpoint is dropped, and the context comes from the last completed turn
+    assert state["context"] == {"active_service": "passport renewal"}
+    assert not is_remembered(service, first.conversation_id)
+
+
+def test_turns_without_a_context_restore_none(service):
+
+    first = answered_turn(service, "One?")
+    started = service.start(CITIZEN, first.conversation_id, "Two?")
+
+    assert service.earlier_state(started)["context"] is None
 
 
 def test_run_metadata_tags_the_checkpoint_with_its_turn(service):
@@ -401,3 +448,84 @@ def test_close_closes_the_store(service):
     service.close()
 
     assert service.store.closed
+
+
+# Restoring after a summary
+
+def summarized_conversation(service, count, through_index):
+
+    # count answered turns; the newest one's context says the summary covers turns up to through_index
+    started = service.start(CITIZEN, None, "Q0?")
+    turns = [started]
+    service.complete(started, "Answer to: Q0?")
+    for number in range(1, count):
+        started = service.start(CITIZEN, turns[0].conversation_id, f"Q{number}?")
+        turns.append(started)
+        context = None
+        if number == count - 1:
+            context = {"conversation_summary": "Synthetic summary.", "summarized_through_turn_id": turns[through_index].turn_id}
+        service.complete(started, f"Answer to: Q{number}?", context)
+
+    return turns
+
+
+def test_restore_gives_only_the_turns_after_the_summary_and_the_summary():
+
+    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=10)
+    turns = summarized_conversation(service, 9, through_index=4)
+
+    state = service.restore(turns[0].conversation_id)
+
+    assert [message.content for message in state["messages"]][::2] == ["Q5?", "Q6?", "Q7?", "Q8?"]
+    assert state["context"]["conversation_summary"] == "Synthetic summary."
+
+
+def test_restored_questions_carry_their_turn_ids():
+
+    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=10)
+    turns = summarized_conversation(service, 7, through_index=4)
+
+    messages = service.restore(turns[0].conversation_id)["messages"]
+
+    assert messages[0].id == f"{turns[5].turn_id}:question"
+    assert messages[2].id == f"{turns[6].turn_id}:question"
+
+
+def test_restore_is_bounded_by_the_window_and_the_pending_turns():
+
+    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=3)
+    turns = summarized_conversation(service, 12, through_index=1)
+
+    messages = service.restore(turns[0].conversation_id)["messages"]
+
+    assert [message.content for message in messages][::2] == ["Q7?", "Q8?", "Q9?", "Q10?", "Q11?"]
+
+
+def test_unknown_summarized_turn_restores_the_newest_turns():
+
+    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY)
+    started = service.start(CITIZEN, None, "Q0?")
+    service.complete(started, "Answer to: Q0?")
+    second = service.start(CITIZEN, started.conversation_id, "Q1?")
+    context = {"conversation_summary": "Synthetic summary.", "summarized_through_turn_id": "11111111-2222-4333-8444-555555555555"}
+    service.complete(second, "Answer to: Q1?", context)
+
+    messages = service.restore(started.conversation_id)["messages"]
+
+    assert [message.content for message in messages][::2] == ["Q0?", "Q1?"]
+
+
+def test_overlapping_run_with_an_older_context_is_a_safe_restore_point():
+
+    # Two questions answered at once: the one saved last started before the summary was made
+    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=10)
+    turns = summarized_conversation(service, 8, through_index=4)
+    conversation_id = turns[0].conversation_id
+    late = service.start(CITIZEN, conversation_id, "Q8?")
+    service.complete(late, "Answer to: Q8?", {"active_service": "passport renewal"})
+
+    state = service.restore(conversation_id)
+
+    # The summary is lost, but every turn it covered comes back, so nothing is missing or summarized twice
+    assert state["context"] == {"active_service": "passport renewal"}
+    assert [message.content for message in state["messages"]][::2] == [f"Q{number}?" for number in range(9)]

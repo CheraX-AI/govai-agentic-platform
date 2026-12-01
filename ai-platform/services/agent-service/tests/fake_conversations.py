@@ -76,15 +76,25 @@ class FakeConversationStore:
 
         return started
 
-    def complete_turn(self, conversation_id, turn_id, answer):
+    def complete_turn(self, conversation_id, turn_id, answer, context=None):
 
         self.maybe_fail("complete_turn")
         row = self.row(turn_id)
         if row is None or row["conversation_id"] != conversation_id or row["status"] != PENDING:
             raise MemoryUnavailableError("The turn is no longer pending")
 
-        row.update(status=COMPLETED, answer=answer, answered_at=self.now, updated_at=self.now)
+        row.update(status=COMPLETED, answer=answer, context=context or None, answered_at=self.now, updated_at=self.now)
         self.conversations_by_id[conversation_id]["last_turn_at"] = self.now
+
+    def latest_context(self, conversation_id):
+
+        self.maybe_fail("latest_context")
+        context = None
+        for row in self.turn_rows:
+            if row["conversation_id"] == conversation_id and row["status"] == COMPLETED:
+                context = row.get("context")
+
+        return context
 
     def fail_turn(self, conversation_id, turn_id):
 
@@ -93,11 +103,20 @@ class FakeConversationStore:
         if row is not None and row["status"] == PENDING:
             row.update(status=FAILED, updated_at=self.now)
 
-    def recent_turns(self, conversation_id, limit):
+    def recent_turns(self, conversation_id, limit, after_turn_id=None):
 
         self.maybe_fail("recent_turns")
-        completed = self.completed(conversation_id)
-        turns = completed[-limit:]
+
+        # Like the SQL: only turns after after_turn_id's seq, or all when it is unknown
+        through = self.row(after_turn_id) if after_turn_id is not None else None
+        after_seq = through["seq"] if through is not None and through["conversation_id"] == conversation_id else 0
+
+        later = []
+        for turn in self.completed(conversation_id):
+            if turn.seq > after_seq:
+                later.append(turn)
+
+        turns = later[-limit:]
 
         return turns
 
@@ -241,7 +260,7 @@ class FakeConversationStore:
         for row in self.turn_rows:
             if row["conversation_id"] == conversation_id and row["status"] == COMPLETED:
                 turns.append(Turn(
-                    seq=row["seq"], question=row["question"], answer=row["answer"],
+                    seq=row["seq"], turn_id=row["turn_id"], question=row["question"], answer=row["answer"],
                     created_at=row["created_at"], answered_at=row["answered_at"],
                 ))
 

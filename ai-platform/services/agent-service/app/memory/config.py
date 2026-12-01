@@ -27,6 +27,10 @@ IN_FLIGHT_RANGE = (30, 600)
 DEFAULT_REPLAY_SECONDS = 600
 REPLAY_RANGE = (0, 3600)
 
+# Longest summary of older turns, in tokens; short enough for every prompt, long enough to keep the gist
+DEFAULT_SUMMARY_MAX_TOKENS = 300
+SUMMARY_MAX_TOKENS_RANGE = (100, 700)
+
 # Every memory database connection: short limits so a slow database fails a request instead of hanging it
 CONNECTION_OPTIONS = {
     "autocommit": True,
@@ -58,6 +62,7 @@ class MemorySettings(BaseModel):
     max_turns: int = Field(default=DEFAULT_MAX_TURNS, ge=1, le=MAX_TURNS_LIMIT)
     in_flight_seconds: int = DEFAULT_IN_FLIGHT_SECONDS
     replay_seconds: int = DEFAULT_REPLAY_SECONDS
+    summary_max_tokens: int = DEFAULT_SUMMARY_MAX_TOKENS
 
 
 # Public functions
@@ -91,6 +96,9 @@ def load_memory_settings(environ=None, env_file=ENV_FILE):
         max_turns=read_number(environ, "AGENT_MEMORY_MAX_TURNS", DEFAULT_MAX_TURNS, (1, MAX_TURNS_LIMIT)),
         in_flight_seconds=read_number(environ, "AGENT_MEMORY_IN_FLIGHT_SECONDS", DEFAULT_IN_FLIGHT_SECONDS, IN_FLIGHT_RANGE),
         replay_seconds=read_number(environ, "AGENT_MEMORY_REPLAY_SECONDS", DEFAULT_REPLAY_SECONDS, REPLAY_RANGE),
+        summary_max_tokens=read_number(
+            environ, "AGENT_MEMORY_SUMMARY_MAX_TOKENS", DEFAULT_SUMMARY_MAX_TOKENS, SUMMARY_MAX_TOKENS_RANGE
+        ),
     )
 
     return settings

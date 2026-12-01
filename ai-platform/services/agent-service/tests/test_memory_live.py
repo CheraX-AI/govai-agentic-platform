@@ -43,7 +43,7 @@ class RecordingKnowledgeAgent:
         self.histories = []
         self.lock = threading.Lock()
 
-    def answer(self, question, request_id=None, history=()):
+    def answer(self, question, request_id=None, history=(), context=None):
 
         time.sleep(self.delay_seconds)
         with self.lock:
@@ -223,6 +223,20 @@ def block_turn_reads(monkeypatch, store):
 
 # PostgreSQL: the same turn rules as the fake store
 
+def test_context_is_sealed_with_the_answer_and_read_back(conversations, citizen):
+
+    started = conversations.start(citizen, None, "Synthetic first question?")
+    conversations.complete(started, "Synthetic answer.", {"active_service": "synthetic service"})
+
+    with conversations.store.pool.connection() as connection:
+        row = connection.execute(
+            "SELECT context_ciphertext FROM conversation_turns WHERE turn_id = %s", (started.turn_id,)
+        ).fetchone()
+
+    assert conversations.store.latest_context(started.conversation_id) == {"active_service": "synthetic service"}
+    assert b"synthetic service" not in bytes(row["context_ciphertext"])
+
+
 def test_turn_rules_hold_in_the_real_database(conversations, citizen):
 
     started = conversations.start(citizen, None, "Synthetic first question?")
@@ -248,13 +262,30 @@ def test_restore_and_history_are_in_order(conversations, citizen):
     for question in ("Q2?", "Q3?"):
         answered(conversations, citizen, question, conversation_id)
 
-    restored = conversations.restore(conversation_id)
+    restored = conversations.restore(conversation_id)["messages"]
     newest, before = conversations.turns(citizen, conversation_id, None, 2)
     older, _ = conversations.turns(citizen, conversation_id, before, 2)
 
     assert [message.content for message in restored][-2:] == ["Q3?", "Answer to: Q3?"]
     assert [turn.question for turn in newest] == ["Q2?", "Q3?"]
     assert [turn.question for turn in older] == ["Q1?"]
+
+
+def test_recent_turns_after_a_summarized_turn(conversations, citizen):
+
+    conversation_id = answered(conversations, citizen, "Q1?")
+    started = conversations.start(citizen, conversation_id, "Q2?")
+    conversations.complete(started, "Answer to: Q2?")
+    for question in ("Q3?", "Q4?"):
+        answered(conversations, citizen, question, conversation_id)
+
+    after = conversations.store.recent_turns(conversation_id, 10, started.turn_id)
+    unknown = conversations.store.recent_turns(conversation_id, 10, str(uuid.uuid4()))
+
+    # Only the turns after the summarized one; an unknown turn counts as none, so nothing is lost
+    assert [turn.question for turn in after] == ["Q3?", "Q4?"]
+    assert after[0].turn_id != started.turn_id
+    assert [turn.question for turn in unknown] == ["Q1?", "Q2?", "Q3?", "Q4?"]
 
 
 def test_list_shows_only_conversations_with_an_answer(conversations, citizen):

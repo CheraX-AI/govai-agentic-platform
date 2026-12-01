@@ -2,7 +2,15 @@
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.memory.window import earlier_messages, messages_to_forget, turns_to_messages
+from app.memory.window import (
+    SUMMARY_BATCH_TURNS,
+    earlier_messages,
+    messages_to_forget,
+    question_message,
+    turn_id_of,
+    turns_to_messages,
+    turns_to_summarize,
+)
 
 
 # Helpers
@@ -124,18 +132,100 @@ def test_first_question_has_no_earlier_messages():
 
 class StoredTurn:
 
-    def __init__(self, question, answer):
+    def __init__(self, question, answer, turn_id):
 
         self.question = question
         self.answer = answer
+        self.turn_id = turn_id
 
 
 def test_stored_turns_become_question_answer_pairs_oldest_first():
 
-    messages = turns_to_messages([StoredTurn("One?", "1"), StoredTurn("Two?", "2")])
+    messages = turns_to_messages([StoredTurn("One?", "1", "t1"), StoredTurn("Two?", "2", "t2")])
 
     assert [type(message) for message in messages] == [HumanMessage, AIMessage, HumanMessage, AIMessage]
     assert [message.content for message in messages] == ["One?", "1", "Two?", "2"]
+    assert turn_id_of(messages[:2]) == "t1"
+    assert turn_id_of(messages[2:]) == "t2"
+
+
+# Turn IDs
+
+def test_question_message_carries_its_turn_id():
+
+    assert turn_id_of([question_message("One?", "t1")]) == "t1"
+
+
+def test_message_without_a_turn_id_has_none():
+
+    assert turn_id_of([question_message("One?")]) is None
+    assert turn_id_of([HumanMessage(content="One?", id="some-other-id")]) is None
+
+
+# Waiting for a summary
+
+def numbered_turns(count):
+
+    # Answered turns whose questions carry turn IDs t0, t1, ...
+    messages = []
+    for number in range(count):
+        messages.append(question_message(f"Question {number}?", f"t{number}"))
+        messages.append(AIMessage(content=f"Answer {number}", id=f"a{number}"))
+
+    return messages
+
+
+def test_pending_turns_are_kept_beyond_the_window():
+
+    messages = numbered_turns(8)
+
+    assert messages_to_forget(messages, max_turns=2, answered=True, pending_turns=6) == []
+    assert ids(messages_to_forget(messages, max_turns=2, answered=True, pending_turns=5)) == ["t0:question", "a0"]
+
+
+def test_failed_newest_turn_is_forgotten_even_with_pending_turns():
+
+    messages = numbered_turns(3) + turn("Failed?", "unavailable")
+
+    forget = messages_to_forget(messages, max_turns=2, answered=False, pending_turns=10)
+
+    assert ids(forget) == ids(turn("Failed?", "unavailable"))
+
+
+# Choosing the batch to summarize
+
+def test_no_batch_until_a_whole_batch_is_beyond_the_window():
+
+    assert turns_to_summarize(numbered_turns(2 + SUMMARY_BATCH_TURNS - 1), max_turns=2) == []
+
+
+def test_batch_is_the_oldest_turns_beyond_the_window():
+
+    batch = turns_to_summarize(numbered_turns(2 + SUMMARY_BATCH_TURNS), max_turns=2)
+
+    assert len(batch) == SUMMARY_BATCH_TURNS
+    assert turn_id_of(batch[0]) == "t0"
+    assert turn_id_of(batch[-1]) == f"t{SUMMARY_BATCH_TURNS - 1}"
+
+
+def test_batch_skips_unanswered_turns():
+
+    messages = turn("Lost?") + numbered_turns(2 + SUMMARY_BATCH_TURNS)
+
+    batch = turns_to_summarize(messages, max_turns=2)
+
+    assert turn_id_of(batch[0]) == "t0"
+
+
+def test_batch_ending_in_a_turn_without_an_id_is_not_summarized():
+
+    # A checkpoint from before turn IDs: a restore could not tell where the summary ends
+    old_turns = []
+    for number in range(SUMMARY_BATCH_TURNS):
+        old_turns.append(turn(f"Old {number}?", "a"))
+    messages = chat(*old_turns) + numbered_turns(2)
+
+    assert turns_to_summarize(messages, max_turns=2) == []
 
 
 def test_no_stored_turns_give_no_messages():

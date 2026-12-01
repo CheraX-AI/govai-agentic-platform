@@ -28,7 +28,11 @@ agent-service/
 │   │   └── config.py               # AGENT_API_AUTH_MODE and AGENT_API_TOKEN read from .env
 │   ├── graph/
 │   │   ├── constants.py            # Node names, citizen replies, and failure codes
-│   │   └── workflow.py             # AgentState, KnowledgeAgentNode, RememberNode, build_graph(), create_graph()
+│   │   └── workflow.py             # AgentState, ContextUpdateNode, KnowledgeAgentNode, SummarizeNode, RememberNode, build_graph(), create_graph()
+│   ├── context/
+│   │   ├── models.py               # ConversationContext, ContextUpdate, merge rules (topic changes, corrections)
+│   │   ├── extractor.py            # ContextExtractor: one small LLM call per message for the context update
+│   │   └── summarizer.py           # Summarizer: folds older turns into the conversation summary, five at a time
 │   ├── conversations/
 │   │   ├── models.py               # Conversation, turn and start types; not-found and busy errors
 │   │   ├── rules.py                # Turn rules: busy, reopen, replay, title
@@ -39,7 +43,7 @@ agent-service/
 │   │   ├── checkpointer.py         # open_checkpointer(): LangGraph AsyncPostgresSaver (short-term memory)
 │   │   ├── encryption.py           # Key ring: AES-256-GCM with key IDs, for turns and checkpoints
 │   │   ├── errors.py               # MemoryUnavailableError, MemoryDataError
-│   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats
+│   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize
 │   ├── agents/
 │   │   └── knowledge_agent/
 │   │       ├── agent.py            # KnowledgeAgent: retrieve, prompt, LLM, remove [n] markers
@@ -367,9 +371,9 @@ agent the citizen's Keycloak subject next to the service token.
 core-service ─(service token, X-GovAI-Citizen, {message, conversation_id?})─► agent-api
   1. start the turn in PostgreSQL     new conversation, or check the owner (404 if not theirs)
                                       same question pending → 409; repeat within 10 min → stored answer
-  2. short-term memory (checkpoint)   missing or out of date → last N answered turns from conversation_turns
-  3. graph                            knowledge-service + Azure OpenAI → trim to N turns → save checkpoint
-  4. finish the turn in PostgreSQL    answer saved before it is returned; failed turns are marked failed;
+  2. short-term memory (checkpoint)   missing or out of date → context and summary, and the answered turns after it, from conversation_turns
+  3. graph                            update the context → knowledge-service + Azure OpenAI → summarize older turns → trim → save checkpoint
+  4. finish the turn in PostgreSQL    answer and context saved before it is returned; failed turns are marked failed;
                                       older checkpoints of the conversation are pruned
 ```
 
@@ -377,7 +381,7 @@ Both stores are tables in the PostgreSQL database `govai_agent`. Redis is not us
 
 | Tables | Role | What they hold |
 | --- | --- | --- |
-| `conversations`, `conversation_turns` | Long-term memory, the source of truth | Owner and encrypted title; every question and answer, encrypted, with status |
+| `conversations`, `conversation_turns` | Long-term memory, the source of truth | Owner and encrypted title; every question and answer, and the context (with the summary of older turns) after each answer, encrypted, with status |
 | `checkpoints`, `checkpoint_blobs`, `checkpoint_writes` | Short-term memory (LangGraph `AsyncPostgresSaver`, `thread_id` = conversation ID) | One checkpoint per conversation, tagged with the turn it answered: the last `AGENT_MEMORY_MAX_TURNS` answered turns, the last reply and answer, all encrypted |
 
 - **Turn rules** (moved from core-service): a question is saved as pending before the
@@ -388,8 +392,27 @@ Both stores are tables in the PostgreSQL database `govai_agent`. Redis is not us
   questions get their advice as the answer, but the turn is marked failed and is neither
   remembered nor shown in history. A conversation whose first question failed is not listed
   until a question in it is answered, so no empty conversations appear.
-- **Follow-ups.** The last 30 messages are sent to the model as chat messages, so it can follow
+- **Follow-ups.** Every remembered turn is sent to the model as chat messages, so it can follow
   up on them. The knowledge service is searched with the message as typed.
+- **Summary of older turns.** Once 5 answered turns are beyond `AGENT_MEMORY_MAX_TURNS`, one small
+  LLM call folds those 5 into a running summary (intent, decisions, progress, open questions; no
+  personal details, emails and long digit runs are removed) of at most
+  `AGENT_MEMORY_SUMMARY_MAX_TOKENS`, and they leave memory in the same step. Until then the older
+  turns stay in memory and in the prompt. The summary and the last turn it covers are part of the
+  context, so they are saved encrypted with each completed turn; a rebuilt checkpoint gets the
+  summary and only the turns after that turn, so no turn is summarized twice. The summary call has
+  its own client: the token limit, an 8-second timeout and no retry, as the citizen waits for it. A
+  failed summary changes nothing and the next answered turn tries again; after 10 turns waiting, the oldest are
+  dropped unsummarized, so memory stays bounded. The Knowledge Agent gets the summary in its
+  system message, as data. A new topic keeps the summary.
+- **Conversation context.** Before each answer a small LLM call (only the previous context and the
+  newest message, never the chat) updates the active service, the intent and up to 6 task details;
+  the Knowledge Agent gets them in its system message. Another service drops the earlier details, a
+  correction replaces a value, and a new topic starts empty. Greetings and invalid messages make no
+  call, and a failed call keeps the previous context. Details that look personal (names, ID or phone
+  numbers, emails, addresses, dates of birth) are dropped. The context is saved encrypted with each
+  completed turn and restored with the turns when the checkpoint is rebuilt, so it outlives the
+  turn window. The search still uses the message as typed.
 - **Memory is never ahead of the turns.** Each checkpoint is tagged with the turn its run
   answered and the answered turn it started from; it is used only when those are the
   conversation's newest two answered turns. One left by a failed run, by an answer that could
@@ -400,7 +423,7 @@ Both stores are tables in the PostgreSQL database `govai_agent`. Redis is not us
   tables are not set up. A database error during a request gives 503 and marks the turn
   failed, so a retry reopens it. Both pools check a connection before use, so the API
   recovers by itself after a database restart.
-- **Encryption.** Questions, answers, titles and every checkpoint value (messages, reply,
+- **Encryption.** Questions, answers, contexts, titles and every checkpoint value (messages, reply,
   answer, pending writes) are AES-256-GCM encrypted with the agent key ring. Turn values are
   also bound to their conversation, turn and field, so a moved value cannot be decrypted;
   checkpoint values are not (LangGraph's serializer has no place for it). Readable in the
@@ -422,9 +445,10 @@ Both stores are tables in the PostgreSQL database `govai_agent`. Redis is not us
 | `AGENT_MEMORY_DATA_KEY` | Secret, base64 of 32 random bytes; back it up apart from the database |
 | `AGENT_MEMORY_DATA_KEY_ID` | 1-255, default 1: the ID stored with every value the key seals |
 | `AGENT_MEMORY_OLD_DATA_KEYS` | Secret, `id:base64,...`: older keys that can still decrypt |
-| `AGENT_MEMORY_MAX_TURNS` | 1-20, default 15: answered turns kept in short-term memory; the model sees the last 30 messages (15 turns) |
+| `AGENT_MEMORY_MAX_TURNS` | 1-20, default 15: answered turns kept in short-term memory; older ones are summarized five at a time |
 | `AGENT_MEMORY_IN_FLIGHT_SECONDS` | 30-600, default 90: a pending question older than this was abandoned |
 | `AGENT_MEMORY_REPLAY_SECONDS` | 0-3600, default 600 |
+| `AGENT_MEMORY_SUMMARY_MAX_TOKENS` | 100-700, default 300: longest summary of the turns older than the window |
 
 ### One-time setup
 
@@ -448,7 +472,9 @@ Remove-Item Env:AGENT_MEMORY_OWNER_DATABASE_URL
 `setup_memory_tables.py` runs LangGraph's checkpoint migrations, then applies
 `scripts/memory_tables.sql`; it is safe to run again. Run it again after upgrading
 `langgraph-checkpoint-postgres`: the runtime login cannot migrate, so the API does not start
-on an older checkpoint schema.
+on an older checkpoint schema. Also run it again after upgrading agent-service when
+`memory_tables.sql` changed (for example the `context_ciphertext` column): the API checks for it
+and does not start without it.
 
 ### Rotating the key
 
@@ -616,6 +642,7 @@ pytest
 | `tests/test_knowledge_rag_client.py` | Nothing (fake HTTP transport) |
 | `tests/test_knowledge_agent.py` | Nothing (fake RAG client and chat model) |
 | `tests/test_workflow.py`, `test_api.py`, `test_conversation_service.py` | Nothing (fake Knowledge Agent and store, in-memory checkpointer) |
+| `tests/test_conversation_context.py` | Nothing (fake chat model) |
 | `tests/test_memory_window.py`, `test_memory_encryption.py`, `test_memory_config.py` | Nothing |
 | `tests/test_llm_live.py` | `AZURE_OPENAI_*` and the `LLM_*` settings in `.env`, and internet |
 | `tests/test_rag_live.py` | The above, the `KNOWLEDGE_*` settings, and the knowledge service running |

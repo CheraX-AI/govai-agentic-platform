@@ -57,11 +57,12 @@ class StartedTurn(BaseModel):
 
 
 class Turn(BaseModel):
-    """One answered question of a conversation."""
+    """One answered question of a conversation; turn_id is internal and never shown in history."""
 
     model_config = ConfigDict(frozen=True)
 
     seq: int
+    turn_id: str
     question: str
     answer: str
     created_at: datetime

@@ -1,5 +1,6 @@
-"""PostgreSQL storage of conversations and every turn, with questions and answers sealed by the key ring."""
+"""PostgreSQL storage of conversations and every turn, with questions, answers and context sealed by the key ring."""
 
+import json
 import logging
 import uuid
 
@@ -81,17 +82,22 @@ class ConversationStore:
 
         return started
 
-    def complete_turn(self, conversation_id, turn_id, answer):
-        """Save the answer. Raises MemoryUnavailableError when the turn is no longer pending."""
+    def complete_turn(self, conversation_id, turn_id, answer, context=None):
+        """Save the answer and the conversation context after it. Raises MemoryUnavailableError when the turn is no longer pending."""
 
         sealed = self.ring.seal_text(answer, field_aad(conversation_id, turn_id, "answer"))
+
+        # The context is saved with its answer, so a restore always matches the newest completed turn
+        sealed_context = None
+        if context:
+            sealed_context = self.ring.seal_text(json.dumps(context, ensure_ascii=False), field_aad(conversation_id, turn_id, "context"))
 
         try:
             with self.pool.connection() as connection, connection.transaction():
                 updated = connection.execute(
-                    "UPDATE conversation_turns SET status = 'completed', answer_ciphertext = %s, answered_at = clock_timestamp() "
-                    "WHERE turn_id = %s AND conversation_id = %s AND status = 'pending'",
-                    (sealed, turn_id, conversation_id),
+                    "UPDATE conversation_turns SET status = 'completed', answer_ciphertext = %s, context_ciphertext = %s, "
+                    "answered_at = clock_timestamp() WHERE turn_id = %s AND conversation_id = %s AND status = 'pending'",
+                    (sealed, sealed_context, turn_id, conversation_id),
                 ).rowcount
                 if updated != 1:
                     raise MemoryUnavailableError("The turn is no longer pending")
@@ -109,17 +115,44 @@ class ConversationStore:
             (turn_id, conversation_id),
         )
 
-    def recent_turns(self, conversation_id, limit):
-        """The newest answered turns, oldest first. The caller has already checked ownership."""
+    def recent_turns(self, conversation_id, limit, after_turn_id=None):
+        """The newest answered turns after after_turn_id (all when None or unknown), oldest first.
 
+        The caller has already checked ownership.
+        """
+
+        # Turns up to after_turn_id are in the summary; an unknown ID counts as none, so nothing is lost
         rows = self.fetch(
             f"SELECT {TURN_COLUMNS} FROM conversation_turns "
-            "WHERE conversation_id = %s AND status = 'completed' ORDER BY seq DESC LIMIT %s",
-            (conversation_id, limit),
+            "WHERE conversation_id = %s AND status = 'completed' AND seq > COALESCE("
+            "(SELECT seq FROM conversation_turns WHERE turn_id = %s AND conversation_id = %s), 0) "
+            "ORDER BY seq DESC LIMIT %s",
+            (conversation_id, after_turn_id, conversation_id, limit),
         )
         turns = self.open_turns(conversation_id, reversed(rows))
 
         return turns
+
+    def latest_context(self, conversation_id):
+        """The context saved with the newest completed turn, as a dict; None when there is none or it is unreadable."""
+
+        rows = self.fetch(
+            "SELECT turn_id::text AS turn_id, context_ciphertext FROM conversation_turns "
+            "WHERE conversation_id = %s AND status = 'completed' ORDER BY seq DESC LIMIT 1",
+            (conversation_id,),
+        )
+        if not rows or rows[0]["context_ciphertext"] is None:
+            return None
+
+        # An unreadable context only loses the context; the turns are still restored
+        text = self.open_or_none(rows[0]["context_ciphertext"], field_aad(conversation_id, rows[0]["turn_id"], "context"))
+        if text is None:
+            logger.warning("conversation context unreadable, left out")
+            return None
+
+        context = json.loads(text)
+
+        return context
 
     def turns(self, subject, conversation_id, before, limit):
         """A page of answered turns, oldest first, and the seq to pass as before for the next page."""
@@ -329,6 +362,7 @@ class ConversationStore:
             try:
                 turns.append(Turn(
                     seq=row["seq"],
+                    turn_id=row["turn_id"],
                     question=self.ring.unseal_text(row["question_ciphertext"], field_aad(conversation_id, row["turn_id"], "question")),
                     answer=self.ring.unseal_text(row["answer_ciphertext"], field_aad(conversation_id, row["turn_id"], "answer")),
                     created_at=row["created_at"],
@@ -396,3 +430,6 @@ def check_tables(pool):
     with pool.connection() as connection:
         for table in TABLES:
             connection.execute(f"SELECT 1 FROM {table} LIMIT 1")
+
+        # The context column is added by a newer memory_tables.sql; without it setup must be run again
+        connection.execute("SELECT context_ciphertext FROM conversation_turns LIMIT 1")

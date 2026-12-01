@@ -14,6 +14,8 @@ from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
 from app.api.responses import busy, json_response, not_found, read_request_id, unavailable
 from app.api.schemas import ChatRequest, ChatResponse, to_chat_response
+from app.context.extractor import create_context_extractor
+from app.context.summarizer import create_summarizer
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
@@ -22,6 +24,7 @@ from app.graph.workflow import build_graph
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import load_memory_settings
 from app.memory.encryption import build_key_ring, create_serializer
+from app.memory.window import SUMMARY_PENDING_TURNS, question_message
 
 logger = logging.getLogger(__name__)
 
@@ -124,13 +127,21 @@ def build_graphs():
         store.close()
         raise
 
-    memory_graph = build_graph(knowledge_agent, checkpointer, settings.max_turns)
+    # The context and summary nodes need memory, so their LLM clients are made only here
+    memory_graph = build_graph(
+        knowledge_agent,
+        checkpointer,
+        settings.max_turns,
+        create_context_extractor(),
+        create_summarizer(settings.summary_max_tokens),
+    )
     conversations = ConversationService(
         store,
         checkpointer,
         settings.max_turns,
         settings.in_flight_seconds,
         settings.replay_seconds,
+        SUMMARY_PENDING_TURNS,
     )
     logger.info("conversation memory is on", extra={"max_turns": settings.max_turns})
 
@@ -201,8 +212,8 @@ def answer_in_conversation(state, body, subject, metadata):
         conversations.fail(started)
     else:
         try:
-            # No answer is returned before it is saved
-            conversations.complete(started, reply.answer)
+            # No answer is returned before it is saved, together with the context it was given
+            conversations.complete(started, reply.answer, result.get("context"))
         except Exception as error:
             logger.warning("conversation answer not saved", extra={"request_id": request_id, "error_type": type(error).__name__})
             return unavailable(request_id)
@@ -215,16 +226,17 @@ def answer_in_conversation(state, body, subject, metadata):
 
 def run_in_conversation(state, started, question, metadata):
 
-    # The checkpoint holds the earlier turns; when it is missing or out of date PostgreSQL restores them
+    # The checkpoint holds the earlier turns and context; when it is missing or out of date PostgreSQL restores them
     conversations = state.conversations
-    messages = conversations.earlier_messages(started) + [HumanMessage(content=question)]
+    graph_input = conversations.earlier_state(started)
+    graph_input["messages"] = graph_input["messages"] + [question_message(question, started.turn_id)]
 
     # One thread per conversation; the checkpoint is saved once, when the run ends, tagged with its turn
     config = {
         "metadata": {**metadata, **conversations.run_metadata(started)},
         "configurable": {"thread_id": started.conversation_id},
     }
-    result = state.memory_graph.invoke({"messages": messages}, config=config, durability="exit")
+    result = state.memory_graph.invoke(graph_input, config=config, durability="exit")
 
     return result
 

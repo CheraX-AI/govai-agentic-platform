@@ -1,18 +1,25 @@
 """Tests for app/graph/workflow.py with a fake Knowledge Agent; memory runs on the in-memory checkpointer."""
 
+import uuid
+
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
+from app.context.models import ContextUpdate
 from app.graph.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
+    CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
+    SUMMARIZE_NODE,
 )
 from app.graph.workflow import build_graph
 from app.llm.exceptions import LLMTimeoutError
+from app.memory.config import DEFAULT_MAX_TURNS
+from app.memory.window import SUMMARY_BATCH_TURNS, SUMMARY_PENDING_TURNS, question_message
 from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
 from fake_checkpointer import FakeCheckpointer
 
@@ -27,9 +34,9 @@ class FakeKnowledgeAgent:
         self.errors = list(errors) if errors else [error]
         self.calls = []
 
-    def answer(self, question, request_id=None, history=()):
+    def answer(self, question, request_id=None, history=(), context=None):
 
-        self.calls.append({"question": question, "request_id": request_id, "history": list(history)})
+        self.calls.append({"question": question, "request_id": request_id, "history": list(history), "context": context})
 
         # The next error, or the last one again; None means answer
         error = self.errors.pop(0) if len(self.errors) > 1 else self.errors[0]
@@ -340,3 +347,376 @@ def test_one_checkpoint_is_saved_per_run():
     ask_in(graph, "c1", "Second question?")
 
     assert saver.checkpoint_count("c1") == 2
+
+
+# Conversation context
+
+class FakeContextExtractor:
+    """Returns the scripted update for each message (an exception is raised), and records each call."""
+
+    def __init__(self, updates):
+
+        self.updates = updates
+        self.calls = []
+
+    def extract(self, previous, question):
+
+        self.calls.append({"previous": previous, "question": question})
+        update = self.updates.get(question, {})
+        if isinstance(update, Exception):
+            raise update
+
+        return ContextUpdate(**update)
+
+
+PASSPORT_UPDATES = {
+    "How do I renew my passport?": {"active_service": "passport renewal", "user_intent": "procedure"},
+    "What does it cost for a child?": {"user_intent": "fees", "task_context": {"applicant_type": "minor"}},
+    "And for a driving licence?": {"active_service": "driving licence"},
+    "No, I meant the documents": {"user_intent": "required_documents"},
+    "Something else entirely?": {"new_topic": True, "user_intent": "general_information"},
+}
+
+
+def context_graph(agent, updates=PASSPORT_UPDATES, saver=None):
+
+    # A remembering graph with the context node
+    extractor = FakeContextExtractor(updates)
+    graph = build_graph(agent, saver if saver is not None else memory_saver(), context_extractor=extractor)
+
+    return graph, extractor
+
+
+def test_context_node_is_added_only_with_memory_and_an_extractor():
+
+    extractor = FakeContextExtractor({})
+
+    assert CONTEXT_UPDATE_NODE not in build_graph(FakeKnowledgeAgent(), context_extractor=extractor).get_graph().nodes
+    assert CONTEXT_UPDATE_NODE not in build_graph(FakeKnowledgeAgent(), memory_saver()).get_graph().nodes
+    assert CONTEXT_UPDATE_NODE in context_graph(FakeKnowledgeAgent())[0].get_graph().nodes
+
+
+def test_context_is_updated_across_turns_and_given_to_the_agent():
+
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    result = ask_in(graph, "c1", "What does it cost for a child?")
+
+    # The agent gets the context including what the question itself said
+    context = agent.calls[1]["context"]
+    assert context.active_service == "passport renewal"
+    assert context.user_intent == "fees"
+    assert context.task_context == {"applicant_type": "minor"}
+    assert result["context"] == context.model_dump()
+
+
+def test_service_change_and_intent_correction_update_the_context():
+
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent)
+
+    for question in ["How do I renew my passport?", "What does it cost for a child?", "And for a driving licence?"]:
+        ask_in(graph, "c1", question)
+    result = ask_in(graph, "c1", "No, I meant the documents")
+
+    assert agent.calls[2]["context"].task_context == {}
+    assert result["context"] == {
+        "active_service": "driving licence",
+        "user_intent": "required_documents",
+        "task_context": {},
+        "conversation_summary": None,
+        "summarized_through_turn_id": None,
+    }
+
+
+def test_new_topic_clears_the_context():
+
+    graph, _ = context_graph(FakeKnowledgeAgent())
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    result = ask_in(graph, "c1", "Something else entirely?")
+
+    assert result["context"] == {
+        "active_service": None,
+        "user_intent": "general_information",
+        "task_context": {},
+        "conversation_summary": None,
+        "summarized_through_turn_id": None,
+    }
+
+
+def test_failed_context_update_keeps_the_context_and_still_answers():
+
+    updates = {**PASSPORT_UPDATES, "What does it cost for a child?": LLMTimeoutError("slow")}
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent, updates)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    result = ask_in(graph, "c1", "What does it cost for a child?")
+
+    assert result["failure"] is None
+    assert result["context"]["active_service"] == "passport renewal"
+    assert result["context"]["user_intent"] == "procedure"
+
+
+def test_greeting_and_invalid_message_make_no_context_call():
+
+    graph, extractor = context_graph(FakeKnowledgeAgent())
+
+    ask_in(graph, "c1", "hi")
+    ask_in(graph, "c1", "   ")
+
+    assert extractor.calls == []
+
+
+def test_extractor_gets_the_previous_context():
+
+    graph, extractor = context_graph(FakeKnowledgeAgent())
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "What does it cost for a child?")
+
+    assert extractor.calls[0]["previous"].is_empty()
+    assert extractor.calls[1]["previous"].active_service == "passport renewal"
+
+
+def test_restored_context_is_used_when_the_checkpoint_is_rebuilt():
+
+    agent = FakeKnowledgeAgent()
+    saver = memory_saver()
+    graph, _ = context_graph(agent, saver=saver)
+
+    # The checkpoint is gone; the service sends the turns and the stored context instead
+    saver.delete_thread("c1")
+    restored = {"active_service": "passport renewal", "user_intent": "fees", "task_context": {}}
+    config = {"configurable": {"thread_id": "c1"}}
+    graph.invoke({"messages": [HumanMessage(content="Is it faster online?")], "context": restored}, config=config, durability="exit")
+
+    assert agent.calls[0]["context"].active_service == "passport renewal"
+    assert agent.calls[0]["context"].user_intent == "fees"
+
+
+def test_context_is_stored_encrypted():
+
+    saver = memory_saver()
+    graph, _ = context_graph(FakeKnowledgeAgent(), saver=saver)
+    ask_in(graph, "c1", "How do I renew my passport?")
+
+    for value in saver.stored_bytes():
+        assert b"passport renewal" not in value
+
+
+# Summary of older turns
+
+class FakeSummarizer:
+    """Summarizes by listing the questions (or raises the queued errors in turn), and records each call."""
+
+    def __init__(self, errors=()):
+
+        self.errors = list(errors)
+        self.calls = []
+
+    def summarize(self, previous_summary, turns):
+
+        questions = []
+        for turn in turns:
+            questions.append(turn[0].content)
+        self.calls.append({"previous": previous_summary, "questions": questions})
+
+        error = self.errors.pop(0) if self.errors else None
+        if error is not None:
+            raise error
+
+        summary = f"Summary of: {', '.join(questions)}"
+        if previous_summary:
+            summary = f"{previous_summary} {summary}"
+
+        return summary
+
+
+def summary_graph(agent=None, summarizer=None, saver=None, max_turns=DEFAULT_MAX_TURNS):
+
+    # A remembering graph with the summarize node
+    agent = agent if agent is not None else FakeKnowledgeAgent()
+    summarizer = summarizer if summarizer is not None else FakeSummarizer()
+    graph = build_graph(agent, saver if saver is not None else memory_saver(), max_turns, summarizer=summarizer)
+
+    return graph, agent, summarizer
+
+
+def ask_turns(graph, conversation_id, first, count):
+
+    # Questions numbered from first, each with its own turn ID as the API sends them; returns the IDs
+    turn_ids = []
+    config = {"configurable": {"thread_id": conversation_id}}
+    for number in range(first, first + count):
+        turn_id = str(uuid.uuid4())
+        graph.invoke({"messages": [question_message(f"Q{number}?", turn_id)]}, config=config, durability="exit")
+        turn_ids.append(turn_id)
+
+    return turn_ids
+
+
+def remembered_questions(graph, conversation_id):
+
+    # The questions memory holds, oldest first
+    state = graph.get_state({"configurable": {"thread_id": conversation_id}})
+    questions = []
+    for message in state.values.get("messages", []):
+        if isinstance(message, HumanMessage):
+            questions.append(message.content)
+
+    return questions
+
+
+def saved_context(graph, conversation_id):
+
+    state = graph.get_state({"configurable": {"thread_id": conversation_id}})
+    context = state.values.get("context") or {}
+
+    return context
+
+
+def numbered(first, last):
+
+    # The question texts Q<first>? to Q<last - 1>?
+    questions = []
+    for number in range(first, last):
+        questions.append(f"Q{number}?")
+
+    return questions
+
+
+def test_summarize_node_is_added_only_with_memory_and_a_summarizer():
+
+    assert SUMMARIZE_NODE not in build_graph(FakeKnowledgeAgent(), summarizer=FakeSummarizer()).get_graph().nodes
+    assert SUMMARIZE_NODE not in build_graph(FakeKnowledgeAgent(), memory_saver()).get_graph().nodes
+    assert SUMMARIZE_NODE in summary_graph()[0].get_graph().nodes
+
+
+def test_no_summary_until_five_turns_are_beyond_the_window():
+
+    graph, agent, summarizer = summary_graph()
+
+    ask_turns(graph, "c1", 0, DEFAULT_MAX_TURNS + SUMMARY_BATCH_TURNS - 1)
+
+    # Every unsummarized older turn stays in memory and reaches the Knowledge Agent
+    assert summarizer.calls == []
+    assert len(remembered_questions(graph, "c1")) == 19
+    assert len(agent.calls[-1]["history"]) == 2 * 18
+
+
+def test_conversation_beyond_15_turns_folds_the_oldest_five_into_the_summary():
+
+    graph, _, summarizer = summary_graph()
+
+    turn_ids = ask_turns(graph, "c1", 0, 20)
+
+    context = saved_context(graph, "c1")
+    assert summarizer.calls == [{"previous": None, "questions": numbered(0, 5)}]
+    assert remembered_questions(graph, "c1") == numbered(5, 20)
+    assert context["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+    assert context["summarized_through_turn_id"] == turn_ids[4]
+
+
+def test_knowledge_agent_gets_the_summary_after_it_is_made():
+
+    graph, agent, _ = summary_graph()
+
+    ask_turns(graph, "c1", 0, 21)
+
+    assert agent.calls[-1]["context"].conversation_summary == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+    assert agent.calls[-1]["history"][0].content == "Q5?"
+
+
+def test_summary_is_updated_incrementally_batch_by_batch():
+
+    graph, _, summarizer = summary_graph()
+
+    turn_ids = ask_turns(graph, "c1", 0, 25)
+
+    context = saved_context(graph, "c1")
+    assert len(summarizer.calls) == 2
+    assert summarizer.calls[1] == {"previous": "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?", "questions": numbered(5, 10)}
+    assert context["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4? Summary of: Q5?, Q6?, Q7?, Q8?, Q9?"
+    assert context["summarized_through_turn_id"] == turn_ids[9]
+    assert remembered_questions(graph, "c1") == numbered(10, 25)
+
+
+def test_no_turn_is_summarized_twice():
+
+    graph, _, summarizer = summary_graph(max_turns=2)
+
+    ask_turns(graph, "c1", 0, 40)
+
+    summarized = []
+    for call in summarizer.calls:
+        summarized.extend(call["questions"])
+    assert len(summarizer.calls) == 7
+    assert summarized == numbered(0, 35)
+
+
+def test_failed_summary_keeps_memory_and_the_next_turn_retries():
+
+    summarizer = FakeSummarizer(errors=[LLMTimeoutError("slow")])
+    graph, _, _ = summary_graph(summarizer=summarizer)
+
+    ask_turns(graph, "c1", 0, 20)
+
+    # Nothing changed: the five turns are still in memory and there is no summary
+    assert remembered_questions(graph, "c1") == numbered(0, 20)
+    assert saved_context(graph, "c1").get("conversation_summary") is None
+
+    ask_turns(graph, "c1", 20, 1)
+
+    assert summarizer.calls[1]["questions"] == numbered(0, 5)
+    assert saved_context(graph, "c1")["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+    assert remembered_questions(graph, "c1") == numbered(5, 21)
+
+
+def test_summary_that_keeps_failing_cannot_grow_memory_without_bound():
+
+    summarizer = FakeSummarizer(errors=[LLMTimeoutError("slow")] * 100)
+    graph, _, _ = summary_graph(summarizer=summarizer, max_turns=2)
+
+    ask_turns(graph, "c1", 0, 30)
+
+    assert len(remembered_questions(graph, "c1")) == 2 + SUMMARY_PENDING_TURNS
+
+
+def test_failed_answer_makes_no_summary():
+
+    agent = FakeKnowledgeAgent(errors=[None] * 6 + [KnowledgeServiceUnavailableError("down")])
+    graph, _, summarizer = summary_graph(agent=agent, max_turns=2)
+
+    ask_turns(graph, "c1", 0, 7)
+
+    # Six answered turns are one short of a batch beyond the window; the failed seventh is not counted
+    assert summarizer.calls == []
+    assert remembered_questions(graph, "c1") == numbered(0, 6)
+
+
+def test_summary_is_kept_when_a_new_topic_starts():
+
+    extractor = FakeContextExtractor({"Q20?": {"new_topic": True, "user_intent": "general_information"}})
+    graph = build_graph(FakeKnowledgeAgent(), memory_saver(), context_extractor=extractor, summarizer=FakeSummarizer())
+
+    ask_turns(graph, "c1", 0, 21)
+
+    context = saved_context(graph, "c1")
+    assert context["user_intent"] == "general_information"
+    assert context["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+
+
+def test_summary_is_stored_encrypted():
+
+    saver = memory_saver()
+    graph, _, _ = summary_graph(saver=saver)
+
+    ask_turns(graph, "c1", 0, 20)
+
+    assert saved_context(graph, "c1")["conversation_summary"].startswith("Summary of:")
+    for value in saver.stored_bytes():
+        assert b"Summary of" not in value

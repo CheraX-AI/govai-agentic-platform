@@ -14,10 +14,12 @@ from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.api.config import AgentAPIConfigError, AgentAPISettings, load_api_settings
 from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, INVALID_REQUEST_DETAIL, create_app
+from app.context.models import ContextUpdate
 from app.conversations.service import ConversationService
 from app.graph.constants import FAILURE_INVALID_QUESTION, FAILURE_UNAVAILABLE
 from app.graph.workflow import build_graph
 from app.llm.exceptions import LLMTimeoutError
+from app.memory.window import SUMMARY_PENDING_TURNS
 from fake_checkpointer import FakeCheckpointer, make_serializer
 from fake_conversations import FakeConversationStore
 
@@ -57,7 +59,7 @@ class FakeKnowledgeAgent:
         self.answer_value = answer
         self.error = error
 
-    def answer(self, question, request_id=None, history=()):
+    def answer(self, question, request_id=None, history=(), context=None):
 
         if self.error is not None:
             raise self.error
@@ -358,10 +360,12 @@ class RecordingKnowledgeAgent:
 
         self.errors = list(errors)
         self.histories = []
+        self.contexts = []
 
-    def answer(self, question, request_id=None, history=()):
+    def answer(self, question, request_id=None, history=(), context=None):
 
         self.histories.append([message.content for message in history])
+        self.contexts.append(context)
         error = self.errors.pop(0) if self.errors else None
         if error is not None:
             raise error
@@ -377,14 +381,16 @@ class MemorySetup:
     Pass the store and checkpointer of another setup to act as a second worker or a restarted API.
     """
 
-    def __init__(self, agent=None, max_turns=6, store=None, checkpointer=None):
+    def __init__(self, agent=None, max_turns=6, store=None, checkpointer=None, context_extractor=None, summarizer=None):
 
         self.agent = agent if agent is not None else RecordingKnowledgeAgent()
         self.store = store if store is not None else FakeConversationStore()
         self.checkpointer = checkpointer if checkpointer is not None else FakeCheckpointer()
 
-        memory_graph = build_graph(self.agent, self.checkpointer, max_turns)
-        self.conversations = ConversationService(self.store, self.checkpointer, max_turns, 90, 600)
+        # With a summarizer, memory and restores keep the turns that wait for their summary, as in main.py
+        memory_graph = build_graph(self.agent, self.checkpointer, max_turns, context_extractor, summarizer)
+        pending_turns = SUMMARY_PENDING_TURNS if summarizer is not None else 0
+        self.conversations = ConversationService(self.store, self.checkpointer, max_turns, 90, 600, pending_turns)
         settings = AgentAPISettings(auth_mode="bearer", token=TEST_TOKEN)
         self.app = create_app(
             graph=build_graph(self.agent),
@@ -500,6 +506,31 @@ def test_lost_checkpoint_is_restored_from_the_turns(setup):
     setup.ask("Third question?", conversation_id)
 
     assert setup.agent.histories[-1] == ["First question?", "Answer to: First question?", "Second question?", "Answer to: Second question?"]
+
+
+class ServiceContextExtractor:
+    """Names the passport service for a question that mentions it, and nothing for any other."""
+
+    def extract(self, previous, question):
+
+        update = ContextUpdate(active_service="passport renewal") if "passport" in question else ContextUpdate()
+
+        return update
+
+
+def test_context_is_saved_with_the_answer_and_restored_after_a_lost_checkpoint():
+
+    setup = MemorySetup(context_extractor=ServiceContextExtractor())
+    with setup.client:
+        conversation_id = setup.ask("How do I renew my passport?").json()["conversation_id"]
+        setup.checkpointer.delete_thread(conversation_id)
+
+        response = setup.ask("How long does it take?", conversation_id)
+
+    # PostgreSQL holds the context with the completed turn, so the rebuilt memory still knows the service
+    assert response.status_code == 200
+    assert setup.store.latest_context(conversation_id)["active_service"] == "passport renewal"
+    assert setup.agent.contexts[-1].active_service == "passport renewal"
 
 
 def test_another_worker_or_a_restarted_api_continues_the_conversation(setup):
@@ -654,7 +685,7 @@ def test_invalid_question_advice_is_shown_but_not_kept():
     conversation_id = response.json()["conversation_id"]
     assert response.json() == {"answer": LONG_QUESTION_REPLY, "conversation_id": conversation_id}
     assert invalid.store.statuses(conversation_id) == ["failed"]
-    assert invalid.conversations.restore(conversation_id) == []
+    assert invalid.conversations.restore(conversation_id)["messages"] == []
 
 
 def test_answer_that_cannot_be_saved_is_503_and_deletes_the_checkpoint(setup):
@@ -757,3 +788,99 @@ def test_settings_errors_never_hold_the_token():
         load_api_settings(environ={"AGENT_API_AUTH_MODE": "none", "AGENT_API_TOKEN": TEST_TOKEN})
 
     assert TEST_TOKEN not in str(error.value)
+
+
+# Summary of older turns
+
+class ListingSummarizer:
+    """Summarizes by listing the questions (or raises the queued errors in turn), and records each batch."""
+
+    def __init__(self, errors=()):
+
+        self.errors = list(errors)
+        self.batches = []
+
+    def summarize(self, previous_summary, turns):
+
+        questions = []
+        for turn in turns:
+            questions.append(turn[0].content)
+        self.batches.append(questions)
+
+        error = self.errors.pop(0) if self.errors else None
+        if error is not None:
+            raise error
+
+        summary = f"{previous_summary or ''} Summary of: {', '.join(questions)}".strip()
+
+        return summary
+
+
+def ask_many(setup, first, count, conversation_id=None):
+
+    # Questions Q<first>? onwards in one conversation; returns its ID
+    for number in range(first, first + count):
+        response = setup.ask(f"Q{number}?", conversation_id)
+        assert response.status_code == 200
+        conversation_id = response.json()["conversation_id"]
+
+    return conversation_id
+
+
+def test_summary_is_saved_with_the_answer_and_restored_after_a_lost_checkpoint():
+
+    summarizer = ListingSummarizer()
+    setup = MemorySetup(max_turns=2, summarizer=summarizer)
+    with setup.client:
+        conversation_id = ask_many(setup, 0, 7)
+        setup.checkpointer.delete_thread(conversation_id)
+
+        ask_many(setup, 7, 1, conversation_id)
+
+    # PostgreSQL holds the summary with the completed turn; the rebuild skips the turns it covers
+    assert setup.store.latest_context(conversation_id)["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+    assert setup.agent.contexts[-1].conversation_summary == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+    assert setup.agent.histories[-1] == ["Q5?", "Answer to: Q5?", "Q6?", "Answer to: Q6?"]
+
+
+def test_batch_is_never_summarized_twice_across_checkpoint_rebuilds():
+
+    summarizer = ListingSummarizer()
+    setup = MemorySetup(max_turns=2, summarizer=summarizer)
+    with setup.client:
+        conversation_id = ask_many(setup, 0, 7)
+        for first in (7, 12):
+            setup.checkpointer.delete_thread(conversation_id)
+            ask_many(setup, first, 5, conversation_id)
+
+    assert summarizer.batches == [
+        ["Q0?", "Q1?", "Q2?", "Q3?", "Q4?"],
+        ["Q5?", "Q6?", "Q7?", "Q8?", "Q9?"],
+        ["Q10?", "Q11?", "Q12?", "Q13?", "Q14?"],
+    ]
+    assert setup.store.latest_context(conversation_id)["conversation_summary"].count("Q5?") == 1
+
+
+def test_turns_waiting_for_a_failed_summary_are_restored_and_retried():
+
+    summarizer = ListingSummarizer(errors=[LLMTimeoutError("slow")])
+    setup = MemorySetup(max_turns=2, summarizer=summarizer)
+    with setup.client:
+        conversation_id = ask_many(setup, 0, 7)
+        setup.checkpointer.delete_thread(conversation_id)
+
+        ask_many(setup, 7, 1, conversation_id)
+
+    # The failed summary changed nothing, so the rebuild brings back every turn and the retry covers them
+    assert len(setup.agent.histories[-1]) == 2 * 7
+    assert summarizer.batches == [["Q0?", "Q1?", "Q2?", "Q3?", "Q4?"], ["Q0?", "Q1?", "Q2?", "Q3?", "Q4?"]]
+    assert setup.store.latest_context(conversation_id)["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+
+
+def test_history_never_shows_turn_ids(setup):
+
+    conversation_id = setup.ask("First question?").json()["conversation_id"]
+
+    response = setup.client.get(f"{CONVERSATIONS_PATH}/{conversation_id}/turns", headers=AUTH)
+
+    assert set(response.json()["turns"][0]) == {"seq", "question", "answer", "created_at", "answered_at"}

@@ -35,8 +35,8 @@ class KnowledgeAgent:
         self.rag_client = rag_client
         self.service_scope = service_scope
 
-    def answer(self, question, request_id=None, history=()):
-        """Answer one question; history is the earlier conversation, oldest first.
+    def answer(self, question, request_id=None, history=(), context=None):
+        """Answer one question; history is the earlier conversation, oldest first, and context its ConversationContext.
 
         Raises InvalidQuestionError for an empty or too long question
         (before any service is called), a KnowledgeServiceError when the
@@ -58,7 +58,7 @@ class KnowledgeAgent:
             )
 
         # Build the messages and ask the model, labelled for LangSmith
-        messages = build_rag_messages(question, sources, history)
+        messages = build_rag_messages(question, sources, history, context)
         answer_text = invoke_llm(self.provider, messages, config=build_trace_config(self.service_scope))
 
         # Citizens are not shown where the answer came from, so drop any document numbers
