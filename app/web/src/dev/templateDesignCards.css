@@ -26,7 +26,7 @@
 .template-gallery .source .info { height:12px;width:12px;border:1.3px solid #777;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:600;margin-top:2px }
 .template-gallery .next { margin:18px 0 11px;font-size:13px;color:#444;font-weight:600 }
 .template-gallery .chips { display:flex;align-items:flex-start;flex-direction:column;gap:8px }
-.template-gallery .chips button { display:flex;align-items:center;gap:9px;background:white;border:1px solid #e5e7eb;min-height:44px;padding:10px 14px;border-radius:30px;font:500 13px 'GovAI Inter';color:#142033 }
+.template-gallery .chips button { display:flex;align-items:center;gap:9px;background:white;border:1px solid #e5e7eb;min-height:44px;padding:10px 14px;border-radius:30px;font:500 13px 'GovAI Inter', sans-serif;color:#142033 }
 .template-gallery .chips img { width:17px;height:17px;filter:brightness(0) saturate(100%) invert(14%) sepia(64%) saturate(2396%) hue-rotate(329deg) }
 .template-gallery .composer-wrap { padding:5px 14px 13px }
 .template-gallery .composer { height:56px;border:1px solid #edf0f3;box-shadow:0 3px 14px #14203309;border-radius:32px;display:flex;align-items:center;gap:10px;padding:5px }

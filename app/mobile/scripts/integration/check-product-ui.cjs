@@ -1,3 +1,4 @@
+const { compileFixture } = require('../../../testing/compileFixture.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript');
 const root=path.resolve(__dirname,'../..');global.__DEV__=false;
 global.requestAnimationFrame=()=>0;global.cancelAnimationFrame=()=>{};
@@ -8,7 +9,7 @@ Object.assign(native,{StyleSheet:{create:x=>x,absoluteFill:{}},Keyboard:{dismiss
 let registered=0,recovered=0,receipt;
 const stubs={react:hooks,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':native,'expo-status-bar':{StatusBar:'StatusBar'},'expo-crypto':{randomUUID:()=> '12345678-1234-4234-8234-123456789abc'},'../components/Screen':{Screen:'Screen'},'./LoginScreen':{loginAssets:{}},'../services/apiConfig':{loadMobileApiConfig:()=>({authBaseUrl:'https://api.example.test'})},'../services/registrationApi':{registerCitizen:async()=>{registered++}},'../services/recoveryApi':{requestRecovery:async()=>{recovered++;return{status:'received'}}}};
 const cache=new Map();
-function load(file){if(!path.extname(file))file+=fs.existsSync(file+'.ts')?'.ts':'.tsx';if(/\.(png|jpg|ttf)$/.test(file))return 1;if(cache.has(file))return cache.get(file).exports;const m={exports:{}};cache.set(file,m);const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;new Function('require','module','exports',code)(n=>stubs[n]||load(path.resolve(path.dirname(file),n)),m,m.exports);return m.exports}
+function load(file){if(!path.extname(file))file+=fs.existsSync(file+'.ts')?'.ts':'.tsx';if(/\.(png|jpg|ttf)$/.test(file))return 1;if(cache.has(file))return cache.get(file).exports;const m={exports:{}};cache.set(file,m);compileFixture(file, ts, n=>stubs[n]||load(path.resolve(path.dirname(file),n)), m, true);return m.exports}
 function flat(node,out=[]){if(node==null||typeof node==='boolean')return out;if(Array.isArray(node)){node.forEach(n=>flat(n,out));return out}if(typeof node!=='object'){out.push(String(node));return out}out.push(node);flat(node.props.children,out);return out}
 const settle=()=>new Promise(r=>setImmediate(r));
 (async()=>{

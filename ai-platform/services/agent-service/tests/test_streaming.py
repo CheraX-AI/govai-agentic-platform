@@ -88,3 +88,14 @@ def test_invalid_question_retains_existing_advice_response():
     frames = [json.loads(line) for line in stream_answer(build_graph(Agent()), ChatRequest(message="x"), {})]
     assert frames[-1]["type"] == "complete"
     assert frames[-1]["reply"]["answer"] == "Synthetic advice on how to ask"
+
+
+def test_partial_citation_buffer_preserves_existing_policy():
+    import re
+    from app.agents.knowledge_agent.agent import stable_partial_text
+
+    for answer in ["One [1, 2] answer", "One [", "One [abc", "One [12", "One [ 1, 2  ", "One [١٢", "One\t[2]\n", "Unfinished [" + " " * 32768]:
+        assert stable_partial_text(answer) == re.sub(r"\s*\[[\d,\s]*$", "", answer)
+    # A long suffix without an opening bracket remains literal.
+    literal = " " * 32768 + "Not a citation"
+    assert stable_partial_text(literal) == literal

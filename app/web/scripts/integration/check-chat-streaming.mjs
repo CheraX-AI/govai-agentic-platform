@@ -1,6 +1,6 @@
+import { compileFixture } from '../../../testing/compileFixture.cjs'
 import './testTabSession.mjs'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,8 +12,7 @@ function load(file){
  if(!extname(file))file+='.ts'
  if(cache.has(file))return cache.get(file).exports
  const module={exports:{}};cache.set(file,module)
- const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
- new Function('require','module','exports',code)(name=>{if(!name.startsWith('.'))throw Error('Unexpected native dependency '+name);return load(resolve(dirname(file),name))},module,module.exports)
+ compileFixture(file, ts, name=>{if(!name.startsWith('.'))throw Error('Unexpected native dependency '+name);return load(resolve(dirname(file),name))}, module, false)
  return module.exports
 }
 const native=load(resolve(root,'mobile/services/chatStream.ts'))
@@ -75,7 +74,7 @@ function hookHarness(service){
  const slots=[];let cursor=0
  const react={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef(initial){const i=cursor++;return slots[i]??={current:initial}},useEffect(){cursor++},useCallback(fn){cursor++;return fn}}
  const modules=new Map()
- function loadHookModule(file){if(!extname(file))file+='.ts';if(modules.has(file))return modules.get(file).exports;const m={exports:{}};modules.set(file,m);const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports',code)(n=>n==='react'?react:n.endsWith('/chatApi')?{sendChat:service,ChatError}:loadHookModule(resolve(dirname(file),n)),m,m.exports);return m.exports}
+ function loadHookModule(file){if(!extname(file))file+='.ts';if(modules.has(file))return modules.get(file).exports;const m={exports:{}};modules.set(file,m);compileFixture(file,ts,n=>n==='react'?react:n.endsWith('/chatApi')?{sendChat:service,ChatError}:loadHookModule(resolve(dirname(file),n)),m);return m.exports}
  const hook=loadHookModule(resolve(root,'web/src/chat/useConversation.ts')).useConversation
  return()=>{cursor=0;return hook(service)}
 }

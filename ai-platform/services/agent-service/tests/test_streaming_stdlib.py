@@ -27,7 +27,7 @@ class StreamingAlgorithms(unittest.TestCase):
                     for end in range(1, len(raw)+1): publish(raw[:end])
                     return raw.strip()
                 scope=SimpleNamespace(department_id=None,service_id=None,scope_id="synthetic")
-                ns=definitions("app/agents/knowledge_agent/agent.py", {"KnowledgeAgent", "remove_citations"}, {
+                ns=definitions("app/agents/knowledge_agent/agent.py", {"KnowledgeAgent", "remove_citations", "stable_partial_text"}, {
                     "re":re,"CITATION_PATTERN":re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]"),
                     "MIN_SEARCH_LENGTH":3,"AVAILABLE_DOCUMENTS_SCOPE":scope,"PROMPT_VERSION":"synthetic", "logger":logging.getLogger("synthetic"),
                     "KnowledgeAnswer":lambda **kwargs:SimpleNamespace(**kwargs), "clean_question":lambda s:s,
@@ -55,7 +55,7 @@ class StreamingAlgorithms(unittest.TestCase):
         self.assertEqual(len(closed),2)
 
     def test_wire_error_and_final_integrity(self):
-        ns=definitions("app/api/streaming.py",{"stream_answer"},{
+        ns=definitions("app/api/streaming.py",{"stream_answer", "StreamState", "stream_frame"},{
             "FAILURE_UNAVAILABLE":"unavailable","json":json,"HumanMessage":lambda **kw:SimpleNamespace(**kw),
             "to_chat_response":lambda answer,id:SimpleNamespace(answer=answer,model_dump=lambda **kw:{"answer":answer}),
         })

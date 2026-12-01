@@ -11,72 +11,75 @@ from app.graph.constants import FAILURE_UNAVAILABLE
 
 STREAM_MEDIA = "application/x-ndjson"
 
-def stream_answer(graph, body, metadata):
-    def frame(kind, **values):
-        return json.dumps({"v": 1, "type": kind, **values}, ensure_ascii=False) + "\n"
+def stream_frame(kind, **values):
+    return json.dumps({"v": 1, "type": kind, **values}, ensure_ascii=False) + "\n"
 
-    text = ""
-    count = 0
+
+class StreamState:
+    """Shared bounds and final-answer integrity for sync and async iteration."""
+    def __init__(self, conversation_id):
+        self.conversation_id = conversation_id
+        self.text = ""
+        self.count = 0
+        self.final = None
+
+    def accept(self, mode, data):
+        if mode == "custom":
+            if not isinstance(data, str) or not data:
+                raise ValueError("Invalid text event")
+            self.text += data
+            self.count += 1
+            if len(self.text.encode("utf-8")) > 32768 or self.count > 2047:
+                raise ValueError("Stream limit")
+            return stream_frame("text", text=data)
+        if mode == "updates":
+            for update in data.values():
+                if not isinstance(update, dict) or update.get("failure") == FAILURE_UNAVAILABLE:
+                    raise ValueError("No completed answer")
+                if update.get("messages"):
+                    self.final = to_chat_response(update["messages"][-1].content, self.conversation_id)
+        return None
+
+    def complete(self):
+        final = self.final
+        if final is None or len(final.answer.encode("utf-8")) > 32768 or (self.text and final.answer != self.text):
+            raise ValueError("Invalid completed answer")
+        return stream_frame("complete", reply=final.model_dump(exclude_none=True))
+
+
+def stream_answer(graph, body, metadata):
+    state = StreamState(body.conversation_id)
     try:
-        final = None
         for mode, data in graph.stream(
             {"messages": [HumanMessage(content=body.message)]},
             config={"metadata": metadata, "configurable": {"govai_stream": True}},
             stream_mode=["custom", "updates"],
         ):
-            if mode == "custom":
-                if not isinstance(data, str) or not data:
-                    raise ValueError("Invalid text event")
-                text += data
-                count += 1
-                if len(text.encode("utf-8")) > 32768 or count > 2047:
-                    raise ValueError("Stream limit")
-                yield frame("text", text=data)
-            elif mode == "updates":
-                for update in data.values():
-                    if not isinstance(update, dict) or update.get("failure") == FAILURE_UNAVAILABLE:
-                        raise ValueError("No completed answer")
-                    if update.get("messages"):
-                        final = to_chat_response(update["messages"][-1].content, body.conversation_id)
-        if final is None or len(final.answer.encode("utf-8")) > 32768 or (text and final.answer != text):
-            raise ValueError("Invalid completed answer")
-        yield frame("complete", reply=final.model_dump(exclude_none=True))
+            frame = state.accept(mode, data)
+            if frame:
+                yield frame
+        yield state.complete()
     except Exception:
-        # Never serialize private exception details, graph state, sources or prompts.
-        yield frame("error")
+        # Never serialize exception details, graph state, sources or prompts.
+        yield stream_frame("error")
 
 
 async def astream_answer(graph, body, metadata):
-    """Cancellation-aware graph consumption, without changing the v1 wire contract."""
+    """Cancellation-aware iteration with the same validated v1 wire contract."""
     iterator = graph.astream(
         {"messages": [HumanMessage(content=body.message)]},
         config={"metadata": metadata, "configurable": {"govai_stream": True}},
         stream_mode=["custom", "updates"],
     )
-    def frame(kind, **values):
-        return json.dumps({"v": 1, "type": kind, **values}, ensure_ascii=False) + "\n"
-    text, count, final = "", 0, None
+    state = StreamState(body.conversation_id)
     try:
         async for mode, data in iterator:
-            if mode == "custom":
-                if not isinstance(data, str) or not data:
-                    raise ValueError("Invalid text event")
-                text += data
-                count += 1
-                if len(text.encode("utf-8")) > 32768 or count > 2047:
-                    raise ValueError("Stream limit")
-                yield frame("text", text=data)
-            elif mode == "updates":
-                for update in data.values():
-                    if not isinstance(update, dict) or update.get("failure") == FAILURE_UNAVAILABLE:
-                        raise ValueError("No completed answer")
-                    if update.get("messages"):
-                        final = to_chat_response(update["messages"][-1].content, body.conversation_id)
-        if final is None or len(final.answer.encode("utf-8")) > 32768 or (text and final.answer != text):
-            raise ValueError("Invalid completed answer")
-        yield frame("complete", reply=final.model_dump(exclude_none=True))
+            frame = state.accept(mode, data)
+            if frame:
+                yield frame
+        yield state.complete()
     except Exception:
-        yield frame("error")
+        yield stream_frame("error")
     finally:
         with anyio.move_on_after(2, shield=True):
             await iterator.aclose()

@@ -1,3 +1,4 @@
+import { ScrollableRegion } from '../components/ScrollableRegion'
 import { useState } from 'react'
 import { Brand } from '../components/Brand'
 import { Icon } from '../components/Icon'
@@ -26,7 +27,7 @@ export default function TemplateGallery() {
       </div>
     </header>
     <div className="application-body">
-      <div className="desktop-sidebar" onClick={event => { if ((event.target as HTMLElement).closest('a')) event.preventDefault() }}>
+      <div className="desktop-sidebar" inert>
         <Sidebar preview onLogout={() => {}} page="chat" onNewChat={() => choose(0)} />
       </div>
       <main className="template-gallery-main">
@@ -39,7 +40,7 @@ export default function TemplateGallery() {
             <button type="button" aria-label="Next template" disabled={index === 7} onClick={() => choose(index + 1)}>›</button>
           </nav>
         </header>
-        <div className="template-gallery-scroll" key={example.id} tabIndex={0} role="region" aria-label={`${example.id} design preview`}>
+        <ScrollableRegion className="template-gallery-scroll" key={example.id} axis="vertical" label={`${example.id} design preview`}>
           <div className={`template-gallery-conversation ${example.id === 'T08' ? 'state-content' : ''}`}>
             {example.id === 'T08' ? <><h2 className="template-state-title">T08 · Fallback, privacy and system states</h2><p className="state-intro">Desktop component variants · Each panel shows a separate state.</p></> : <>
               <div className="today">Today</div><div className="question">{example.question}</div><div className="time">9:40 AM &nbsp; ✓✓</div>
@@ -53,7 +54,7 @@ export default function TemplateGallery() {
             </div></div>}
             <p className="review-note">{example.id} · Visual sample only · Wording, source labels and verification badges reproduce the supplied design; not independently verified.<br />Maps and actions are illustrative. No location, contact, website or document integration is connected.</p>
           </div>
-        </div>
+        </ScrollableRegion>
       </main>
     </div>
   </div>

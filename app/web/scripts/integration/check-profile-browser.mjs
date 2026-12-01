@@ -41,7 +41,7 @@ b.socket.addEventListener('message', ({ data }) => {
         if (request.method === 'PUT') {
           assert.equal(headers['x-csrf-token'], 'A'.repeat(43))
           const payload = JSON.parse(request.postData)
-          assert.deepEqual(Object.keys(payload).sort(), ['address', 'date_of_birth', 'gender', 'name_si', 'name_ta', 'revision'])
+          assert.deepEqual(Object.keys(payload).sort((a,b)=>a.localeCompare(b)), ['address', 'date_of_birth', 'gender', 'name_si', 'name_ta', 'revision'])
           writes.push(payload)
           status = writeStatus
           if (status === 200) { assert.equal(payload.revision, profile.revision); profile = { ...profile, ...payload, revision: profile.revision + 1 }; body = profile }

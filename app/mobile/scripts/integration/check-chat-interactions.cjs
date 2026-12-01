@@ -1,3 +1,4 @@
+const { compileFixture } = require('../../../testing/compileFixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -31,8 +32,8 @@ function load(name) {
   if (!path.extname(file)) file += fs.existsSync(file + '.ts') ? '.ts' : '.tsx';
   if (cache.has(file)) return cache.get(file).exports;
   const module = { exports: {} }; cache.set(file, module);
-  const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
-  new Function('require','module','exports',output)(id => Object.hasOwn(stubs,id) ? stubs[id] : load(path.resolve(path.dirname(file),id)), module, module.exports);
+
+  compileFixture(file, ts, id => Object.hasOwn(stubs,id) ? stubs[id] : load(path.resolve(path.dirname(file),id)), module, true);
   return module.exports;
 }
 function flatten(node, result = []) {

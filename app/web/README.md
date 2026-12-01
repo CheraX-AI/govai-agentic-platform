@@ -278,3 +278,18 @@ Use /preview/notifications on the Vite development server to review the full
 inbox, dropdown, message details and channel settings with labelled sample data.
 The preview is excluded from production and never substitutes for live results.
 Run node scripts/check-notifications.mjs for the standalone contract checks.
+
+
+## Shared chat helpers and Docker build context
+
+The platform service paths re-export pure helpers from `app/shared/chat` so web
+and mobile validate the same template and streaming contract. Vite allows that
+directory; Expo watches it through `app/mobile/metro.config.cjs`. Keep both
+`web`/`mobile` and `shared` in their repository positions.
+
+The web Docker context is now `app/`; Compose already supplies the matching
+`web/Dockerfile` and mounts shared helpers read-only for development. Manual
+build from the repository root: `docker build --target prod -f
+app/web/Dockerfile app`. `app/.dockerignore` excludes mobile dependencies,
+test tooling, environment files and private key/certificate files. Dependencies
+and the TLS runtime mounts otherwise follow the existing setup.

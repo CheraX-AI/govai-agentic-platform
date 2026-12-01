@@ -55,6 +55,12 @@ try{
  for(const width of [1440,390]){
   await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false})
   assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth'),true)
+  const controls=await evaluate('[...document.querySelectorAll(".template-table-scroll .scroll-region-control")].map(b=>b.textContent.trim())')
+  assert.deepEqual(controls,['Scroll table left','Scroll table right'])
+  await evaluate('document.querySelector(".template-table-scroll .scroll-region-control").focus()')
+  assert.equal(await evaluate('document.activeElement.textContent.trim()'),'Scroll table left')
+  assert.equal(await evaluate('getComputedStyle(document.activeElement).clipPath'),'none','keyboard scroll action becomes visible')
+  await evaluate('document.activeElement.blur()')
   await shot(`merged-chat-${width}`)
  }
  await go('/preview/templates');await until('Boolean(document.querySelector(".template-gallery-count"))','gallery')

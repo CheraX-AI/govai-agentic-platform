@@ -1,3 +1,4 @@
+const { compileFixture } = require('../../../testing/compileFixture.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -10,11 +11,11 @@ function loader(stubs = {}) {
     if (!path.extname(file)) file += '.ts';
     if (modules[file]) return modules[file].exports;
     const module = { exports: {} }; modules[file] = module;
-    const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-    new Function('require', 'module', 'exports', source)(id => {
+
+    compileFixture(file, ts, id => {
       if (Object.hasOwn(stubs, id)) return stubs[id];
       return load(path.resolve(path.dirname(file), id));
-    }, module, module.exports);
+    }, module, false);
     return module.exports;
   }
   return load;

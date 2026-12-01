@@ -1,7 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { compileFixture } from '../../../testing/compileFixture.cjs'
 import './testTabSession.mjs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname, extname } from 'node:path'
 import { ChatError, sendChat } from '../../src/services/chatApi.ts'
@@ -23,8 +24,8 @@ function hookHarness(service) {
     if (!extname(file)) file += '.ts'
     if (cache.has(file)) return cache.get(file).exports
     const module = { exports: {} }; cache.set(file, module)
-    const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
-    new Function('require', 'module', 'exports', code)(name => name === 'react' ? react : name.endsWith('/chatApi') ? { ChatError, sendChat: service } : load(resolve(dirname(file), name)), module, module.exports)
+
+    compileFixture(file, ts, name => name === 'react' ? react : name.endsWith('/chatApi') ? { ChatError, sendChat: service } : load(resolve(dirname(file), name)), module, false)
     return module.exports
   }
   const { useConversation } = load(resolve(root, 'src/chat/useConversation.ts'))

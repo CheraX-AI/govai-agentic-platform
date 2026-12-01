@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ChatSource } from '../services/chatApi';
-import { parsePresentation, parseSafeMarkdown, responseCopyText } from '../services/messageTemplates';
+import { parsePresentation, parseSafeMarkdown, readableMarkdownLinks, responseCopyText } from '../services/messageTemplates';
 import type { MessageBlock } from '../services/messageTemplates';
 import { layout } from '../layout';
 import { SourceEvidence } from './SourceEvidence';
@@ -28,7 +28,7 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
   }
   function inline(value: string) {
     // Links remain readable but inactive until GA-289's destination policy is agreed.
-    const readable = value.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1 ($2)');
+    const readable = readableMarkdownLinks(value);
     const parts = readable.split(/(\*\*[^*\n]+\*\*)/g);
     if (parts.length > 300) return <Label value={readable} />;
     return <View style={s.inlineRow}>{parts.flatMap((part, i) => {

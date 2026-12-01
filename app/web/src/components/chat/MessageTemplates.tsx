@@ -1,7 +1,8 @@
+import { ScrollableRegion } from '../ScrollableRegion'
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { ChatSource } from '../../services/chatApi'
-import { parsePresentation, parseSafeMarkdown, responseCopyText } from '../../services/messageTemplates'
+import { parsePresentation, parseSafeMarkdown, readableMarkdownLinks, responseCopyText } from '../../services/messageTemplates'
 import type { MessageBlock } from '../../services/messageTemplates'
 import { SourceEvidence } from './SourceEvidence'
 import '../../styles/messageTemplates.css'
@@ -39,7 +40,7 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
   }
   function inline(value: string): ReactNode {
     // Raw HTML and links remain React text. Destination validation is GA-289.
-    const readable = value.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, '$1 ($2)')
+    const readable = readableMarkdownLinks(value)
     const parts = readable.split(/(\*\*[^*\n]+\*\*)/g)
     if (parts.length > 300) return readable
     return parts.map((part, index) => {
@@ -48,7 +49,7 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
     })
   }
   function table(columns: string[], rows: string[][], caption?: string) {
-    return <div className="template-table-scroll" tabIndex={0} role="region" aria-label={caption || 'Guidance table. Scroll horizontally for all columns.'}><table><caption>{caption || 'Guidance table'}</caption><thead><tr>{columns.map((column, index) => <th scope="col" key={index}>{inline(column)}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, i) => <td key={i}>{inline(cell)}</td>)}</tr>)}</tbody></table></div>
+    return <ScrollableRegion className="template-table-scroll" axis="horizontal" label={caption || 'Guidance table. Scroll horizontally for all columns.'}><table><caption>{caption || 'Guidance table'}</caption><thead><tr>{columns.map((column, index) => <th scope="col" key={index}>{inline(column)}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, i) => <td key={i}>{inline(cell)}</td>)}</tr>)}</tbody></table></ScrollableRegion>
   }
   function markdown(value: string) {
     const parts = parseSafeMarkdown(value)

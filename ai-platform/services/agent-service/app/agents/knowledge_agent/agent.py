@@ -24,6 +24,14 @@ ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 CITATION_PATTERN = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
 
 
+def stable_partial_text(raw):
+    """Buffer a trailing unfinished citation in linear time."""
+    index = len(raw) - 1
+    while index >= 0 and (raw[index].isdecimal() or raw[index] == "," or raw[index].isspace()):
+        index -= 1
+    return raw[:index].rstrip() if index >= 0 and raw[index] == "[" else raw
+
+
 # Agent
 
 class KnowledgeAgent:
@@ -68,7 +76,7 @@ class KnowledgeAgent:
                 nonlocal published
                 # Buffer unfinished document numbers, including whitespace before them.
                 # Reuse the existing final citation policy; do not expose raw model tokens.
-                stable = re.sub(r"\s*\[[\d,\s]*$", "", raw)
+                stable = stable_partial_text(raw)
                 cleaned = remove_citations(stable)
                 if not cleaned.startswith(published):
                     raise LLMError("Unstable partial answer")
@@ -109,7 +117,7 @@ class KnowledgeAgent:
 
         def publish(raw):
             nonlocal published
-            stable = re.sub(r"\s*\[[\d,\s]*$", "", raw)
+            stable = stable_partial_text(raw)
             cleaned = remove_citations(stable)
             if not cleaned.startswith(published):
                 raise LLMError("Unstable partial answer")

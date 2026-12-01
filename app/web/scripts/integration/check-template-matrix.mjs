@@ -1,6 +1,6 @@
+import { compileFixture } from '../../../testing/compileFixture.cjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname, extname } from 'node:path'
@@ -14,8 +14,8 @@ function loadNative(file){
   if(!extname(file))file+='.ts'
   if(modules.has(file))return modules.get(file).exports
   const module={exports:{}};modules.set(file,module)
-  const code=ts.transpileModule(readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-  new Function('require','module','exports',code)(name=>loadNative(resolve(dirname(file),name)),module,module.exports)
+
+  compileFixture(file, ts, name=>loadNative(resolve(dirname(file),name)), module, false)
   return module.exports
 }
 const {parsePresentation:mobileParse,responseCopyText:mobileCopy}=loadNative(fileURLToPath(new URL('../../../mobile/services/messageTemplates.ts',import.meta.url)))
