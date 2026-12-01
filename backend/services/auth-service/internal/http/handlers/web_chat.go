@@ -120,8 +120,18 @@ func (h *WebSessionHandler) Chat(c *gin.Context) {
 
 	body, _ := json.Marshal(request)
 	var encoded []byte
+	stream := chatcontract.NewStreamWriter(c.Writer)
+	streaming := chatcontract.WantsStream(c.Request)
 	err = h.chat.access.WithAccess(ctx, raw, tokens[0], func(ctx context.Context, access string) error {
-		payload, e := h.chat.upstream.Ask(ctx, access, body)
+		var payload chatgateway.Payload
+		var e error
+		if upstream, ok := h.chat.upstream.(interface {
+			AskStream(context.Context, string, []byte, func(string) error) (chatgateway.Payload, error)
+		}); streaming && ok {
+			payload, e = upstream.AskStream(ctx, access, body, stream.Text)
+		} else {
+			payload, e = h.chat.upstream.Ask(ctx, access, body)
+		}
 		if e != nil {
 			return e
 		}
@@ -140,6 +150,10 @@ func (h *WebSessionHandler) Chat(c *gin.Context) {
 		return e
 	})
 	if err != nil {
+		if stream.Started() {
+			stream.Fail()
+			return
+		}
 		switch {
 		case errors.Is(err, websession.ErrDenied), errors.Is(err, chatgateway.ErrDenied):
 			webFail(c, 401, "session_rejected")
@@ -157,9 +171,27 @@ func (h *WebSessionHandler) Chat(c *gin.Context) {
 	}
 
 	if ctx.Err() != nil {
+		if stream.Started() {
+			stream.Fail()
+			return
+		}
 		errorResponse(c, 504, "chat_timeout", "Chat request timed out.")
 		return
 	}
 
+	if streaming {
+		reply, e := chatcontract.DecodeReply(encoded)
+		if e == nil {
+			e = stream.Complete(reply)
+		}
+		if e != nil {
+			if stream.Started() {
+				stream.Fail()
+			} else {
+				errorResponse(c, 502, "invalid_chat_response", "Unable to retrieve a valid answer.")
+			}
+		}
+		return
+	}
 	c.Data(200, "application/json; charset=utf-8", encoded)
 }

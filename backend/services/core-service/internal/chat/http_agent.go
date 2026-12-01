@@ -182,6 +182,12 @@ func (*HTTPAgent) LogValue() slog.Value {
 func (a *HTTPAgent) Close() { a.transport.CloseIdleConnections() }
 
 func (a *HTTPAgent) Ask(ctx context.Context, q chatcontract.Question) (chatcontract.Reply, error) {
+	return a.ask(ctx, q, nil)
+}
+func (a *HTTPAgent) AskStream(ctx context.Context, q chatcontract.Question, emit func(string) error) (chatcontract.Reply, error) {
+	return a.ask(ctx, q, emit)
+}
+func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(string) error) (chatcontract.Reply, error) {
 	// The injected port can be called independently of HTTP validation. Only the
 	// question and the resolved, ownership-checked conversation ID are sent.
 	request := map[string]string{"message": q.Text()}
@@ -210,6 +216,9 @@ func (a *HTTPAgent) Ask(ctx context.Context, q chatcontract.Question) (chatcontr
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if emit != nil {
+		req.Header.Set("Accept", chatcontract.StreamMedia)
+	}
 	if a.cfg.AuthMode == "bearer" {
 		req.Header.Set("Authorization", "Bearer "+a.cfg.BearerToken)
 	}
@@ -238,10 +247,10 @@ func (a *HTTPAgent) Ask(ctx context.Context, q chatcontract.Question) (chatcontr
 
 	media, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil ||
-		media != "application/json" ||
+		(media != "application/json" && !(emit != nil && media == chatcontract.StreamMedia)) ||
 		len(response.Header.Values("Content-Type")) != 1 ||
 		response.Header.Get("Content-Encoding") != "" ||
-		response.ContentLength > chatcontract.MaxResponseBytes {
+		response.ContentLength > chatcontract.MaxStreamBytes {
 		return chatcontract.Reply{}, ErrResponse
 	}
 
@@ -251,6 +260,13 @@ func (a *HTTPAgent) Ask(ctx context.Context, q chatcontract.Question) (chatcontr
 		}
 	}
 
+	if media == chatcontract.StreamMedia {
+		reply, err := chatcontract.ReadStream(response.Body, emit)
+		if ctx.Err() != nil {
+			return chatcontract.Reply{}, ctx.Err()
+		}
+		return reply, err
+	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, chatcontract.MaxResponseBytes+1))
 	if err != nil {
 		if ctx.Err() != nil {

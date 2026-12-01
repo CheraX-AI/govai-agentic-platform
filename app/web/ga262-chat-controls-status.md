@@ -66,7 +66,7 @@ scroll intent and status controls. No new feature folder structure is introduced
 
 ## Review
 
-Web: open `/preview/chat` on the Vite server. Send a question, check pending and
+Web: open `/preview/chat?tools=1` on the Vite server. Send a question, check pending and
 copy, choose Synthetic error/empty response, send another question, then select
 Synthetic reply and Retry response. Scroll upward while a reply is pending and
 verify the viewport stays there; use Latest message to jump. New chat during a

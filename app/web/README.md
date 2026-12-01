@@ -2,7 +2,7 @@
 
 React, TypeScript, Vite and plain CSS. The authenticated application uses the real
 backend and has no demo authentication or simulated-success fallback.
-`/preview/chat` is an isolated development-only fixture preview; `/app/chat`
+`/preview/chat?tools=1` is an isolated development-only fixture preview; `/app/chat`
 remains protected by the existing session checks. The preview is unavailable in production.
 
 GovAI is a university prototype. Use synthetic test accounts only.
@@ -180,15 +180,15 @@ Limitations: no server-side conversation history, history CRUD, full-transcript 
 
 ## Isolated development chat preview
 
-Open **http://localhost:5173/preview/chat** with the standard local Vite server (`npm.cmd run dev`; use HTTPS instead if local certificates are configured). This route is outside AuthProvider and does not check, create or require a session. It reuses the conversation UI with an in-memory synthetic service; opening or interacting with it makes no backend requests and stores no cookies or browser data. Normal Vite scripts/assets still load from the frontend server. The notice and replies explicitly identify the synthetic preview; the optional fixture result selector exercises success/error UI. It is never a fallback for real chat.
+Open **http://localhost:5173/preview/chat?tools=1** with the standard local Vite server (`npm.cmd run dev`; use HTTPS instead if local certificates are configured). This route is outside AuthProvider and does not check, create or require a session. It reuses the conversation UI with an in-memory synthetic service; opening or interacting with it makes no backend requests and stores no cookies or browser data. Normal Vite scripts/assets still load from the frontend server. The notice and replies explicitly identify the synthetic preview; the optional fixture result selector exercises success/error UI. It is never a fallback for real chat.
 
-Production returns Page not found for `/preview/chat`, and its synthetic module is excluded from the built assets. `/app/chat` retains the real protected route. The preview's login link performs normal navigation back to the real application. Reload clears its local conversation.
+Production returns Page not found for `/preview/chat?tools=1`, and its synthetic module is excluded from the built assets. `/app/chat` retains the real protected route. The preview's login link performs normal navigation back to the real application. Reload clears its local conversation.
 
 Only the login form's visible Retry session check button was removed. Automatic session checking, session-error feedback, normal login submission, and the retry action on the protected session-error page remain unchanged. Authentication services were not edited.
 
 ### Shared composer sizing and keyboard behavior
 
-`ChatComposer` is reused on Home, authenticated Chat and `/preview/chat`. The one-line form is 56px high with 5px padding, centered 44px controls and readable 16px text. It uses width:100%, max-width:850px and automatic horizontal margins; the disclaimer sits directly below on the same centerline. The textarea grows automatically to 160px, then scrolls internally; it has no manual resize handle. Enter submits through the same form handler as Send, Shift+Enter inserts a newline, and composition/native-IME/229 guards prevent unfinished composition from submitting. Empty/whitespace and pending submissions are blocked both at the shared control and conversation-state boundary.
+`ChatComposer` is reused on Home, authenticated Chat and `/preview/chat?tools=1`. The one-line form is 56px high with 5px padding, centered 44px controls and readable 16px text. It uses width:100%, max-width:850px and automatic horizontal margins; the disclaimer sits directly below on the same centerline. The textarea grows automatically to 160px, then scrolls internally; it has no manual resize handle. Enter submits through the same form handler as Send, Shift+Enter inserts a newline, and composition/native-IME/229 guards prevent unfinished composition from submitting. Empty/whitespace and pending submissions are blocked both at the shared control and conversation-state boundary.
 
 Local browser verification measures sizing, targets, alignment, growth, internal
 scrolling, resize and overflow at widths 1440/768/375/320, plus whitespace,
@@ -231,3 +231,38 @@ No prompts or agent generation behavior were changed.
 
 See [the implementation and verification record](message-templates-status.md) for
 file connections, review steps, limitations and test commands.
+
+
+### Normal UI and developer tools (1 December 2026)
+
+Normal users enter through `/login`, `/app/home`, `/app/chat` and `/app/profile`.
+In development, `/preview/chat` without `?tools=1` redirects to the real protected
+chat route; authentication is required as usual. Only the explicit developer URL
+`/preview/chat?tools=1` mounts synthetic fixture controls. In production, preview
+routes remain unavailable and synthetic modules remain excluded.
+
+Prototype banners, local Mailpit links, unavailable slideshow/help captions and
+the demonstration-only agreement were removed from normal authentication screens.
+The demo agreement had no backend consent persistence; this cleanup does not add
+legal documents or consent storage. Useful form errors and actual unavailable-feature
+states remain. Mobile's simulated robot checkbox and optional demo agreement were
+also removed, and authenticated chat now displays “GovAI assistant”.
+
+Verification: web build/lint and registration/reset checks passed; focused
+`scripts/integration/check-product-ui-browser.mjs` passed against synthetic APIs at
+1440×900 and 390×600, covering clean auth routes, registration/recovery submission,
+valid reset, normal protected chat entry and the absence of fixture controls.
+The existing isolated chat-control and streaming browser tests passed.
+Screenshots were reviewed under ignored `node_modules/.tmp/product-ui/`.
+
+The older aggregate `check-auth-browser.mjs` still uses obsolete hash-based routes,
+login selectors and an earlier recovery contract; its run failed before the login
+scenario could execute. It is not counted as passing. The focused browser checks
+above exercise the current routes and API shape without changing production logic
+to satisfy that historical harness. Live authentication/backend testing is separate.
+
+Mobile type-check, `scripts/integration/check-product-ui.cjs`, chat/registration/
+recovery regressions and Android export passed. Native form checks are component
+simulations; physical-device layout and accessibility are not claimed. Start the
+normal mobile app using `npm.cmd start` without preview/demo environment flags;
+`preview:*` and `demo:*` commands intentionally open isolated development fixtures.

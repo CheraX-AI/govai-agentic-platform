@@ -38,7 +38,7 @@ source list supplied by that renderer. No shared/global citation registry exists
 
 ## Manual review
 
-Web: open `/preview/chat` on the existing Vite server, submit any sample question,
+Web: open `/preview/chat?tools=1` on the existing Vite server, submit any sample question,
 then select `[2]` for page 3, `[1]` for unavailable page data, and inspect `[99]` as
 a missing reference. Switch between sources inside the panel, use Tab/Escape and
 confirm focus returns to the citation. This is a synthetic development service,

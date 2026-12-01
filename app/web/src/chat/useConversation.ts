@@ -12,6 +12,7 @@ export function useConversation(
 ) {
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
+  const [partial, setPartial] = useState('')
   const [status, setStatus] = useState<
     'idle' | 'pending' | 'success' | 'empty' | 'error' | 'cancelled'
   >('idle')
@@ -46,6 +47,7 @@ export function useConversation(
     conversationId.clear()
     setMessages([])
     setDraft('')
+    setPartial('')
     setStatus('idle')
     setError(null)
     setCanRetry(false)
@@ -58,6 +60,7 @@ export function useConversation(
 
     active.current = controller
     failed.current = null
+    setPartial('')
     setStatus('pending')
     setError(null)
     setCanRetry(false)
@@ -68,7 +71,9 @@ export function useConversation(
       // message has no conversation ID; later ones reuse the backend's ID.
 
       const snapshot = conversationId.snapshot()
-      const reply = await service(message.text, controller.signal, conversationId.current())
+      const reply = await service(message.text, controller.signal, conversationId.current(), text => {
+        if (!controller.signal.aborted && active.current === controller) setPartial(text)
+      })
 
       // Cancellation/reset may win even when a service resolves after being aborted.
 
@@ -87,6 +92,7 @@ export function useConversation(
           createdAt: Date.now(),
         },
       ])
+      setPartial('')
       setStatus('success')
     } catch (caught) {
       if (controller.signal.aborted || active.current !== controller) return
@@ -144,7 +150,7 @@ export function useConversation(
     if (!active.current && failed.current) void request(failed.current)
   }
 
-  return { messages, draft, setDraft, status, error, submit, retry, canRetry, cancel, reset }
+  return { messages, partial, draft, setDraft, status, error, submit, retry, canRetry, cancel, reset }
 }
 
 export type Conversation = ReturnType<typeof useConversation>

@@ -256,8 +256,19 @@ func NewRouter(
 			}
 
 			ctx = chat.WithConversationID(ctx, conversationID)
-			reply, err := agent.Ask(ctx, question)
+			stream := chatcontract.NewStreamWriter(c.Writer)
+			streaming := chatcontract.WantsStream(c.Request)
+			var reply chatcontract.Reply
+			if upstream, ok := agent.(chat.StreamingAgent); streaming && ok {
+				reply, err = upstream.AskStream(ctx, question, stream.Text)
+			} else {
+				reply, err = agent.Ask(ctx, question)
+			}
 			if err != nil || ctx.Err() != nil {
+				if stream.Started() {
+					stream.Fail()
+					return
+				}
 				if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					fail(c, 504, "chat_timeout", "Chat request timed out.")
 				} else if errors.Is(err, chat.ErrResponse) {
@@ -272,11 +283,25 @@ func NewRouter(
 			// The agent does not choose the conversation; core-service does. An agent
 			// that echoes a different ID is broken, so its answer is not trusted.
 			if reply.ConversationID != "" && reply.ConversationID != conversationID {
+				if stream.Started() {
+					stream.Fail()
+					return
+				}
 				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
 				return
 			}
 
 			reply.ConversationID = conversationID
+			if streaming {
+				if err := stream.Complete(reply); err != nil {
+					if stream.Started() {
+						stream.Fail()
+					} else {
+						fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
+					}
+				}
+				return
+			}
 			encoded, err := chatcontract.Encode(reply)
 			if err != nil {
 				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")

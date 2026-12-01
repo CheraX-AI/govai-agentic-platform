@@ -13,7 +13,7 @@ const count = kind => evaluate(`document.querySelectorAll('.chat-message.${kind}
 const submit = () => evaluate('document.querySelector(".chat-composer").requestSubmit()')
 try {
   await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 768, deviceScaleFactor: 1, mobile: false })
-  await go('/preview/chat')
+  await go('/preview/chat?tools=1')
   await until('Boolean(document.getElementById("chat-message"))', 'composer')
   await draft('First synthetic question'); await submit(); await submit()
   assert.equal(await evaluate('document.querySelector(".chat-composer").getAttribute("aria-busy")'), 'true')

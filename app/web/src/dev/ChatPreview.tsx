@@ -9,7 +9,7 @@ import './chatPreview.css'
 // Presentation preview only: App mounts it outside AuthProvider in development.
 
 export default function ChatPreview() {
-  const [outcome, setOutcome] = useState<'success' | 'error' | 'empty'>('success')
+  const [outcome, setOutcome] = useState<'success' | 'error' | 'empty' | 'stream' | 'interrupted'>('success')
   const service = useMemo(() => createChatPreviewService(outcome), [outcome])
   const conversation = useConversation(service)
 
@@ -26,11 +26,13 @@ export default function ChatPreview() {
           id="preview-result"
           value={outcome}
           disabled={conversation.status === 'pending'}
-          onChange={event => setOutcome(event.target.value === 'error' ? 'error' : event.target.value === 'empty' ? 'empty' : 'success')}
+          onChange={event => { const value = event.target.value; setOutcome(value === 'stream' || value === 'interrupted' || value === 'error' || value === 'empty' ? value : 'success') }}
         >
           <option value="success">Synthetic reply</option>
           <option value="error">Synthetic error</option>
           <option value="empty">Synthetic empty response</option>
+          <option value="stream">Synthetic streaming reply</option>
+          <option value="interrupted">Synthetic interrupted stream</option>
         </select>
         {' '}<a href="/login">Go to login</a>
       </aside>

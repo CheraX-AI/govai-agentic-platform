@@ -4,6 +4,7 @@ import logging
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.config import get_stream_writer
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, InvalidQuestionError
@@ -48,7 +49,10 @@ class KnowledgeAgentNode:
         try:
             # Answer the latest question from the knowledge service documents
             question = latest_question(state["messages"])
-            answer = self.knowledge_agent.answer(question, request_id=request_id)
+            if (config.get("configurable") or {}).get("govai_stream"):
+                answer = self.knowledge_agent.answer(question, request_id=request_id, on_text=get_stream_writer())
+            else:
+                answer = self.knowledge_agent.answer(question, request_id=request_id)
 
         except InvalidQuestionError as error:
             # Empty, too short, or too long: tell the citizen how to ask instead

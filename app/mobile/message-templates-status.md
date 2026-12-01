@@ -139,3 +139,5 @@ records empty/error states, duplicate prevention, retry/edit behavior and the
 existing New chat and manual-reading scroll checks.
 
 GA-304 verification: [coverage, reproducible commands and outstanding acceptance](ga304-template-verification.md).
+
+GA-264: see [optional streaming implementation and verification](ga264-streaming-status.md).

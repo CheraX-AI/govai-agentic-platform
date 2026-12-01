@@ -47,7 +47,7 @@ function flatten(node, result = []) {
 const { ChatHomeContent } = load('components/ChatHomeContent');
 const { ChatError } = load('services/chatApi');
 const calls = [];
-const props = { mode: 'authenticated', onExit() {}, onSendChat: (text,signal,conversationId) => new Promise((resolve,reject) => calls.push({ text, signal, conversationId, resolve, reject })) };
+const props = { mode: 'authenticated', onExit() {}, onSendChat: (text,signal,conversationId,progress) => new Promise((resolve,reject) => calls.push({ text, signal, conversationId, progress, resolve, reject })) };
 const render = () => { cursor = 0; return flatten(ChatHomeContent(props)); };
 const find = (tree,type) => tree.find(node => node.type === type);
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -84,6 +84,23 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   assert.equal(find(render(),'ChatConversation'),undefined);
   sendQuestion('Fresh native question'); assert.equal(calls[6].conversationId,undefined);
   calls[6].resolve({answer:'New answer',sources:[]}); await settle();
+
+  // GA-264 partial text stays outside completed messages and is fenced by the active attempt.
+  sendQuestion('Streaming native question'); calls[7].progress('සිංහල தமிழ் partial');
+  conversation = find(render(),'ChatConversation');
+  assert.equal(conversation.props.partial,'සිංහල தமிழ் partial');
+  assert.equal(conversation.props.thread.messages.filter(m=>m.role==='ai').length,1);
+  calls[7].reject(new ChatError(502,'Interrupted')); await settle();
+  conversation = find(render(),'ChatConversation'); assert.equal(conversation.props.partial,'සිංහල தமிழ் partial');
+  conversation.props.onEdit(); assert.equal(find(render(),'ChatConversation').props.partial,'');
+  find(render(),'ChatComposer').props.onSend(); calls[8].progress('Retry partial');
+  calls[8].resolve({answer:'Complete answer',sources:[]}); await settle();
+  conversation = find(render(),'ChatConversation'); assert.equal(conversation.props.partial,'');
+  assert.equal(conversation.props.thread.messages.filter(m=>m.role==='ai').length,2);
+  sendQuestion('Stale stream'); calls[9].progress('Initial partial');
+  find(render(),'ChatHeader').props.onNewChat(); calls[9].progress('Late partial');
+  calls[9].resolve({answer:'Late final',sources:[]}); await settle();
+  assert.equal(find(render(),'ChatConversation'),undefined);
 
   // Exercise the actual native scrolling handlers with simulated geometry.
   const { ChatConversation } = load('components/ChatConversation');

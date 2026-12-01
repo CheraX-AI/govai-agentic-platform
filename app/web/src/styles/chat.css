@@ -423,3 +423,7 @@
 
 /* Messages and composer share one centred conversation column. */
 .conversation-column { width: 100%; max-width: 850px; margin-inline: auto; }
+
+/* Partial output remains plain text until the complete reply is validated. */
+.chat-partial { color: #142033; padding: 16px 0; font-family: "GovAI Inter", "GovAI Sinhala", "GovAI Tamil", sans-serif; font-size: 15px; line-height: 1.65; }
+.chat-partial > p { color: #666; font-size: 13px; margin: 0 0 8px; }

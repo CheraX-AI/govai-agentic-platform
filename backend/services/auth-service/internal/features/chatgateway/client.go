@@ -104,6 +104,12 @@ func (c *Client) Close() { c.transport.CloseIdleConnections() }
 // Ask never forwards cookies, caller headers or refresh tokens. Request parsing
 // and session authorization belong to the gateway's HTTP/session adapters.
 func (c *Client) Ask(ctx context.Context, access string, body []byte) (Payload, error) {
+	return c.ask(ctx, access, body, nil)
+}
+func (c *Client) AskStream(ctx context.Context, access string, body []byte, emit func(string) error) (Payload, error) {
+	return c.ask(ctx, access, body, emit)
+}
+func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(string) error) (Payload, error) {
 	if access == "" ||
 		len(access) > 16384 ||
 		strings.ContainsAny(access, " \t\r\n") ||
@@ -120,6 +126,9 @@ func (c *Client) Ask(ctx context.Context, access string, body []byte) (Payload, 
 	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	if emit != nil {
+		req.Header.Set("Accept", chatcontract.StreamMedia)
+	}
 	response, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -147,10 +156,27 @@ func (c *Client) Ask(ctx context.Context, access string, body []byte) (Payload, 
 	}
 
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" || response.Header.Get("Content-Encoding") != "" {
+	if err != nil || (media != "application/json" && !(emit != nil && media == chatcontract.StreamMedia)) || response.Header.Get("Content-Encoding") != "" {
 		return Payload{}, ErrResponse
 	}
 
+	if media == chatcontract.StreamMedia {
+		reply, err := chatcontract.ReadStream(response.Body, emit)
+		if ctx.Err() != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return Payload{}, ErrTimeout
+			}
+			return Payload{}, ErrUnavailable
+		}
+		if err != nil {
+			return Payload{}, ErrResponse
+		}
+		b, err := chatcontract.Encode(reply)
+		if err != nil {
+			return Payload{}, ErrResponse
+		}
+		return Payload{body: b}, nil
+	}
 	b, err := io.ReadAll(io.LimitReader(response.Body, chatcontract.MaxResponseBytes+1))
 	if err != nil &&
 		(errors.Is(err, context.DeadlineExceeded) ||

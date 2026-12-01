@@ -91,7 +91,6 @@ export default function ChatPage({ conversation }: { conversation: Conversation 
         </div>
         <div id="chat-header-details" hidden={!expanded}>
           <p><span aria-hidden="true" />GovAI assistant</p>
-          <p>Each request sends one message. Conversation history is not sent or saved.</p>
         </div>
       </header>
       <ConversationView conversation={conversation} showDate={expanded} />

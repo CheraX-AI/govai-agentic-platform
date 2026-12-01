@@ -14,7 +14,7 @@ from app.agents.knowledge_agent.prompts import (
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.agents.knowledge_agent.validation import clean_question
 from app.llm.exceptions import LLMError
-from app.llm.provider import invoke_llm, load_llm_provider
+from app.llm.provider import invoke_llm, load_llm_provider, stream_llm
 from app.tools.knowledge_rag_client import create_rag_client
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ class KnowledgeAgent:
         self.rag_client = rag_client
         self.service_scope = service_scope
 
-    def answer(self, question, request_id=None):
+    def answer(self, question, request_id=None, on_text=None):
         """Answer one question.
 
         Raises InvalidQuestionError for an empty, too short, or too long question
@@ -63,7 +63,30 @@ class KnowledgeAgent:
 
         # Build the prompt and ask the model, labelled for LangSmith
         messages = build_rag_messages(question, sources, self.service_scope)
-        answer_text = invoke_llm(self.provider, messages, config=build_trace_config(self.service_scope))
+        if on_text is None:
+            answer_text = invoke_llm(self.provider, messages, config=build_trace_config(self.service_scope))
+        else:
+            published = ""
+
+            def publish(raw):
+                nonlocal published
+                # Buffer unfinished document numbers, including whitespace before them.
+                # Reuse the existing final citation policy; do not expose raw model tokens.
+                stable = re.sub(r"\s*\[[\d,\s]*$", "", raw)
+                cleaned = remove_citations(stable)
+                if not cleaned.startswith(published):
+                    raise LLMError("Unstable partial answer")
+                delta = cleaned[len(published):]
+                if delta and (not published or len(delta.encode("utf-8")) >= 64):
+                    on_text(delta)
+                    published = cleaned
+
+            answer_text = stream_llm(self.provider, messages, publish, config=build_trace_config(self.service_scope))
+            final = remove_citations(answer_text)
+            if not final.startswith(published):
+                raise LLMError("Unstable final answer")
+            if final[len(published):]:
+                on_text(final[len(published):])
 
         # Citizens are not shown where the answer came from, so drop any document numbers
         answer_text = remove_citations(answer_text)

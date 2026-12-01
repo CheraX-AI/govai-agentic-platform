@@ -19,6 +19,7 @@ export type ChatService = (
   message: string,
   signal: AbortSignal,
   conversationId?: string,
+  onText?: (text: string) => void,
 ) => Promise<ChatReply>
 
 export function safeSourceUrl(value: string): string | undefined {

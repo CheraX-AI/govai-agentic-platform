@@ -7,7 +7,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from app.api.streaming import STREAM_MEDIA, stream_answer
 from langchain_core.messages import HumanMessage
 
 from app.api.auth import require_service_token
@@ -75,6 +76,13 @@ def create_app(graph=None, settings=None):
         metadata = {"request_id": request_id}
         if body.conversation_id:
             metadata["conversation_id"] = body.conversation_id
+
+        if request.headers.get("accept") == STREAM_MEDIA:
+            return StreamingResponse(
+                stream_answer(request.app.state.graph, body, metadata),
+                media_type=STREAM_MEDIA,
+                headers={REQUEST_ID_HEADER: request_id, "Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+            )
 
         try:
             # One graph run per question; earlier messages are not sent by core-service

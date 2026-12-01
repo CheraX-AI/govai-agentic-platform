@@ -23,7 +23,6 @@ export function ForgotPasswordScreen({ onLogin, onDemoValidated, onRecoveryReque
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [nic, setNic] = useState('');
   const [method, setMethod] = useState<'email' | 'phone'>('email');
-  const [checked, setChecked] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [notice, setNotice] = useState('');
   const [focused, setFocused] = useState(false);
@@ -46,7 +45,6 @@ export function ForgotPasswordScreen({ onLogin, onDemoValidated, onRecoveryReque
   const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { width, fontScale } = useWindowDimensions();
   const error = submitted && !nic.trim();
-  const checkboxError = submitted && !checked;
   const contentWidth = closedViewport.width || Math.min(layout.contentWidth, Math.max(0, width - 32));
   const maximumLogoWidth = Math.min(150, Math.max(0, contentWidth - 2 * (86 + 9 + 4)));
   const maximumLogoHeight = maximumLogoWidth * 151.531 / 150;
@@ -132,7 +130,7 @@ export function ForgotPasswordScreen({ onLogin, onDemoValidated, onRecoveryReque
       mountedInput?.clear(); Keyboard.dismiss();
     };
   }, []);
-  useEffect(() => { scheduleVisibility(); }, [error, checkboxError]);
+  useEffect(() => { scheduleVisibility(); }, [error]);
   function focus() {
     fieldFocused.current = true; setFocused(true);
     const metrics = Keyboard.metrics();
@@ -152,17 +150,16 @@ export function ForgotPasswordScreen({ onLogin, onDemoValidated, onRecoveryReque
   }
   function leave() {
     if (transitioning.current) return;
-    input.current?.clear(); setNic(''); setMethod('email'); setChecked(false); setSubmitted(false); setNotice(''); setFocused(false); fieldFocused.current = false;
+    input.current?.clear(); setNic(''); setMethod('email'); setSubmitted(false); setNotice(''); setFocused(false); fieldFocused.current = false;
     Keyboard.dismiss(); onLogin();
   }
   async function submit() {
     if (transitioning.current) return;
     setSubmitted(true);
     if (!nic.trim()) { setNotice(''); input.current?.focus(); return; }
-    if (!checked) { setNotice(''); Keyboard.dismiss(); return; }
     if (__DEV__ && process.env.EXPO_PUBLIC_CONNECTED_UI_DEMO === '1' && onDemoValidated) {
       transitioning.current = true;
-      input.current?.clear(); setNic(''); setMethod('email'); setChecked(false); setSubmitted(false); setNotice('');
+      input.current?.clear(); setNic(''); setMethod('email'); setSubmitted(false); setNotice('');
       setFocused(false); fieldFocused.current = false;
       Keyboard.dismiss(); onDemoValidated(method); return;
     }
@@ -233,17 +230,8 @@ export function ForgotPasswordScreen({ onLogin, onDemoValidated, onRecoveryReque
               </View>
               {error && <Text accessibilityLiveRegion="polite" style={styles.error}>Enter your National ID number.</Text>}
             </View>
-            <View style={styles.checkboxGroup}>
-              <Pressable accessibilityRole="checkbox" accessibilityLabel="I'm not a robot. Simulated checkbox, not real CAPTCHA. Required."
-                accessibilityState={{ checked }} onPress={() => { setChecked(value => !value); setNotice(''); }} style={styles.checkboxRow}>
-                <View style={[styles.checkbox, checked && styles.checkboxSelected]}><Text accessible={false} style={styles.checkmark}>{checked ? '✓' : ''}</Text></View>
-                <Text style={styles.checkboxText}>I’m not a robot</Text><Text style={styles.demoTag}>Demo check</Text>
-              </Pressable>
-              <Text style={styles.simulatedCaption}>Simulated check — no security verification.</Text>
-              {checkboxError && <Text accessibilityLiveRegion="polite" style={styles.error}>Select the simulated checkbox to continue.</Text>}
-            </View>
             {!!notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-            <Pressable onPress={submit} disabled={pending} accessibilityState={{ disabled: pending, busy: pending }} accessibilityRole="button" accessibilityLabel="Continue" accessibilityHint="Requests an email reset link. The checkbox is not server-side bot verification." style={styles.primary}>
+            <Pressable onPress={submit} disabled={pending} accessibilityState={{ disabled: pending, busy: pending }} accessibilityRole="button" accessibilityLabel="Continue" accessibilityHint="Requests a password reset link by email." style={styles.primary}>
               <Text style={[typography.action, styles.primaryText]}>{pending ? 'Sending...' : 'Continue'}</Text>
             </Pressable>
             <View style={styles.loginRow}>
@@ -280,12 +268,6 @@ const styles = StyleSheet.create({
   methodText: { flexShrink: 1, fontFamily: 'Inter_500Medium', fontSize: 14, lineHeight: 20, color: '#142033' },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: '#8792a2', alignItems: 'center', justifyContent: 'center' },
   radioSelected: { borderColor: '#a30f2d' }, radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#a30f2d' },
-  simulatedCaption: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18, color: '#666' },
-  checkboxGroup: { marginTop: 8, gap: 4 }, checkboxRow: { minHeight: 48, minWidth: 48, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: 10, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10 },
-  checkbox: { width: 24, height: 24, borderWidth: 1.5, borderColor: '#8792a2', borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
-  checkboxSelected: { backgroundColor: '#a30f2d', borderColor: '#a30f2d' }, checkmark: { color: '#fff', fontSize: 16, lineHeight: 20 },
-  checkboxText: { flexGrow: 1, flexShrink: 1, fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 20, color: '#142033' },
-  demoTag: { fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, color: '#666', backgroundColor: '#f1f5f9', padding: 4, borderRadius: 4 },
   notice: { marginTop: 6, fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, color: '#8b1a2e' },
   primary: { marginTop: 8, minHeight: 48, paddingHorizontal: 24, paddingVertical: 12, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: '#8b1a2e', boxShadow: '0px 6px 16px rgba(139,26,46,0.25)' },
   primaryText: { fontFamily: 'Inter_600SemiBold', color: '#fff', textAlign: 'center' },

@@ -1,5 +1,6 @@
 // A document cited in the answer: number matches the [n] marker in the answer text.
 // page and url are optional (the documents have no public address yet).
+import { readChatStream, STREAM_MEDIA } from './chatStream.ts'
 import { parsePresentation } from './messageTemplates.ts'
 import type { MessagePresentation } from './messageTemplates'
 export type ChatSource = { number: number; title: string; page?: number; url?: string }
@@ -34,7 +35,7 @@ async function boundedReply(response: Response) {
  } catch { return null } finally { reader.releaseLock() }
 }
 // Leave conversationId out for the first message; the backend creates the conversation.
-export async function sendChat(message: string, signal: AbortSignal, conversationId?: string): Promise<ChatReply> {
+export async function sendChat(message: string, signal: AbortSignal, conversationId?: string, onText?: (text: string) => void): Promise<ChatReply> {
  const text = message.trim()
  if (conversationId !== undefined && !isConversationId(conversationId)) throw new ChatError(400, 'Unable to continue this conversation. Start a new chat.')
  const payload = conversationId ? {message:text, conversation_id:conversationId} : {message:text}
@@ -52,12 +53,17 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
  if(!csrfResponse.ok) throw new ChatError(503,'Chat is temporarily unavailable.')
  const csrf = await csrfResponse.json().catch(()=>null)
  if(typeof csrf?.csrf_token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(csrf.csrf_token)) throw new ChatError(503,'Unable to confirm your session.')
- const response = await request('chat',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-CSRF-Token':csrf.csrf_token},body:JSON.stringify(payload)})
+ const response = await request('chat',{method:'POST',headers:{...headers,'Content-Type':'application/json','X-CSRF-Token':csrf.csrf_token,...(onText ? {Accept:STREAM_MEDIA} : {})},body:JSON.stringify(payload)})
  if(!response.ok) {
   const status=response.status
   throw new ChatError(status,status===401?'Your session ended. Please log in again.':status===403?'This chat request was not permitted.':status===400||status===413?'Check your question length and format.':status===429?'Too many requests. Please wait.':status===504?'The chat request timed out. Please try again later.':'Chat is temporarily unavailable. Please try again later.')
  }
- const reply = await boundedReply(response)
+ let reply
+ try {
+  reply = onText && response.headers.get('Content-Type')?.startsWith(STREAM_MEDIA)
+   ? await readChatStream(response, onText, bounded) as Record<string, unknown>
+   : await boundedReply(response)
+ } catch { throw new ChatError(502, 'The response was interrupted. Any partial text is incomplete. You can retry your question.') }
  if(typeof reply?.answer !== 'string' || new TextEncoder().encode(reply.answer).length > 32768 || !Array.isArray(reply.sources) || reply.sources.length > 20) throw new ChatError(502,'Unable to retrieve a valid answer.')
  const numbers = new Set<number>()
  const sources: ChatSource[] = []

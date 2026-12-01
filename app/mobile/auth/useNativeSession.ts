@@ -51,10 +51,10 @@ export function useNativeSession(enabled: boolean) {
     try { await (await session()).logout(); if (mounted.current && version === generation.current) setError(''); }
     catch { if (mounted.current && version === generation.current) { setStatus('error'); setError('Local sign-out or provider revocation could not be fully confirmed.'); } }
   }
-  async function chat(message: string, signal: AbortSignal, conversationId?: string) {
+  async function chat(message: string, signal: AbortSignal, conversationId?: string, onText?: (text: string) => void) {
     const config = loadMobileApiConfig();
     if (!config.coreBaseUrl) throw new Error('Chat configuration is unavailable.');
-    return (await session()).withAccess(token => sendChat(config.coreBaseUrl!, token, message, signal, undefined, conversationId));
+    return (await session()).withAccess(token => sendChat(config.coreBaseUrl!, token, message, signal, undefined, conversationId, onText));
   }
   const profile = useMemo(() => createProfileApi(
     () => loadMobileApiConfig().authBaseUrl,
