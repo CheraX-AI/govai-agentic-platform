@@ -30,12 +30,12 @@ export function useConversation(
   }, [service])
 
   const cancel = useCallback(() => {
-    active.current?.abort()
+    if (!active.current) return
+    active.current.abort()
     active.current = null
-    failed.current = null
     setStatus('cancelled')
     setError(null)
-    setCanRetry(false)
+    setCanRetry(failed.current !== null)
   }, [])
 
   // New Chat, logout and a change of user all reset; the next message starts a new conversation.
@@ -59,7 +59,7 @@ export function useConversation(
     // This ref also blocks duplicate submissions before React publishes pending state.
 
     active.current = controller
-    failed.current = null
+    failed.current = message
     setPartial('')
     setStatus('pending')
     setError(null)
@@ -92,6 +92,7 @@ export function useConversation(
           createdAt: Date.now(),
         },
       ])
+      failed.current = null
       setPartial('')
       setStatus('success')
     } catch (caught) {

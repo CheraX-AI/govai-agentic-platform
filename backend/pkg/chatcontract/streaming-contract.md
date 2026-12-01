@@ -79,9 +79,11 @@ chunks. No prompt file, model settings or environment variable was changed.
 This work does not restore missing citations, invent metadata or enable external
 actions. Those remain separate integration concerns.
 
-Abort closes supported HTTP readers and discards stale UI results. It does not
-prove that the synchronous Python model execution or NVIDIA generation stops
-after a disconnect. Provider-wide Stop/cancel acknowledgement is GA-265.
+GA-265 adds Stop and a disconnect-aware async streaming agent path. Abort closes
+supported HTTP readers, cancels async retrieval/model work and discards stale UI
+results. The synchronous legacy JSON path may continue until timeout. Closing the
+provider connection is not a provider-side acknowledgement that remote computation
+or billing stopped; see `app/web/ga265-cancellation-status.md` for the tested scope.
 No partial result is saved as a grounded final answer. Streaming is not required
 for ordinary JSON chat, and adds no conversation memory/history feature.
 

@@ -54,6 +54,8 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   const follow = useRef<ChatFollowController>({ threadId: null, revision: 0 });
   const [pending, setPending] = useState(false);
   const [partial, setPartial] = useState('');
+  const [stopped, setStopped] = useState(false);
+  const stoppedAttempt = useRef<{ thread: number; prompt: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [messageError, setMessageError] = useState('');
   const [failNext, setFailNext] = useState(false);
@@ -83,18 +85,30 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   const ready = fontsLoaded && loaded.size === Object.keys(preloadAssets).length && !assetError;
   const actionVersion = sequence.current;
   const retryAttempt = request.current;
+  const retryStopped = stoppedAttempt.current;
   function measureChrome(key: string, height: number) {
     setChromeHeights(previous => Math.abs((previous[key] ?? 0) - height) < .5 ? previous : { ...previous, [key]: height });
   }
 
   function cancelResponse() {
+    stoppedAttempt.current = null; setStopped(false);
     responseAbort.current?.abort(); responseAbort.current = null; setPartial('');
     follow.current.threadId=null; follow.current.revision++;
     if (responseTimer.current !== null) clearTimeout(responseTimer.current);
     responseTimer.current = null; request.current = null; setPending(false); setFailed(false);
   }
+  function stopResponse() {
+    const attempt = request.current;
+    if (!attempt || attempt !== retryAttempt || attempt.status !== 'pending' || !responseAbort.current || threadRef.current?.id !== attempt.thread) return;
+    stoppedAttempt.current = { thread: attempt.thread, prompt: attempt.prompt };
+    request.current = null;
+    responseAbort.current.abort(); responseAbort.current = null;
+    setPending(false); setFailed(false); setStopped(true); setMessageError('');
+    AccessibilityInfo.announceForAccessibility('Response stopped. Any partial answer is incomplete.');
+  }
   function captureFollow() { follow.current.capture?.(); follow.current.revision++; }
   function prepareResponse(current: LocalThread, prompt: string) {
+    stoppedAttempt.current = null; setStopped(false);
     captureFollow();
     const attempt = { thread: current.id, prompt, status: 'pending' as 'pending' | 'failed', retryable: true };
     request.current = attempt; setPartial(''); setPending(true); setFailed(false);
@@ -165,6 +179,9 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
     prepareResponse(updated, prompt);
   }
   function retryResponse() {
+    if (!leaving.current && stoppedAttempt.current && stoppedAttempt.current === retryStopped && !request.current && threadRef.current?.id === retryStopped?.thread) {
+      prepareResponse(threadRef.current, retryStopped.prompt); return;
+    }
     if (leaving.current || request.current !== retryAttempt || request.current?.status !== 'failed' || !request.current.retryable || !threadRef.current || threadRef.current.id !== thread?.id) return;
     prepareResponse(threadRef.current, request.current.prompt);
   }
@@ -336,7 +353,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
             {fontError || assetError ? 'Unable to load GovAI. Please reload the app.' : 'Loading GovAI…'}
           </Text>
         </View> : <>
-          {thread ? <ChatConversation live={mode === 'authenticated'} key={thread.id} thread={thread} partial={partial} pending={pending} failed={failed} failureMessage={messageError} canRetry={retryAttempt?.retryable ?? false} onRetry={retryResponse} onEdit={editFailedResponse} follow={follow} /> : <View style={styles.landing}>
+          {thread ? <ChatConversation live={mode === 'authenticated'} key={thread.id} thread={thread} partial={partial} stopped={stopped} pending={pending} failed={failed} failureMessage={messageError} canRetry={stopped || (retryAttempt?.retryable ?? false)} onRetry={retryResponse} onEdit={editFailedResponse} follow={follow} /> : <View style={styles.landing}>
             <View style={styles.greeting}>
               <View style={styles.avatar} accessible accessibilityRole="image" accessibilityLabel="GovAI assistant illustration">
                 <Image source={chatHomeAssets.avatar} accessible={false} resizeMode="stretch" style={styles.avatarImage} />
@@ -358,7 +375,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
           <View ref={composer} testID="chat-composer" onLayout={event => measureChrome('composer',event.nativeEvent.layout.height)}>
             <ChatComposer inputRef={input} value={thread ? conversationDraft : draft}
               onChange={text => { if(leaving.current)return; if(threadRef.current)setConversationDraft(text);else setDraft(text); setMessageError(''); }}
-              onSend={sendMessage} blocked={menuVisible || failed} pending={pending || failed} live={mode === 'authenticated'} conversation={!!thread} error={failed ? '' : messageError} assets={chatHomeAssets}
+              onSend={sendMessage} onStop={mode === 'authenticated' && pending ? stopResponse : undefined} blocked={menuVisible || failed} pending={pending || failed} live={mode === 'authenticated'} conversation={!!thread} error={failed ? '' : messageError} assets={chatHomeAssets}
               onFocus={() => { focused.current = true; const metrics = Keyboard.metrics(); if(metrics)keyboardTop.current=metrics.screenY; scheduleVisibility(); }}
               onBlur={() => { focused.current=false; }} onLayout={scheduleVisibility} onContentSizeChange={scheduleVisibility} />
           </View>

@@ -181,3 +181,31 @@ def to_llm_error(error):
         llm_error = LLMError(f"LLM request failed: {summary}")
 
     return llm_error
+
+
+async def astream_llm(provider, messages, on_text, config=None):
+    """Cancellation propagates into the model HTTP await; cleanup closes the iterator."""
+    import anyio
+    iterator = None
+    text = ""
+    try:
+        iterator = provider.chat_model.astream(messages, config=config)
+        async for chunk in iterator:
+            value = str(chunk.text)
+            if not value:
+                continue
+            text += value
+            if len(text.encode("utf-8")) > 32768:
+                raise LLMError("The model answer exceeded the response limit")
+            on_text(text)
+    except Exception as error:
+        # asyncio.CancelledError is a BaseException and must never become an answer/error frame.
+        raise to_llm_error(error) from None
+    finally:
+        close = getattr(iterator, "aclose", None)
+        if close:
+            with anyio.move_on_after(2, shield=True):
+                await close()
+    if not text.strip():
+        raise LLMError("The model returned an empty answer")
+    return text.strip()

@@ -17,7 +17,7 @@ try {
   await until('Boolean(document.getElementById("chat-message"))', 'composer')
   await draft('First synthetic question'); await submit(); await submit()
   assert.equal(await evaluate('document.querySelector(".chat-composer").getAttribute("aria-busy")'), 'true')
-  assert.equal(await evaluate('document.querySelector(".chat-send").disabled'), true)
+  assert.equal(await evaluate('document.querySelector(".chat-send").getAttribute("aria-label")'), 'Stop response')
   await until('document.querySelectorAll(".chat-message.ai").length===1', 'success')
   assert.equal(await count('citizen'), 1)
   assert.equal(await evaluate('Boolean(document.querySelector(".chat-error button"))'), false)

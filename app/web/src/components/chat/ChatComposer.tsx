@@ -90,14 +90,17 @@ export function ChatComposer({ conversation, onSend }: {
       <button type="button" disabled aria-label="Microphone unavailable">
         <Icon collection="shell" name="mic" />
       </button>
-      <Button
+      {conversation.status === 'pending' ? <Button key="stop" type="button" className="chat-send" aria-label="Stop response" onClick={conversation.cancel}>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="4" y="4" width="10" height="10" rx="2" fill="currentColor" /></svg>
+      </Button> : <Button
+        key="send"
         type="submit"
         className="chat-send"
-        disabled={conversation.status === 'pending' || !conversation.draft.trim()}
+        disabled={!conversation.draft.trim()}
         aria-label="Send message"
       >
         <Icon collection="shell" name="send" />
-      </Button>
+      </Button>}
       <span id="chat-input-help" className="sr-only">
         Enter to send. Shift+Enter for a new line. Each request sends one message,
         not the conversation history.

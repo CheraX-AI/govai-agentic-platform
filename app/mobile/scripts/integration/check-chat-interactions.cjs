@@ -13,7 +13,7 @@ const hooks = {
 };
 const jsx = (type, props) => ({ type, props: props || {} });
 const native = Object.fromEntries(['Text','View','Image','Pressable','ScrollView','TextInput','ActivityIndicator'].map(name => [name, name]));
-Object.assign(native, { StyleSheet: { create: value => value }, Keyboard: { dismiss() {} }, Animated: { Value: class { setValue() {} stopAnimation() {} } } });
+Object.assign(native, { AccessibilityInfo: { announceForAccessibility() {} }, StyleSheet: { create: value => value }, Keyboard: { dismiss() {} }, Animated: { Value: class { setValue() {} stopAnimation() {} } } });
 const stubs = {
   react: hooks, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': native,
   'expo-font': { useFonts: () => [true] }, 'expo-status-bar': { StatusBar: 'StatusBar' },
@@ -102,6 +102,18 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   calls[9].resolve({answer:'Late final',sources:[]}); await settle();
   assert.equal(find(render(),'ChatConversation'),undefined);
 
+  // GA-265 Stop retains incomplete text, blocks stale replies and retries the same citizen turn.
+  sendQuestion('Stop native response'); calls[10].progress('Synthetic partial');
+  let stop=find(render(),'ChatComposer').props.onStop; assert.equal(typeof stop,'function');stop();stop();
+  conversation=find(render(),'ChatConversation');assert.equal(conversation.props.stopped,true);assert.equal(conversation.props.pending,false);assert.equal(conversation.props.partial,'Synthetic partial');assert.equal(calls[10].signal.aborted,true);
+  calls[10].progress('Late partial');calls[10].resolve({answer:'Late final',sources:[]});await settle();
+  conversation=find(render(),'ChatConversation');assert.equal(conversation.props.partial,'Synthetic partial');assert.equal(conversation.props.thread.messages.length,1);
+  conversation.props.onRetry();conversation.props.onRetry();assert.equal(calls.length,12);assert.equal(find(render(),'ChatConversation').props.thread.messages.length,1);
+  find(render(),'ChatComposer').props.onStop();sendQuestion('Question after Stop');assert.equal(calls.length,13);
+  calls[12].resolve({answer:'Completed after stop',sources:[]});await settle();
+  conversation=find(render(),'ChatConversation');assert.equal(conversation.props.stopped,false);assert.equal(conversation.props.thread.messages.length,3);
+  assert.equal(find(render(),'ChatComposer').props.onStop,undefined,'Stop absent after completion');
+
   // Exercise the actual native scrolling handlers with simulated geometry.
   const { ChatConversation } = load('components/ChatConversation');
   slots = []; let endCalls = 0;
@@ -122,6 +134,10 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   tree=flatten(ChatComposer({inputRef:{current:null},value:'',onChange(){},onSend(){},onFocus(){},onBlur(){},onLayout(){},onContentSizeChange(){},blocked:false,pending:false,conversation:true,error:'',assets:{plus:1,mic:1,send:1},live:true}));
   assert.equal(tree.find(node=>node.type==='ChatIcon'&&node.props.label==='Send message').props.disabled,true);
   assert.match(find(tree,'TextInput').props.accessibilityHint,/asks GovAI/);
+  let stopCount=0;
+  tree=flatten(ChatComposer({inputRef:{current:null},value:'',onChange(){},onSend(){},onStop(){stopCount++},onFocus(){},onBlur(){},onLayout(){},onContentSizeChange(){},blocked:false,pending:true,conversation:true,error:'',assets:{plus:1,mic:1,send:1},live:true}));
+  const stopTarget=tree.find(node=>node.props?.accessibilityLabel==='Stop response');assert.ok(stopTarget);assert.ok(stopTarget.props.style.minHeight>=48);stopTarget.props.onPress();assert.equal(stopCount,1);
+  assert.equal(tree.some(node=>node.props?.label==='Send message'),false);
   const { sendChat }=load('services/chatApi');
   await assert.rejects(sendChat('https://api.example.test','synthetic-access','Question',new AbortController().signal,async()=>Response.json({answer:'  ',sources:[]})),error=>error.status===502&&error.kind==='empty');
   const { responseCopyText }=load('services/messageTemplates');

@@ -5,7 +5,7 @@ import { languageFont } from '../services/messageTemplates';
 import { layout } from '../layout';
 import { AiResponse, CitizenMessage } from './ChatMessage';
 export type ChatFollowController = { threadId: number | null; revision: number; capture?: () => void };
-export function ChatConversation({ thread, partial, pending, failed, onRetry, onEdit, follow, live = false, canRetry = true, failureMessage }: { live?: boolean; partial?: string; thread: LocalThread; pending: boolean; failed: boolean; onRetry: () => void; onEdit?: () => void; canRetry?: boolean; failureMessage?: string; follow: RefObject<ChatFollowController> }) {
+export function ChatConversation({ thread, partial, stopped = false, pending, failed, onRetry, onEdit, follow, live = false, canRetry = true, failureMessage }: { live?: boolean; partial?: string; stopped?: boolean; thread: LocalThread; pending: boolean; failed: boolean; onRetry: () => void; onEdit?: () => void; canRetry?: boolean; failureMessage?: string; follow: RefObject<ChatFollowController> }) {
   const scroll = useRef<ScrollView>(null);
   const nearBottom = useRef(true);
   const [unseen, setUnseen] = useState(false);
@@ -63,8 +63,11 @@ export function ChatConversation({ thread, partial, pending, failed, onRetry, on
       }}>
       <View style={styles.date}><View style={styles.divider}/><Text style={styles.caption}>{live ? 'Today' : 'Today \u00b7 Local demo'}</Text><View style={styles.divider}/></View>
       {thread.messages.map(message => message.role==='citizen' ? <CitizenMessage key={message.id} message={message}/> : <AiResponse key={message.id} message={message}/>)}
-      {!!partial && <View accessibilityLabel="Incomplete GovAI response"><Text style={styles.caption}>{pending ? 'Response in progress â€” not yet complete' : 'Incomplete response â€” generation did not finish'}</Text><Text selectable style={[styles.body, { fontFamily: languageFont(partial) }]}>{partial}</Text></View>}
+      {!!partial && <View accessibilityLabel="Incomplete GovAI response"><Text style={styles.caption}>{pending ? 'Response in progress - not yet complete' : stopped ? 'Stopped - incomplete' : 'Incomplete response - generation did not finish'}</Text><Text selectable style={[styles.body, { fontFamily: languageFont(partial) }]}>{partial}</Text></View>}
       {pending && <View style={styles.loading} accessibilityLiveRegion="polite"><ActivityIndicator color="#a30f2d" accessibilityLabel="Preparing response" /><Text style={styles.body}>{live ? 'Preparing response...' : 'Preparing local mock response...'}</Text></View>}
+      {stopped && <View><Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>Response stopped. Any partial answer is incomplete.</Text>
+        {canRetry && <><Text style={styles.caption}>Retrying sends your question again. The earlier request may already have been processed.</Text><Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry stopped response" style={styles.action}><Text style={styles.actionText}>Retry</Text></Pressable></>}
+      </View>}
       {failed && <View style={styles.error}><Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.body}>{failureMessage || (live ? 'The response could not be retrieved. Your message is kept.' : 'The local mock response could not be prepared. Your message is kept.')}</Text>
         {canRetry && <><Text style={styles.caption}>{live ? 'Retrying sends your question again. The earlier request may already have been processed.' : 'Retry prepares the local sample again. No backend request is made.'}</Text><Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel={live ? 'Retry response' : 'Retry local mock response'} style={styles.action}><Text style={styles.actionText}>Retry</Text></Pressable></>}
         {onEdit && <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel="Edit failed question" style={styles.action}><Text style={styles.actionText}>Edit question</Text></Pressable>}

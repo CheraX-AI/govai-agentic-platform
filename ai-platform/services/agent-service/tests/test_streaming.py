@@ -28,6 +28,10 @@ class StreamingGraph:
         yield "custom", "answer"
         yield "updates", {"knowledge_agent": {"messages": [AIMessage(content="Synthetic answer")], "failure": None}}
 
+    async def astream(self, state, config, stream_mode):
+        for item in self.stream(state, config, stream_mode):
+            yield item
+
 def test_api_stream_and_service_auth():
     with make_client(StreamingGraph()) as client:
         assert client.post(CHAT_PATH, json={"message": "Synthetic question"}, headers={"Accept": STREAM_MEDIA}).status_code == 401

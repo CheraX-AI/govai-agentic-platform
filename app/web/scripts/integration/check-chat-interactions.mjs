@@ -66,6 +66,19 @@ chat.submit('New conversation'); assert.equal(calls[5].conversationId, undefined
 calls[5].reject(new ChatError(403, 'Not permitted')); await settle()
 chat = render(); assert.equal(chat.canRetry, false)
 
+// Stop before and after progress, repeated Stop, retry and subsequent messages.
+chat.submit('Stop this question'); chat = render(); chat.cancel(); chat.cancel()
+assert.equal(calls[6].signal.aborted, true); assert.equal(render().status, 'cancelled')
+assert.equal(render().canRetry, true); assert.equal(render().messages.at(-1).sender, 'citizen')
+calls[6].resolve({answer:'Late final',sources:[],conversationId:id}); await settle()
+assert.equal(render().messages.filter(m=>m.sender==='ai').length, 0)
+chat = render(); chat.retry(); chat.retry(); assert.equal(calls.length, 8)
+chat = render(); chat.cancel(); assert.equal(calls[7].signal.aborted,true)
+chat = render(); chat.submit('Next question'); assert.equal(calls.length,9)
+calls[8].resolve({answer:'Subsequent answer',sources:[],conversationId:id}); await settle()
+chat = render(); assert.equal(chat.status,'success'); assert.equal(chat.canRetry,false)
+chat.cancel(); assert.equal(render().status,'success','Stop after completion is a no-op')
+
 const fixture = JSON.parse(readFileSync(new URL('./template-contract.fixture.json', import.meta.url), 'utf8'))
 const copied = responseCopyText('Summary', fixture.presentation, fixture.sources)
 assert.ok(copied.includes(fixture.presentation.blocks.find(b => b.type === 'procedure').steps[0].detail))

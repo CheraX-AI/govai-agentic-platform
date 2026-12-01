@@ -14,7 +14,7 @@ from app.agents.knowledge_agent.prompts import (
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.agents.knowledge_agent.validation import clean_question
 from app.llm.exceptions import LLMError
-from app.llm.provider import invoke_llm, load_llm_provider, stream_llm
+from app.llm.provider import invoke_llm, load_llm_provider, stream_llm, astream_llm
 from app.tools.knowledge_rag_client import create_rag_client
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,40 @@ class KnowledgeAgent:
         self.log_answer(request_id, retrieved=len(sources))
 
         return answer
+
+    async def aanswer(self, question, request_id=None, on_text=None):
+        """Async streaming counterpart; same retrieval scope, prompts and citation policy."""
+        question = clean_question(question)
+        sources = await self.rag_client.aretrieve(
+            question, department_id=self.service_scope.department_id,
+            service_id=self.service_scope.service_id, request_id=request_id,
+        )
+        if not sources:
+            self.log_answer(request_id, retrieved=0)
+            return self.build_answer(INSUFFICIENT_INFORMATION_REPLY)
+        messages = build_rag_messages(question, sources, self.service_scope)
+        published = ""
+
+        def publish(raw):
+            nonlocal published
+            stable = re.sub(r"\s*\[[\d,\s]*$", "", raw)
+            cleaned = remove_citations(stable)
+            if not cleaned.startswith(published):
+                raise LLMError("Unstable partial answer")
+            delta = cleaned[len(published):]
+            if delta and (not published or len(delta.encode("utf-8")) >= 64):
+                if on_text:
+                    on_text(delta)
+                published = cleaned
+
+        raw = await astream_llm(self.provider, messages, publish, config=build_trace_config(self.service_scope))
+        answer_text = remove_citations(raw)
+        if not answer_text or not answer_text.startswith(published):
+            raise LLMError("Invalid completed answer")
+        if on_text and answer_text[len(published):]:
+            on_text(answer_text[len(published):])
+        self.log_answer(request_id, retrieved=len(sources))
+        return self.build_answer(answer_text)
 
     # Helper methods
 

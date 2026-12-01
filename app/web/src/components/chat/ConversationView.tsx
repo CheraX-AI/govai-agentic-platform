@@ -54,7 +54,7 @@ export function ConversationView({ conversation, showDate = true }: {
         ) : showDate && <p className="chat-date">Today</p>}
         {conversation.messages.map(message => <ChatMessage key={message.id} message={message} />)}
         {conversation.partial && <section className="chat-partial" aria-label="Incomplete GovAI response">
-          <p>{conversation.status === 'pending' ? 'Response in progress — not yet complete' : 'Incomplete response — generation did not finish'}</p>
+          <p>{conversation.status === 'pending' ? 'Response in progress — not yet complete' : conversation.status === 'cancelled' ? 'Stopped — incomplete' : 'Incomplete response — generation did not finish'}</p>
           <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{conversation.partial}</div>
         </section>}
         <div className="chat-feedback" role="status">
@@ -63,9 +63,13 @@ export function ConversationView({ conversation, showDate = true }: {
             : conversation.status === 'success'
               ? 'Reply received.'
               : conversation.status === 'cancelled'
-                ? 'Request cancelled. The remote model may still be processing it.'
+                ? 'Response stopped. Any partial answer is incomplete.'
                 : ''}
         </div>
+        {conversation.status === 'cancelled' && conversation.canRetry && <div className="chat-error">
+          <p>Your question is kept. Retrying sends it again; the earlier request may already have been processed.</p>
+          <button type="button" aria-label="Retry stopped response" onClick={conversation.retry}>Retry response</button>
+        </div>}
         {conversation.error && (
           <div className="chat-error">
             <p role="alert">{conversation.error.message}</p>
