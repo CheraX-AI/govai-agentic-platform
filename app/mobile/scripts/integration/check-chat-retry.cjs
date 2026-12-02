@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const ts = require('typescript');
 // Compile only the pure service modules in memory; never import native Expo modules.
 const modules = {};
@@ -10,7 +11,7 @@ function load(name) {
   const file = path.resolve(__dirname, '../../services', name + '.ts');
   const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const module = { exports: {} }; modules[name] = module;
-  new Function('require','module','exports', source)(id => load(id.replace('./','')), module, module.exports);
+  vm.compileFunction(source, ['require', 'module', 'exports'], { filename: file })(id => load(id.replace('./','')), module, module.exports);
   return module.exports;
 }
 

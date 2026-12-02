@@ -22,6 +22,7 @@ from app.conversations.store import open_conversation_store
 from app.deadline import BUDGET_HEADER, Deadline, budget_seconds
 from app.graph.constants import FAILURE_UNAVAILABLE
 from app.graph.workflow import build_graph
+from app.intent.router import create_intent_router
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import load_memory_settings
 from app.memory.encryption import build_key_ring, create_serializer
@@ -113,9 +114,10 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
 def build_graphs():
 
-    # One Knowledge Agent shared by both graphs
+    # One Knowledge Agent and one intent router shared by both graphs
     knowledge_agent = create_knowledge_agent()
-    graph = build_graph(knowledge_agent)
+    intent_router = create_intent_router()
+    graph = build_graph(knowledge_agent, intent_router=intent_router)
 
     # Memory is off when AGENT_MEMORY_DATABASE_URL is blank
     settings = load_memory_settings()
@@ -150,6 +152,7 @@ def build_graphs():
         create_summarizer(settings.summary_max_tokens),
         # The summary reads older turns from PostgreSQL through the conversation service
         turn_source=conversations,
+        intent_router=intent_router,
     )
     logger.info("conversation memory is on", extra={"max_turns": settings.max_turns})
 
@@ -299,6 +302,7 @@ def log_finished(request_id, result, deadline):
         extra={
             "request_id": request_id,
             "failure": result.get("failure"),
+            "intent": result.get("intent"),
             "total_ms": deadline.total_ms(),
             "steps_ms": dict(deadline.timings),
         },

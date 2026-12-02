@@ -7,8 +7,9 @@ which it reaches through the knowledge service's internal retrieval API.
 ```text
 core-service (Go) ── POST /api/v1/chat ──► app/api (FastAPI)
 Client (Chainlit chat, LangGraph Studio)         │
-   └─► graph: knowledge_agent node ◄─────────────┘
-         └─► KnowledgeAgent
+   └─► graph: intent node ◄──────────────────────┘
+         ├─ chat or unclear message ─► short reply or clarifying question (no RAG)
+         └─ service request ─► knowledge_agent node ─► KnowledgeAgent
          ├─ KnowledgeRagClient ── POST /api/v1/retrieve ──► knowledge-service (RAG)
          ├─ RAG prompt with the numbered chunks
          └─ Azure OpenAI chat model ─► answer (sources are not shown)
@@ -28,7 +29,10 @@ agent-service/
 │   │   └── config.py               # AGENT_API_AUTH_MODE and AGENT_API_TOKEN read from .env
 │   ├── graph/
 │   │   ├── constants.py            # Node names, citizen replies, and failure codes
-│   │   └── workflow.py             # AgentState, ContextUpdateNode, KnowledgeAgentNode, SummarizeNode, RememberNode, build_graph(), create_graph()
+│   │   └── workflow.py             # AgentState, IntentNode, ContextUpdateNode, KnowledgeAgentNode, SummarizeNode, RememberNode, build_graph(), create_graph()
+│   ├── intent/
+│   │   ├── models.py               # IntentDecision: chat, clarify or service_request, and the checks on its reply
+│   │   └── router.py               # IntentRouter: one small LLM call per message for the intent, and the reply for chat or clarify
 │   ├── context/
 │   │   ├── models.py               # ConversationContext, ContextUpdate, merge rules (topic changes, corrections)
 │   │   ├── extractor.py            # ContextExtractor: one small LLM call per message for the context update and the search query
@@ -215,7 +219,7 @@ Add these to `agent-service/.env` (all required, no defaults):
 
    Or run everything in Docker, see [Run with Docker](#run-with-docker).
 
-Every question is one LangSmith trace: the graph run, the `knowledge_rag_retrieve`
+Every question is one LangSmith trace: the graph run, the `intent` call, the `knowledge_rag_retrieve`
 retriever step (the chunks used), and the `knowledge_agent_answer` Azure OpenAI call.
 
 ### Use in code
@@ -239,9 +243,11 @@ The graph never shows internal errors. The details are logged with the request I
 
 | Situation | Reply |
 | --- | --- |
-| Only a greeting, thanks or "ok" (e.g. "Hi", "Ayubowan", "ස්තූතියි", "நன்றி") | A fixed friendly reply in the same language; no documents or model call |
+| A greeting, thanks or small talk (e.g. "Hi", "Ayubowan", "ස්තූතියි", "நன்றி") | The intent node's short reply in the same language; no documents and no answer call |
+| A request too vague to tell what the citizen wants, e.g. "I need help" | The intent node asks one clarifying question; no documents |
 | Documents found | The answer, without naming the documents |
-| Not about government services, or no matching documents | The model decides, following `SYSTEM_PROMPT` |
+| A government service the documents do not cover | The model says GovAI has no official information on it yet and points to the relevant authority; it never answers from its own knowledge |
+| Not about government services | The model declines and redirects to government services, following `SYSTEM_PROMPT` |
 | Knowledge service down or timed out (`KnowledgeServiceUnavailableError`) | "The GovAI assistant is temporarily unavailable. Please try again in a few moments." |
 | Azure OpenAI failed (`LLMError` subclasses) | The same message |
 | Empty or too long question | A reply that says how to ask (the knowledge service is not called) |
@@ -444,6 +450,18 @@ Both stores are tables in the PostgreSQL database `govai_agent`. Redis is not us
   bounded and no turn is lost: later turns summarize them, one batch per turn. The Knowledge Agent
   gets the summary in its system message, as data. A new topic keeps the summary.
 - **Future work.** Summarizing asynchronously, after the reply, so the citizen never waits for it.
+- **Intent.** Every message first goes to the intent node: one small LLM call with the same
+  `LLM_MODEL`, its own client (150 output tokens, a 3-second timeout, no retry) and a compact
+  prompt (version `intent-v1`). It gets the context's service and intent, the previous question
+  and the last 300 characters of the previous reply (emails and long digit runs removed), and the
+  newest message. `chat` (greetings, thanks, "who are you") gets a short natural reply and
+  `clarify` (it cannot tell what the citizen wants) gets one clarifying question; both skip the
+  context call, the search and the answer call, and are saved as answered turns, with the context
+  left as it was. `service_request`, including follow-ups, goes to the workflow below unchanged.
+  The node never states service facts: a reply over 400 characters or holding a number or a link
+  is rejected, and the message goes to the workflow instead, whose answers come from the documents.
+  A failed or invalid call, less than 12 seconds left, or an empty or too long message also goes
+  to the workflow. Logs and traces get only the intent label. Without memory the node still runs.
 - **Conversation context.** Before each answer a small LLM call (only the previous context, the
   citizen's previous question (at most 200 characters, emails and long digit runs removed) and the
   newest message, never the chat) updates the active service, the intent and up to 6 task details;
@@ -690,7 +708,7 @@ pytest
 | `tests/test_knowledge_agent.py` | Nothing (fake RAG client and chat model) |
 | `tests/test_workflow.py`, `test_api.py`, `test_conversation_service.py` | Nothing (fake Knowledge Agent and store, in-memory checkpointer) |
 | `tests/test_request_deadline.py` | Nothing (fake clock, fake transports, a local socket that never answers) |
-| `tests/test_conversation_context.py` | Nothing (fake chat model) |
+| `tests/test_conversation_context.py`, `test_intent_router.py` | Nothing (fake chat model) |
 | `tests/test_memory_window.py`, `test_memory_encryption.py`, `test_memory_config.py` | Nothing |
 | `tests/test_llm_live.py` | `AZURE_OPENAI_*` and the `LLM_*` settings in `.env`, and internet |
 | `tests/test_rag_live.py` | The above, the `KNOWLEDGE_*` settings, and the knowledge service running |

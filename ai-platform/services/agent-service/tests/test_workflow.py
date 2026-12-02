@@ -15,12 +15,15 @@ from app.graph.constants import (
     CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
+    INTENT_NODE,
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
     SUMMARIZE_NODE,
 )
 from app.deadline import Deadline
 from app.graph.workflow import build_graph
+from app.intent.models import INTENT_CHAT, INTENT_CLARIFY, INTENT_SERVICE_REQUEST, IntentDecision
+from app.intent.router import INTENT_TIMEOUT_SECONDS, IntentError
 from app.llm.exceptions import LLMTimeoutError
 from app.memory.config import DEFAULT_MAX_TURNS
 from app.memory.errors import MemoryUnavailableError
@@ -1114,3 +1117,224 @@ def test_question_the_search_refuses_gets_advice_not_unavailable():
 
     assert result["failure"] == FAILURE_INVALID_QUESTION
     assert result["reply"].content == INVALID_QUESTION_REPLY
+
+
+# Intent
+
+class FakeIntentRouter:
+    """Returns the scripted decision for each message (a service request by default; an exception is raised), and records each call."""
+
+    def __init__(self, decisions):
+
+        self.decisions = decisions
+        self.calls = []
+
+    def decide(self, question, context=None, previous_question=None, previous_reply=None, timeout=None):
+
+        self.calls.append({
+            "question": question,
+            "context": context,
+            "previous_question": previous_question,
+            "previous_reply": previous_reply,
+            "timeout": timeout,
+        })
+        decision = self.decisions.get(question, {"intent": INTENT_SERVICE_REQUEST})
+        if isinstance(decision, Exception):
+            raise decision
+
+        return IntentDecision(**decision)
+
+
+GREETING_REPLY = "Hello! How can I help you with government services today?"
+THANKS_REPLY = "You're welcome! Let me know if you need anything else."
+CLARIFY_REPLY = "Which service do you need help with?"
+
+INTENT_DECISIONS = {
+    "Hello!": {"intent": INTENT_CHAT, "reply": GREETING_REPLY},
+    "Thanks!": {"intent": INTENT_CHAT, "reply": THANKS_REPLY},
+    "I need help": {"intent": INTENT_CLARIFY, "reply": CLARIFY_REPLY},
+}
+
+
+def intent_graph(agent, decisions=INTENT_DECISIONS, saver=None, max_turns=DEFAULT_MAX_TURNS):
+
+    # A remembering graph with the intent and context nodes
+    router = FakeIntentRouter(decisions)
+    extractor = FakeContextExtractor(PASSPORT_UPDATES)
+    graph = build_graph(
+        agent,
+        saver if saver is not None else memory_saver(),
+        max_turns,
+        context_extractor=extractor,
+        intent_router=router,
+    )
+
+    return graph, router, extractor
+
+
+def test_intent_node_is_added_only_with_a_router():
+
+    assert INTENT_NODE not in build_graph(FakeKnowledgeAgent(), memory_saver()).get_graph().nodes
+    assert INTENT_NODE in intent_graph(FakeKnowledgeAgent())[0].get_graph().nodes
+    assert INTENT_NODE in build_graph(FakeKnowledgeAgent(), intent_router=FakeIntentRouter({})).get_graph().nodes
+
+
+def test_chat_is_answered_without_context_search_or_answer_call():
+
+    agent = FakeKnowledgeAgent()
+    graph, router, extractor = intent_graph(agent)
+
+    result = ask_in(graph, "c1", "Hello!")
+
+    assert result["reply"].content == GREETING_REPLY
+    assert result["intent"] == INTENT_CHAT
+    assert result["failure"] is None
+    assert result["knowledge_answer"] is None
+    assert len(router.calls) == 1
+    assert extractor.calls == []
+    assert agent.calls == []
+
+
+def test_clarify_asks_its_question_without_context_search_or_answer_call():
+
+    agent = FakeKnowledgeAgent()
+    graph, _, extractor = intent_graph(agent)
+
+    result = ask_in(graph, "c1", "I need help")
+
+    assert result["reply"].content == CLARIFY_REPLY
+    assert result["intent"] == INTENT_CLARIFY
+    assert extractor.calls == []
+    assert agent.calls == []
+
+
+def test_service_request_runs_the_existing_workflow():
+
+    agent = FakeKnowledgeAgent()
+    graph, _, extractor = intent_graph(agent)
+
+    result = ask_in(graph, "c1", "How do I renew my passport?")
+
+    assert result["intent"] == INTENT_SERVICE_REQUEST
+    assert result["reply"].content == "Answer to: How do I renew my passport?"
+    assert len(extractor.calls) == 1
+    assert len(agent.calls) == 1
+
+
+def test_chat_turn_is_remembered_and_the_context_is_kept():
+
+    agent = FakeKnowledgeAgent()
+    graph, _, _ = intent_graph(agent)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "Thanks!")
+    ask_in(graph, "c1", "What does it cost for a child?")
+
+    assert remembered(graph, "c1")[2:4] == ["Thanks!", THANKS_REPLY]
+    assert agent.calls[1]["context"].active_service == "passport renewal"
+    assert [message.content for message in agent.calls[1]["history"]][2:] == ["Thanks!", THANKS_REPLY]
+
+
+def test_answer_to_a_clarifying_question_reaches_the_workflow_with_the_clarification():
+
+    agent = FakeKnowledgeAgent()
+    graph, router, _ = intent_graph(agent)
+
+    ask_in(graph, "c1", "I need help")
+    ask_in(graph, "c1", "How do I renew my passport?")
+
+    assert router.calls[1]["previous_question"] == "I need help"
+    assert router.calls[1]["previous_reply"] == CLARIFY_REPLY
+    assert [message.content for message in agent.calls[0]["history"]] == ["I need help", CLARIFY_REPLY]
+
+
+def test_router_gets_the_conversation_context():
+
+    graph, router, _ = intent_graph(FakeKnowledgeAgent())
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "Thanks!")
+
+    assert router.calls[0]["context"] is None
+    assert router.calls[1]["context"]["active_service"] == "passport renewal"
+
+
+@pytest.mark.parametrize("error", [LLMTimeoutError("Azure OpenAI did not respond in time"), IntentError("invalid")])
+def test_failed_intent_call_falls_back_to_the_workflow(error):
+
+    agent = FakeKnowledgeAgent()
+    graph, _, _ = intent_graph(agent, decisions={"Hello!": error})
+
+    result = ask_in(graph, "c1", "Hello!")
+
+    assert result["intent"] == INTENT_SERVICE_REQUEST
+    assert result["reply"].content == "Answer to: Hello!"
+    assert result["failure"] is None
+    assert len(agent.calls) == 1
+
+
+def test_intent_is_skipped_when_short_of_time():
+
+    agent = FakeKnowledgeAgent()
+    graph, router, _ = intent_graph(agent)
+
+    result = ask_with_deadline(graph, "c1", "Hello!", 10)
+
+    assert router.calls == []
+    assert result["reply"].content == "Answer to: Hello!"
+
+
+def test_intent_call_gets_its_own_timeout_when_there_is_time():
+
+    graph, router, _ = intent_graph(FakeKnowledgeAgent())
+
+    ask_with_deadline(graph, "c1", "Hello!", 25)
+
+    assert router.calls[0]["timeout"] == INTENT_TIMEOUT_SECONDS
+
+
+def test_empty_message_makes_no_intent_call_and_gets_advice():
+
+    # The fake agent raises like the real one, which checks the question first
+    graph, router, _ = intent_graph(FakeKnowledgeAgent(error=InvalidQuestionError(EMPTY_QUESTION_REPLY)))
+
+    result = ask_in(graph, "c1", "   ")
+
+    assert router.calls == []
+    assert result["reply"].content == EMPTY_QUESTION_REPLY
+    assert result["failure"] == FAILURE_INVALID_QUESTION
+
+
+def test_chat_without_memory_is_answered_by_the_intent_node():
+
+    agent = FakeKnowledgeAgent()
+    graph = build_graph(agent, intent_router=FakeIntentRouter(INTENT_DECISIONS))
+
+    result = ask(graph, "Hello!")
+
+    assert result["reply"].content == GREETING_REPLY
+    assert agent.calls == []
+
+
+def test_chat_turns_are_trimmed_like_any_turn():
+
+    graph, _, _ = intent_graph(FakeKnowledgeAgent(), max_turns=2)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "Thanks!")
+    ask_in(graph, "c1", "Hello!")
+
+    assert remembered(graph, "c1") == ["Thanks!", THANKS_REPLY, "Hello!", GREETING_REPLY]
+
+
+def test_chat_reply_is_stored_encrypted():
+
+    saver = memory_saver()
+    graph, _, _ = intent_graph(FakeKnowledgeAgent(), saver=saver)
+
+    ask_in(graph, "c1", "Hello!")
+
+    stored = saver.stored_bytes()
+    assert stored
+    for value in stored:
+        assert b"government services today" not in value

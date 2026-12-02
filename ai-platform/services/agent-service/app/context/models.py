@@ -36,7 +36,7 @@ PERSONAL_KEY_WORDS = {"name", "nic", "phone", "mobile", "email", "address", "bir
 PERSONAL_VALUE_PATTERN = re.compile(r"@|\d{5,}")
 
 # Personal details inside free text (an email address, or a run of 5 or more digits), removed from the summary
-PERSONAL_TEXT_PATTERN = re.compile(r"\S+@\S+|\d{5,}")
+PERSONAL_TEXT_PATTERN = re.compile(r"[^\s@]+@\S+|\d{5,}")
 REMOVED_TEXT = "[removed]"
 
 # The longest rewritten search query, far below the knowledge service's 1000 characters
