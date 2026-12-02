@@ -2,7 +2,7 @@ package validation
 
 import contract "github.com/CheraX-AI/govai-agentic-platform/backend/pkg/notificationcontract"
 
-// DecodeEvent checks payload and broker routing before future persistence.
+// DecodeEvent checks payload and broker routing before persistence.
 
 func DecodeEvent(body []byte, issuer, routingKey, queue string) (contract.Event, error) {
 	event, err := contract.Decode(body, issuer)

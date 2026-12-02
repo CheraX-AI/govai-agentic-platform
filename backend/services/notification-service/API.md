@@ -1,8 +1,8 @@
 # Citizen notification API checkpoint (GA-270)
 
-The handlers and storage interfaces are implemented and locally testable. They
-are not registered by the current foundation application: production persistence,
-verified TLS runtime configuration and web BFF integration are still pending.
+The handlers, PostgreSQL adapters and runtime registration are implemented and
+locally testable. Runtime registration is available through the explicit
+citizen API flag with verified TLS. Auth-service supplies the browser session proxy.
 Do not present the current health-only container as a deployed citizen API.
 
 ## Structure
@@ -31,9 +31,10 @@ Authenticated responses use no-store caching policy. Errors expose codes only,
 never database/provider messages. Each storage operation has a three-second bound.
 
 Mobile callers use their access token. Web browser tokens must remain server-side
-in the existing BFF; do not add browser token storage. Teammates must wire a
-notification BFF proxy with its normal session/CSRF protections and approved
-token client. This checkpoint does not trust cookies directly or add CORS origins.
+in the existing BFF. POST /api/v1/web/notifications forwards list/count/read/channel
+actions after the existing session, exact Origin and CSRF checks. Configure its
+fixed HTTPS upstream using WEB_NOTIFICATIONS_* settings. This API independently
+verifies the forwarded token and never trusts cookies or subject headers directly.
 
 ## Endpoints
 
@@ -88,12 +89,10 @@ API/schema extension. This checkpoint covers the global email/in-app choices.
 
 ## GA-208 storage handoff
 
-Implement the interfaces against the agreed migration schema, without direct auth
-or Keycloak table reads. Do not use the in-memory test fixture in the application.
-Agree first-use preference defaults with the database owner; the handler does not
-invent missing rows or overwrite defaults during a GET. Add indexes for owner and
-(created_at,id) order, plus unread queries. SQL must include BOTH owner components
-in list/count/read/preference operations and all cursor continuation predicates.
+GA-208 provides PostgreSQL-backed inbox and preferences stores. Owner, page and
+unread queries are indexed. List, read, count and preference operations include
+both issuer and subject. First-use defaults are in-app on and email off. See the
+[database setup and restore guide](../../../infrastructure/postgres/notification/README.md).
 
 Register the handlers on the foundation router only after real adapters, JWT/TLS
 configuration and database readiness checks are wired. Keep readiness false until

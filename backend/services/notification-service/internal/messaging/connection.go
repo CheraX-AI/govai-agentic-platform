@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/notifications"
+
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -21,6 +23,7 @@ type Settings struct {
 	CAFile           string
 	SecurityPrefetch int
 	NormalPrefetch   int
+	Processor        *notifications.Processor
 }
 
 type Client struct {
@@ -31,6 +34,7 @@ type Client struct {
 	connection *amqp.Connection
 	security   *amqp.Channel
 	normal     *amqp.Channel
+	processing bool
 }
 
 // New checks TLS settings before starting the connection supervisor.
@@ -83,7 +87,18 @@ func (c *Client) Run(ctx context.Context) {
 		}
 
 		delay = time.Second
-		c.logger.Info("notification broker connected", "processing_enabled", false)
+		c.logger.Info(
+			"notification broker connected",
+			"processing_enabled",
+			c.settings.Processor != nil,
+		)
+		if c.settings.Processor != nil {
+			c.consumeSession(ctx, connection)
+			if ctx.Err() == nil {
+				pause(ctx, delay)
+			}
+			continue
+		}
 		closed := connection.NotifyClose(make(chan *amqp.Error, 1))
 		c.mu.RLock()
 		securityClosed := c.security.NotifyClose(make(chan *amqp.Error, 1))
@@ -106,16 +121,21 @@ func (c *Client) Run(ctx context.Context) {
 }
 
 func (c *Client) connect(ctx context.Context) (*amqp.Connection, error) {
+	handshake, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var socket net.Conn
+	var stop func() bool
 	dial := func(network, address string) (net.Conn, error) {
 		dialer := net.Dialer{Timeout: 5 * time.Second}
-		connection, err := dialer.DialContext(ctx, network, address)
+		connection, err := dialer.DialContext(handshake, network, address)
 		if err != nil {
 			return nil, ErrConnection
 		}
-		if err = connection.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
-			_ = connection.Close()
-			return nil, ErrConnection
-		}
+		socket = connection
+
+		// Closing the socket bounds cancellation even if the AMQP library resets deadlines.
+
+		stop = context.AfterFunc(handshake, func() { _ = connection.Close() })
 		return connection, nil
 	}
 	connection, err := amqp.DialConfig(c.settings.URL, amqp.Config{
@@ -124,7 +144,13 @@ func (c *Client) connect(ctx context.Context) (*amqp.Connection, error) {
 		TLSClientConfig: c.tls,
 		Properties:      amqp.Table{"connection_name": "govai-notification-foundation"},
 	})
-	if err != nil {
+	if stop != nil {
+		stop()
+	}
+	if err != nil || handshake.Err() != nil {
+		if socket != nil {
+			_ = socket.Close()
+		}
 		return nil, ErrConnection
 	}
 	security, normal, err := c.channels(connection)
@@ -151,7 +177,7 @@ func (c *Client) channels(connection *amqp.Connection) (
 		return nil, nil, ErrConnection
 	}
 
-	// Each lane has its own prefetch budget for the future durable consumers.
+	// Each lane has its own prefetch budget and serial durable processor.
 
 	if security.Qos(c.settings.SecurityPrefetch, 0, false) != nil ||
 		normal.Qos(c.settings.NormalPrefetch, 0, false) != nil {
@@ -166,6 +192,7 @@ func (c *Client) disconnect() {
 	c.mu.Lock()
 	connection := c.connection
 	c.connection, c.security, c.normal = nil, nil, nil
+	c.processing = false
 	c.mu.Unlock()
 	if connection != nil {
 		_ = connection.Close()

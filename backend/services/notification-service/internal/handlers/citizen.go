@@ -17,7 +17,7 @@ type citizenAPI struct {
 }
 
 // RegisterCitizenRoutes requires a real JWT verifier and both storage adapters.
-// The foundation does not call this until persistent storage is integrated.
+// Runtime mounts these routes only with persistent storage and HTTPS enabled.
 
 func RegisterCitizenRoutes(
 	router *gin.Engine, verifier *authn.Verifier,
