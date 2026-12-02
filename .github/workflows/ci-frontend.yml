@@ -49,6 +49,9 @@ jobs:
           node scripts/check-session-activity.mjs
           node scripts/integration/check-chat-api.mjs
           node scripts/integration/check-conversation-id.mjs
+          node scripts/integration/check-web-auth-api.mjs
+          node scripts/integration/check-recovery-api.mjs
+          node scripts/integration/check-reset-api.mjs
           
       - name: Production build
         env:
