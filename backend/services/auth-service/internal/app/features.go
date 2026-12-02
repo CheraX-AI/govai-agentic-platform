@@ -12,6 +12,7 @@ import (
 )
 
 // features holds the HTTP handler of each enabled feature; nil means disabled.
+
 type features struct {
 	registration *handler.RegistrationHandler
 	login        *handler.LoginHandler
@@ -22,7 +23,10 @@ type features struct {
 }
 
 // buildFeatures builds each enabled feature with its dependencies.
-func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool, store *postgres.Store) (features, error) {
+
+func (a *App) buildFeatures(
+	ctx context.Context, cfg Config, pool *pgxpool.Pool, store *postgres.Store,
+) (features, error) {
 	var f features
 
 	identifiers, err := a.nicLogin(cfg, store)
@@ -69,7 +73,9 @@ func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool,
 			fenceKeys = append(fenceKeys, cfg.Recovery.FenceKey)
 		}
 
-		web, closeWeb, err := wiring.WebWithIdentifiers(ctx, cfg.Web, pool, store, identifiers, fenceKeys...)
+		web, closeWeb, err := wiring.WebWithIdentifiers(
+			ctx, cfg.Web, pool, store, identifiers, fenceKeys...,
+		)
 		if err != nil {
 			return f, err
 		}
@@ -86,8 +92,16 @@ func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool,
 
 	a.onClose(closeChat)
 
+	closeNotifications, err := wiring.WebNotifications(cfg.WebNotifications, f.web)
+	if err != nil {
+		return f, err
+	}
+	a.onClose(closeNotifications)
+
 	if cfg.Recovery.Enabled {
-		recovery, closeRecovery, err := wiring.Recovery(ctx, cfg.Recovery, cfg.Registration, cfg.Web, pool, store)
+		recovery, closeRecovery, err := wiring.Recovery(
+			ctx, cfg.Recovery, cfg.Registration, cfg.Web, pool, store,
+		)
 		if err != nil {
 			return f, err
 		}
@@ -102,6 +116,7 @@ func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool,
 
 // nicLogin lets users log in with their NIC when registration and a login feature are on.
 // Every feature must use the same Keycloak realm, or startup stops.
+
 func (a *App) nicLogin(cfg Config, store *postgres.Store) (login.IdentifierResolver, error) {
 	if !cfg.Registration.Enabled || (!cfg.Login.Enabled && !cfg.Web.Enabled) {
 		return nil, nil

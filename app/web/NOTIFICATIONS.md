@@ -16,7 +16,8 @@ Protected routes:
 The existing cookie-session guard still controls both pages. Notification state
 is held in memory under a provider keyed to the authenticated citizen, and is
 discarded when the guard unmounts or identity changes. No browser token storage,
-new authentication scheme, backend changes or new frontend packages are added.
+new authentication scheme or new frontend packages are added. Backend wiring uses
+the same session and CSRF boundary as the existing chat gateway.
 
 ## Where to edit
 
@@ -26,8 +27,8 @@ new authentication scheme, backend changes or new frontend packages are added.
 - src/styles/notifications.css: spacing, responsive sizing, notification colors
   and heading typography. Shared brand/fonts still come from index.css.
 - src/notifications/: shared types, request lifecycle and provider state.
-- src/services/notificationService.ts: production service boundary, currently
-  unavailable until the browser BFF contract and persistent runtime are ready.
+- src/services/notificationService.ts: cookie/CSRF transport to the auth-service
+  session gateway, with validated responses and cancellation.
 - src/dev/NotificationsPreview.tsx: separate development-only sample screen.
 
 Data flow: protected session -> owner-keyed NotificationProvider -> service methods
@@ -37,12 +38,12 @@ ignored when stale. Message text is rendered as React text, never injected HTML.
 
 ## Honest integration boundary
 
-The default production service currently reports unavailable and sends no guessed
-HTTP requests. No sample data is installed into the signed-in UI. The bearer-only
-GA-270 handlers are not a browser BFF; do not expose access tokens to make them
-work. Replace the service with an approved HttpOnly-cookie/CSRF BFF adapter when
-its endpoints are available. Validate response shapes, timestamps, page bounds,
-error/status behavior and cursor progression at that boundary.
+The production service calls POST /api/v1/web/notifications using the existing
+auth URL, HttpOnly session cookie, tab-owned CSRF and session coordination.
+Actions are list, unread, read, preferences and save_preferences. Tokens remain
+server-side; responses are validated and mutations are not automatically retried.
+Requests never fall back to sample data. An unavailable or disabled upstream shows
+an error without claiming a saved read state or preference.
 
 The service interface matches list/count/read/channel operations. Rendering does
 not supply issuer/subject selectors. Backend owner isolation, persisted read state,
@@ -71,8 +72,8 @@ API requests. They are not evidence of live authentication or notification flow.
 
 ## Handoff
 
-Live acceptance belongs to the assigned teammates after the real adapters and
-runtime are connected. Check two citizens, logout/re-login, stale request cleanup,
+Live acceptance belongs to the assigned teammates after the reviewed adapters and
+runtime are deployed and configured. Check two citizens, logout/re-login, stale request cleanup,
 read/count consistency, preference opt-out and mandatory alerts, pagination,
 expired sessions, CSRF, database outages and responsive/keyboard use. The separate
 native mobile app and custom admin monitoring dashboard are outside this change.

@@ -163,6 +163,9 @@ func NewRouter(options RouterOptions) *gin.Engine {
 
 	health := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) }
 	if web := options.WebSessions; web != nil {
+		if web.notifications != nil {
+			router.POST("/api/v1/web/notifications", web.Notifications)
+		}
 		if web.chat != nil {
 			router.POST("/api/v1/web/chat", web.Chat)
 		}
@@ -209,9 +212,13 @@ func NewRouter(options RouterOptions) *gin.Engine {
 		})
 	}
 
-	router.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "route not found"}) })
+	router.NoRoute(func(c *gin.Context) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "route not found"})
+	})
 	router.NoMethod(
-		func(c *gin.Context) { c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"}) },
+		func(c *gin.Context) {
+			c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
+		},
 	)
 	return router
 }

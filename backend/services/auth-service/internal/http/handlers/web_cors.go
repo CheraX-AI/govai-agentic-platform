@@ -7,6 +7,9 @@ import (
 )
 
 func (h *WebSessionHandler) isPath(path string) bool {
+	if path == "/api/v1/web/notifications" {
+		return h.notifications != nil
+	}
 	if path == "/api/v1/web/chat" {
 		return h.chat != nil
 	}

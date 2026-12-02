@@ -4,7 +4,7 @@ import { notificationService } from '../src/services/notificationService.ts'
 import { dayGroup, relativeTime } from '../src/notifications/presentation.ts'
 import { allowedReturn } from '../src/routing/routes.ts'
 
-// Verify preview mutations and production fallback without real accounts or APIs.
+// Verify preview mutations and rejection of an unowned browser session without live APIs.
 
 let requests = 0
 const originalFetch = globalThis.fetch
@@ -37,7 +37,7 @@ try {
   await assert.rejects(loading, { name: 'AbortError' })
   await assert.rejects(notificationService.list(null, signal))
   await assert.rejects(notificationService.markRead(id, signal))
-  assert.equal(requests, 0, 'No synthetic service or unavailable adapter calls a real API')
+  assert.equal(requests, 0, 'Preview and unowned sessions do not call a live API')
 } finally { globalThis.fetch = originalFetch }
 
 const noon = new Date(2026, 10, 27, 12)

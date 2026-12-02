@@ -27,15 +27,19 @@ type WebSessionService interface {
 }
 
 type WebSessionHandler struct {
-	service      WebSessionService
-	limiter      RegistrationLimiter
-	loginLimiter RegistrationLimiter
-	origin       string
-	chat         *webChat
+	service       WebSessionService
+	limiter       RegistrationLimiter
+	loginLimiter  RegistrationLimiter
+	origin        string
+	chat          *webChat
+	notifications *webNotifications
 }
 
 // NewWebSessionHandler binds browser requests to an approved origin.
-func NewWebSessionHandler(s WebSessionService, l RegistrationLimiter, origin string) (*WebSessionHandler, error) {
+
+func NewWebSessionHandler(
+	s WebSessionService, l RegistrationLimiter, origin string,
+) (*WebSessionHandler, error) {
 	u, err := url.Parse(origin)
 	if s == nil ||
 		l == nil ||
@@ -55,6 +59,7 @@ func NewWebSessionHandler(s WebSessionService, l RegistrationLimiter, origin str
 }
 
 // SetLoginLimiter is configuration-only and must be called before serving.
+
 func (h *WebSessionHandler) SetLoginLimiter(l RegistrationLimiter) {
 	if l != nil {
 		h.loginLimiter = l
@@ -112,7 +117,10 @@ func clearWebCookie(c *gin.Context) {
 // begin supplies security policy and a bounded source/concurrency permit to all
 // browser handlers. A missing Origin is allowed only for reads with a custom
 // header; cross-origin scripts must pass the separate exact CORS allowlist.
-func (h *WebSessionHandler) begin(c *gin.Context, write bool, isLogin ...bool) (context.Context, func(), bool) {
+
+func (h *WebSessionHandler) begin(
+	c *gin.Context, write bool, isLogin ...bool,
+) (context.Context, func(), bool) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
 	c.Header("X-Content-Type-Options", "nosniff")
@@ -184,6 +192,7 @@ func (h *WebSessionHandler) begin(c *gin.Context, write bool, isLogin ...bool) (
 }
 
 // Login starts a browser session and sets its secure cookie.
+
 func (h *WebSessionHandler) Login(c *gin.Context) {
 	ctx, done, ok := h.begin(c, true, true)
 	if !ok {
@@ -191,7 +200,9 @@ func (h *WebSessionHandler) Login(c *gin.Context) {
 	}
 
 	defer done()
+
 	// Existing sessions must be explicitly logged out before switching accounts.
+
 	for _, cookie := range c.Request.Cookies() {
 		if cookie.Name == WebSessionCookie {
 			webFail(c, 409, "logout_required")
@@ -219,7 +230,8 @@ func (h *WebSessionHandler) Login(c *gin.Context) {
 
 	controller := http.NewResponseController(c.Writer)
 	deadline, _ := ctx.Deadline()
-	if err = controller.SetReadDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	if err = controller.SetReadDeadline(deadline); err != nil &&
+		!errors.Is(err, http.ErrNotSupported) {
 		webFail(c, 503, "session_unavailable")
 		return
 	}
@@ -295,6 +307,7 @@ func (h *WebSessionHandler) Login(c *gin.Context) {
 }
 
 // Check returns the current browser session state.
+
 func (h *WebSessionHandler) Check(c *gin.Context) {
 	ctx, done, ok := h.begin(c, false)
 	if !ok {
@@ -328,6 +341,7 @@ func (h *WebSessionHandler) Check(c *gin.Context) {
 }
 
 // CSRF returns the current session request token.
+
 func (h *WebSessionHandler) CSRF(c *gin.Context) {
 	ctx, done, ok := h.begin(c, false)
 	if !ok {
@@ -360,12 +374,15 @@ func (h *WebSessionHandler) CSRF(c *gin.Context) {
 }
 
 // Refresh rotates browser credentials after request checks.
+
 func (h *WebSessionHandler) Refresh(c *gin.Context) { h.write(c, "refresh") }
 
 // Activity uses the same cookie, origin and CSRF boundary as refresh.
+
 func (h *WebSessionHandler) Activity(c *gin.Context) { h.write(c, "activity") }
 
 // Logout ends the browser session after request checks.
+
 func (h *WebSessionHandler) Logout(c *gin.Context) { h.write(c, "logout") }
 
 func (h *WebSessionHandler) write(c *gin.Context, action string) {
@@ -390,7 +407,9 @@ func (h *WebSessionHandler) write(c *gin.Context, action string) {
 		webFail(c, 403, "csrf_required")
 		return
 	}
+
 	// Session mutation routes take no body or token values from JavaScript.
+
 	if c.Request.ContentLength != 0 || len(c.Request.TransferEncoding) > 0 {
 		webFail(c, 400, "body_not_allowed")
 		return

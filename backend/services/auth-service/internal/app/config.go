@@ -14,6 +14,7 @@ type Config struct {
 	Authorization         config.Authorization
 	Web                   config.Web
 	WebChat               config.WebChat
+	WebNotifications      config.WebNotifications
 	Recovery              config.Recovery
 }
 
@@ -64,6 +65,10 @@ func LoadConfig(envFile string) (Config, error) {
 	}
 
 	if c.WebChat, err = config.LoadWebChat(c.Web.Enabled); err != nil {
+		return Config{}, err
+	}
+
+	if c.WebNotifications, err = config.LoadWebNotifications(c.Web.Enabled); err != nil {
 		return Config{}, err
 	}
 
