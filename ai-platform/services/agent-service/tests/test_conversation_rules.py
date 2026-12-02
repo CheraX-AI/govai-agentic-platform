@@ -1,4 +1,4 @@
-"""Tests for app/conversations/rules.py: one question at a time, retries, replays and titles."""
+"""Tests for app/conversations/rules.py: the turn rules moved from core-service."""
 
 import pytest
 
@@ -17,9 +17,9 @@ from app.conversations.rules import TITLE_LENGTH, decide_start, same_question, t
 REPLAY_SECONDS = 600
 
 
-def last(status, question="Synthetic question?", answer=None, age=None, turn_id="t1"):
+def last(status, question="Synthetic question?", answer=None, age=None):
 
-    turn = LastTurn(turn_id=turn_id, status=status, question=question, answer=answer, answer_age_seconds=age)
+    turn = LastTurn(turn_id="t1", status=status, question=question, answer=answer, answer_age_seconds=age)
 
     return turn
 
@@ -31,15 +31,10 @@ def test_first_question_is_new():
     assert decide_start(None, "Synthetic question?", REPLAY_SECONDS) == START_NEW
 
 
-def test_different_question_after_an_answered_or_failed_one_is_new():
+def test_different_question_is_new_whatever_the_last_status():
 
-    for status in (FAILED, COMPLETED):
+    for status in (PENDING, FAILED, COMPLETED):
         assert decide_start(last(status, answer="A", age=1), "Another question?", REPLAY_SECONDS) == START_NEW
-
-
-def test_different_question_while_one_is_answered_is_busy():
-
-    assert decide_start(last(PENDING), "Another question?", REPLAY_SECONDS) == START_BUSY
 
 
 def test_same_question_still_pending_is_busy():
@@ -65,56 +60,7 @@ def test_replay_window_of_zero_never_replays_an_older_answer():
 
 def test_unreadable_last_question_counts_as_different():
 
-    assert decide_start(last(FAILED, question=None), "Synthetic question?", REPLAY_SECONDS) == START_NEW
-
-
-# Retries named by the app's message ID
-
-def test_retry_of_an_answered_message_replays_it_at_any_age():
-
-    same = last(COMPLETED, answer="Stored answer.", age=86400, turn_id="t0")
-
-    assert decide_start(last(COMPLETED, answer="Later.", age=1), "Synthetic question?", 0, same) == START_REPLAY
-
-
-def test_retry_of_an_answered_message_with_an_unreadable_answer_is_asked_again():
-
-    assert decide_start(None, "Synthetic question?", REPLAY_SECONDS, last(COMPLETED, answer=None)) == START_NEW
-
-
-def test_retry_of_a_running_message_is_busy():
-
-    running = last(PENDING)
-
-    assert decide_start(running, "Synthetic question?", REPLAY_SECONDS, running) == START_BUSY
-
-
-def test_retry_of_a_failed_message_reopens_it_whatever_its_text():
-
-    failed = last(FAILED)
-
-    assert decide_start(failed, "Retyped question?", REPLAY_SECONDS, failed) == START_REOPEN
-
-
-def test_new_message_id_with_the_same_words_is_a_new_question():
-
-    answered = last(COMPLETED, answer="Stored answer.", age=1)
-
-    assert decide_start(answered, "Synthetic question?", REPLAY_SECONDS, named=True) == START_NEW
-    assert decide_start(last(FAILED), "Synthetic question?", REPLAY_SECONDS, named=True) == START_NEW
-
-
-def test_retry_of_an_older_failed_message_is_a_new_turn_at_the_end():
-
-    # Reopening it would put its answer before the later question in memory
-    newer = last(COMPLETED, answer="Later.", age=1, turn_id="t2")
-
-    assert decide_start(newer, "Synthetic question?", REPLAY_SECONDS, last(FAILED), named=True) == START_NEW
-
-
-def test_retry_of_a_failed_message_waits_while_another_question_runs():
-
-    assert decide_start(last(PENDING, turn_id="t2"), "Synthetic question?", REPLAY_SECONDS, last(FAILED)) == START_BUSY
+    assert decide_start(last(PENDING, question=None), "Synthetic question?", REPLAY_SECONDS) == START_NEW
 
 
 # Text

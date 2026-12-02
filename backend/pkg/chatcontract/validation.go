@@ -24,9 +24,9 @@ func Parse(reader io.Reader) (Question, error) {
 		return Question{}, ErrInvalid
 	}
 
-	// One object with "message" and an optional "conversation_id" and "message_id",
-	// each once, exact case, in any order; any other field or trailing JSON is rejected.
-	object, err := fields(body, "message", conversationIDField, messageIDField)
+	// One object with "message" and an optional "conversation_id", each once,
+	// exact case, in any order; any other field or trailing JSON is rejected.
+	object, err := fields(body, "message", conversationIDField)
 	if err != nil {
 		return Question{}, ErrInvalid
 	}
@@ -41,14 +41,9 @@ func Parse(reader io.Reader) (Question, error) {
 		return Question{}, ErrInvalid
 	}
 
-	conversationID, ok := optionalID(object, conversationIDField)
+	conversationID, ok := optionalConversationID(object)
 	if !ok {
 		return Question{}, ErrInvalidConversationID
-	}
-
-	messageID, ok := optionalID(object, messageIDField)
-	if !ok {
-		return Question{}, ErrInvalidMessageID
 	}
 
 	message = strings.TrimSpace(message)
@@ -62,13 +57,13 @@ func Parse(reader io.Reader) (Question, error) {
 		}
 	}
 
-	return Question{message: message, conversationID: conversationID, messageID: messageID}, nil
+	return Question{message: message, conversationID: conversationID}, nil
 }
 
-// optionalID reads an optional UUID field: absent is valid (""), but a present
-// value must be a canonical UUID string; null and "" are rejected.
-func optionalID(object map[string]json.RawMessage, field string) (string, bool) {
-	raw, ok := object[field]
+// optionalConversationID reads "conversation_id": absent is valid (""), but a
+// present value must be a canonical UUID string; null and "" are rejected.
+func optionalConversationID(object map[string]json.RawMessage) (string, bool) {
+	raw, ok := object[conversationIDField]
 	if !ok {
 		return "", true
 	}

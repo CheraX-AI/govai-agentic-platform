@@ -92,13 +92,11 @@ func (h *WebSessionHandler) Chat(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, chatcontract.ErrTooLarge):
-			errorResponse(c, 413, "invalid_message", "Provide a nonempty question of at most 1000 characters.")
+			errorResponse(c, 413, "invalid_message", "Provide a nonempty question of at most 4000 characters.")
 		case errors.Is(err, chatcontract.ErrInvalidConversationID):
 			errorResponse(c, 400, "invalid_conversation_id", "conversation_id must be a lowercase UUID.")
-		case errors.Is(err, chatcontract.ErrInvalidMessageID):
-			errorResponse(c, 400, "invalid_message_id", "message_id must be a lowercase UUID.")
 		default:
-			errorResponse(c, 400, "invalid_message", "Provide a nonempty question of at most 1000 characters.")
+			errorResponse(c, 400, "invalid_message", "Provide a nonempty question of at most 4000 characters.")
 		}
 
 		return
@@ -113,18 +111,12 @@ func (h *WebSessionHandler) Chat(c *gin.Context) {
 		return
 	}
 
-	// Forward only the question and the optional conversation and message IDs. Core resolves
-	// the IDs against the verified token subject; no user ID is ever forwarded.
+	// Forward only the question and the optional conversation ID. Core resolves
+	// the ID against the verified token subject; no user ID is ever forwarded.
 	request := map[string]string{"message": q.Text()}
 	if q.ConversationID() != "" {
 		request["conversation_id"] = q.ConversationID()
 	}
-
-	if q.MessageID() != "" {
-		request["message_id"] = q.MessageID()
-	}
-
-	ctx = chatgateway.WithRequestID(ctx, c.Writer.Header().Get("X-Request-ID"))
 
 	body, _ := json.Marshal(request)
 	var encoded []byte
@@ -153,9 +145,6 @@ func (h *WebSessionHandler) Chat(c *gin.Context) {
 			webFail(c, 401, "session_rejected")
 		case errors.Is(err, chatgateway.ErrConversationNotFound):
 			errorResponse(c, 404, "conversation_not_found", "Conversation not found.")
-		case errors.Is(err, chatgateway.ErrAnswerPending):
-			c.Header("Retry-After", "2")
-			errorResponse(c, 503, "answer_pending", "This message is still being answered. Try again shortly.")
 		case errors.Is(err, chatgateway.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
 			errorResponse(c, 504, "chat_timeout", "Chat request timed out.")
 		case errors.Is(err, chatgateway.ErrResponse), errors.Is(err, chatcontract.ErrResponse):

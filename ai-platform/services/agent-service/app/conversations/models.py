@@ -23,7 +23,7 @@ class ConversationNotFoundError(Exception):
 
 
 class ConversationBusyError(Exception):
-    """A question of this conversation is still being answered."""
+    """The same question is still being answered."""
 
 
 # Models
@@ -51,22 +51,17 @@ class StartedTurn(BaseModel):
     created: bool = False
     replayed_answer: str | None = None
 
-    # Raised each time a failed turn is reopened; only this attempt may save or fail the turn
-    attempt: int = 1
-
-    # The newest two answered turns when the question was started (None for none), and the attempt that answered the newest
+    # The newest two answered turns when the question was started (None for none)
     last_answered_turn_id: str | None = None
     second_last_answered_turn_id: str | None = None
-    last_answered_attempt: int | None = None
 
 
 class Turn(BaseModel):
-    """One answered question of a conversation; turn_id is internal and never shown in history."""
+    """One answered question of a conversation."""
 
     model_config = ConfigDict(frozen=True)
 
     seq: int
-    turn_id: str
     question: str
     answer: str
     created_at: datetime

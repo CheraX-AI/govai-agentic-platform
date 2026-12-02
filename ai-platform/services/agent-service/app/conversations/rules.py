@@ -1,4 +1,4 @@
-"""Turn rules: one question at a time per conversation, retries reopen, repeats replay the stored answer."""
+"""Turn rules (moved from core-service): one question at a time, retries reopen, quick repeats replay."""
 
 from app.conversations.models import (
     COMPLETED,
@@ -16,28 +16,16 @@ TITLE_LENGTH = 80
 
 # Public functions
 
-def decide_start(last, question, replay_seconds, same=None, named=False):
-
-    # A retry of an answered question gets the stored answer at any age; unreadable, it is asked again
-    if same is not None and same.status == COMPLETED:
-        kind = START_REPLAY if same.answer else START_NEW
-        return kind
-
-    # One question at a time: anything else waits until the running question is answered
-    if last is not None and last.status == PENDING:
-        return START_BUSY
-
-    # A failed retry the app names by its message ID is answered again in the same turn, if nothing was asked after it
-    if same is not None and last is not None and same.turn_id == last.turn_id:
-        return START_REOPEN
-
-    # A message ID not seen, or an older failed one, is a new turn at the end, so memory keeps the order asked
-    if named:
-        return START_NEW
+def decide_start(last, question, replay_seconds):
+    """What to do with a new question, given the conversation's newest turn (or None)."""
 
     # A different question (or an unreadable last one) is always a new turn
     if last is None or last.question is None or not same_question(last.question, question):
         return START_NEW
+
+    # The same question is still being answered
+    if last.status == PENDING:
+        return START_BUSY
 
     # A failed question is answered again in the same turn, never added twice
     if last.status == FAILED:

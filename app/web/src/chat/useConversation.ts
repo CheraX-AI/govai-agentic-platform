@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { sendChat, ChatError, MAX_MESSAGE_CHARS } from '../services/chatApi'
+import { sendChat, ChatError } from '../services/chatApi'
 import { createConversationIdTracker } from './conversationId'
-import { askWithRetries } from './retry'
 import type { ChatService, Message } from './types'
 
 // Owns only in-memory UI state. The default uses the existing real gateway;
@@ -65,18 +64,11 @@ export function useConversation(
 
     try {
 
-      // The backend accepts one message, not the local transcript. The citizen message's ID is its
-      // message ID, so a retry of it is answered once; the chat's ID is created with the first message.
+      // The backend accepts one message, not the local transcript. The first
+      // message has no conversation ID; later ones reuse the backend's ID.
 
       const snapshot = conversationId.snapshot()
-      const id = conversationId.ensure()
-      // A lost reply is asked again once and an answer still being made is collected, always with the same message ID
-      const reply = await askWithRetries(
-        () => service(message.text, controller.signal, id, message.id),
-        controller.signal,
-        () => active.current === controller,
-      )
-      if (reply === undefined) return
+      const reply = await service(message.text, controller.signal, conversationId.current())
 
       // Cancellation/reset may win even when a service resolves after being aborted.
 
@@ -118,12 +110,12 @@ export function useConversation(
     const value = text.trim()
     if (
       !value ||
-      Array.from(value).length > MAX_MESSAGE_CHARS ||
+      Array.from(value).length > 4000 ||
       new TextEncoder().encode(JSON.stringify({ message: value, conversation_id: conversationId.current() })).length > 16384
     ) {
       setError(new ChatError(
         400,
-        `Enter a question of at most ${MAX_MESSAGE_CHARS.toLocaleString('en')} characters.`,
+        'Enter a question of at most 4,000 Unicode characters within the 16 KiB message limit.',
       ))
       return false
     }
@@ -139,7 +131,8 @@ export function useConversation(
     return true
   }
 
-  // Retrying resends the existing turn with the same message ID, so the backend answers it once.
+  // Retrying resends the existing turn; it must not append the citizen message twice.
+  // The UI makes this explicit because the backend does not guarantee idempotency.
 
   function retry() {
     if (!active.current && failed.current) void request(failed.current)
