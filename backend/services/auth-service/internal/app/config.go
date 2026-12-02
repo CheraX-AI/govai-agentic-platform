@@ -3,20 +3,23 @@ package app
 import "github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/config"
 
 // Config holds the settings of every feature, loaded once at startup.
+
 type Config struct {
-	NotificationEvents config.NotificationEvents
-	Base               config.Config
-	Database           config.Database
-	Registration       config.Registration
-	Login              config.Login
-	Authorization      config.Authorization
-	Web                config.Web
-	WebChat            config.WebChat
-	Recovery           config.Recovery
+	NotificationRecipient config.NotificationRecipient
+	NotificationEvents    config.NotificationEvents
+	Base                  config.Config
+	Database              config.Database
+	Registration          config.Registration
+	Login                 config.Login
+	Authorization         config.Authorization
+	Web                   config.Web
+	WebChat               config.WebChat
+	Recovery              config.Recovery
 }
 
 // LoadConfig reads envFile (process environment settings win) and validates
 // every feature's settings. A missing envFile is allowed.
+
 func LoadConfig(envFile string) (Config, error) {
 	if err := config.LoadLocalEnv(envFile); err != nil {
 		return Config{}, err
@@ -37,6 +40,10 @@ func LoadConfig(envFile string) (Config, error) {
 	}
 
 	if c.Registration, err = config.LoadRegistration(); err != nil {
+		return Config{}, err
+	}
+
+	if c.NotificationRecipient, err = config.LoadNotificationRecipient(); err != nil {
 		return Config{}, err
 	}
 
@@ -61,6 +68,7 @@ func LoadConfig(envFile string) (Config, error) {
 	}
 
 	// Optional rate-limit overrides, shared by login, web sessions and registration.
+
 	limits, err := config.LoadRateLimits()
 	if err != nil {
 		return Config{}, err
@@ -73,6 +81,7 @@ func LoadConfig(envFile string) (Config, error) {
 }
 
 // tlsEnabled reports whether any credential feature is on; those require HTTPS.
+
 func (c Config) tlsEnabled() bool {
 	return c.Registration.Enabled ||
 		c.Login.Enabled ||

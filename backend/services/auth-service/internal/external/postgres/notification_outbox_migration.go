@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const notificationOutboxMigration = "migrations/007_notification_outbox.sql"
+const notificationOutboxMigration = "migrations/009_notification_outbox.sql"
 
 // MigrateNotificationOutbox is explicit and optional; API startup never calls it.
 
@@ -45,6 +45,9 @@ func MigrateNotificationOutbox(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil || checksum != hex.EncodeToString(sum[:]) {
 		return ErrOutbox
 	}
+	if upgradeNotificationMigrationVersions(ctx, tx) != nil {
+		return ErrOutbox
+	}
 	sql, err := migrations.ReadFile(notificationOutboxMigration)
 	if err != nil {
 		return ErrOutbox
@@ -52,7 +55,7 @@ func MigrateNotificationOutbox(ctx context.Context, pool *pgxpool.Pool) error {
 	sum = sha256.Sum256(sql)
 	expected := hex.EncodeToString(sum[:])
 	err = tx.QueryRow(ctx,
-		"SELECT checksum FROM public.govai_auth_migrations WHERE version=7",
+		"SELECT checksum FROM public.govai_auth_migrations WHERE version=9",
 	).Scan(&checksum)
 	switch {
 	case err == nil:
@@ -64,7 +67,7 @@ func MigrateNotificationOutbox(ctx context.Context, pool *pgxpool.Pool) error {
 			return ErrOutbox
 		}
 		_, err = tx.Exec(ctx, `
-INSERT INTO public.govai_auth_migrations(version, checksum) VALUES (7, $1)`, expected)
+INSERT INTO public.govai_auth_migrations(version, checksum) VALUES (9, $1)`, expected)
 		if err != nil {
 			return ErrOutbox
 		}
@@ -98,7 +101,7 @@ func NotificationOutboxReady(ctx context.Context, pool *pgxpool.Pool) error {
 	sum := sha256.Sum256(sql)
 	var checksum string
 	err = pool.QueryRow(ctx,
-		"SELECT checksum FROM public.govai_auth_migrations WHERE version=7",
+		"SELECT checksum FROM public.govai_auth_migrations WHERE version=9",
 	).Scan(&checksum)
 	if err != nil || checksum != hex.EncodeToString(sum[:]) {
 		return ErrOutbox

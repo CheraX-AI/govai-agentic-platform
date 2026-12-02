@@ -255,14 +255,14 @@ FROM auth.notification_outbox WHERE event_id=$1`, normal.ID).Scan(&pending)
 	t.Run("migration checksum mismatch fails closed", func(t *testing.T) {
 		var original string
 		if owner.QueryRow(ctx,
-			"SELECT checksum FROM public.govai_auth_migrations WHERE version=7",
+			"SELECT checksum FROM public.govai_auth_migrations WHERE version=9",
 		).Scan(&original) != nil {
 			t.Fatal("migration checksum missing")
 		}
 		defer owner.Exec(context.Background(),
-			"UPDATE public.govai_auth_migrations SET checksum=$1 WHERE version=7", original)
+			"UPDATE public.govai_auth_migrations SET checksum=$1 WHERE version=9", original)
 		if _, err := owner.Exec(ctx,
-			"UPDATE public.govai_auth_migrations SET checksum='changed' WHERE version=7",
+			"UPDATE public.govai_auth_migrations SET checksum='changed' WHERE version=9",
 		); err != nil {
 			t.Fatal("checksum fixture failed")
 		}
@@ -283,7 +283,9 @@ FROM auth.notification_outbox WHERE event_id=$1`, normal.ID).Scan(&pending)
 	})
 	t.Run("owned email verification observations", func(t *testing.T) {
 		verifyNotificationEmailObservations(t, ctx, owner, app)
+		verifyRecipientEventBinding(t, ctx, app)
 	})
+	verifyNotificationMigrationCoexistence(t, ctx, owner, app)
 	var priority int
 	if app.QueryRow(ctx, "SELECT priority FROM auth.notification_outbox WHERE event_id=$1",
 		event.ID).Scan(&priority) != nil || priority != 10 {

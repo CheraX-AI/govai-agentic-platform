@@ -534,8 +534,8 @@ to one per second per instance; unsuccessful checks wait 30 seconds plus queuein
 
 ### Storage and publication
 
-Migration 007_notification_outbox.sql adds the auth-owned outbox. Migration
-008_notification_checkpoints.sql adds reset checkpoints, observer settings and
+Migration 009_notification_outbox.sql adds the auth-owned outbox. Migration
+010_notification_checkpoints.sql adds reset checkpoints, observer settings and
 email watches. Existing migrations and their checksums are unchanged. Runtime
 credentials have restricted column-level grants and cannot delete/truncate these
 rows. Published-row retention and owner cleanup need agreement before production;
@@ -613,3 +613,28 @@ interrupted repeat as a completed recovery run. Live Keycloak acceptance is pend
 
 Failed-login alerts, task reminders, notification preferences, SMTP retries and
 templates are outside this commit. GA-269/GA-271 are tracked separately.
+
+## Protected notification recipient handoff
+
+The opt-in POST /internal/notifications/recipient endpoint uses HTTPS and an
+independent service token. It binds the request to a committed auth outbox event,
+its citizen profile and registration ownership before reusing auth's existing
+provider adapter to obtain a currently verified email. It never transfers Keycloak
+credentials to notification-service or changes the account. The route defaults to
+disabled and must remain unavailable through the public proxy.
+
+See [notification runtime handoff](../notification-service/RUNTIME.md) for configuration,
+synthetic tests, remaining live validation and the review/deployment sequence.
+
+### Dev migration compatibility
+
+Registration expiry retains version 7. The notification outbox and account
+checkpoints now use versions 9 and 10. Their SQL contents are unchanged. The
+explicit owner-only migrate-outbox command recognizes the exact checksums of
+older notification entries 7/8 and moves their ledger records to 9/10 in the same
+transaction; it never overwrites registration expiry or changes stored events.
+Unknown or conflicting checksums fail closed. Runtime startup performs no upgrade.
+For a database with the old notification version 7, run migrate-outbox before
+migrate-registration-expiry. A database already using registration-expiry version
+7 can run migrate-outbox without changing that record. Both readiness checks must
+pass before enabling the combined runtime. No VM migration was applied here.

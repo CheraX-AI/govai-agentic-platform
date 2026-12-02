@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const notificationCheckpointMigration = "migrations/008_notification_checkpoints.sql"
+const notificationCheckpointMigration = "migrations/010_notification_checkpoints.sql"
 
 func applyNotificationCheckpoints(ctx context.Context, tx pgx.Tx) error {
 	sql, err := migrations.ReadFile(notificationCheckpointMigration)
@@ -21,7 +21,7 @@ func applyNotificationCheckpoints(ctx context.Context, tx pgx.Tx) error {
 	expected := hex.EncodeToString(sum[:])
 	var checksum string
 	err = tx.QueryRow(ctx,
-		"SELECT checksum FROM public.govai_auth_migrations WHERE version=8",
+		"SELECT checksum FROM public.govai_auth_migrations WHERE version=10",
 	).Scan(&checksum)
 	if err == nil {
 		if checksum != expected {
@@ -36,7 +36,7 @@ func applyNotificationCheckpoints(ctx context.Context, tx pgx.Tx) error {
 		return ErrOutbox
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO public.govai_auth_migrations(version, checksum) VALUES (8, $1)`, expected)
+INSERT INTO public.govai_auth_migrations(version, checksum) VALUES (10, $1)`, expected)
 	if err != nil {
 		return ErrOutbox
 	}
@@ -51,7 +51,7 @@ func notificationCheckpointsReady(ctx context.Context, pool *pgxpool.Pool) error
 	sum := sha256.Sum256(sql)
 	var checksum string
 	err = pool.QueryRow(ctx,
-		"SELECT checksum FROM public.govai_auth_migrations WHERE version=8",
+		"SELECT checksum FROM public.govai_auth_migrations WHERE version=10",
 	).Scan(&checksum)
 	if err != nil || checksum != hex.EncodeToString(sum[:]) {
 		return ErrOutbox
