@@ -79,6 +79,20 @@ func (a *App) buildFeatures(ctx context.Context, cfg Config, pool *pgxpool.Pool,
 		slog.Info("web session routes enabled with HTTPS")
 	}
 
+	if cfg.Profile.Enabled {
+		if err := wiring.Profile(ctx, pool, store, f.protected, f.web); err != nil {
+			return f, err
+		}
+	}
+
+	if cfg.Photo.Enabled {
+		closePhoto, err := wiring.Photo(cfg.Photo, store, f.protected, f.web)
+		if err != nil {
+			return f, err
+		}
+		a.onClose(closePhoto)
+	}
+
 	closeChat, err := wiring.WebChat(cfg.WebChat, f.web)
 	if err != nil {
 		return f, err

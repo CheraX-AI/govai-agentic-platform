@@ -4,6 +4,7 @@ import { ProtectedRoute } from '../auth/ProtectedRoute'
 import { useConversation } from '../chat/useConversation'
 import { ApplicationPageLayout } from '../components/layout/ApplicationPageLayout'
 import { NotificationProvider } from '../notifications/NotificationProvider'
+import ProfilePage from '../pages/ProfilePage'
 import ChatPage from '../pages/ChatPage'
 import HomePage from '../pages/HomePage'
 import RecentPage from '../pages/RecentPage'
@@ -39,7 +40,7 @@ export default function ApplicationRoutes({ path, onLogout }: {
     reset()
     navigate('/app/home')
   }
-  const page = path === '/app/notifications/settings' ? 'notification-settings'
+  const page = path === '/app/profile' ? 'profile' : path === '/app/notifications/settings' ? 'notification-settings'
     : path === '/app/notifications' ? 'notifications'
       : path === '/app/chat' ? 'chat' : path === '/app/recent' ? 'recent' : 'home'
   const identity = auth.state.status === 'authenticated' ? auth.state.session.userId : 'none'
@@ -56,7 +57,7 @@ export default function ApplicationRoutes({ path, onLogout }: {
           onNewChat={newChat}
           conversationAvailable={conversation.messages.length > 0}
         >
-          {page === 'notifications' ? <NotificationsPage />
+          {page === 'profile' ? <ProfilePage onLogout={onLogout} /> : page === 'notifications' ? <NotificationsPage />
             : page === 'notification-settings' ? <NotificationSettingsPage />
               : page === 'chat' ? <ChatPage conversation={conversation} />
                 : page === 'recent' ? (

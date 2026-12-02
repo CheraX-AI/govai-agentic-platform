@@ -757,3 +757,15 @@ def test_settings_errors_never_hold_the_token():
         load_api_settings(environ={"AGENT_API_AUTH_MODE": "none", "AGENT_API_TOKEN": TEST_TOKEN})
 
     assert TEST_TOKEN not in str(error.value)
+
+
+def test_memory_chat_stream_accept_uses_transactional_json_fallback(setup):
+    response = setup.client.post(CHAT_PATH, json={"message": "Synthetic question?"}, headers={**AUTH, "Accept": "application/x-ndjson"})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/json")
+    result = response.json()
+    assert result["answer"] == "Answer to: Synthetic question?"
+    assert setup.store.statuses(result["conversation_id"]) == ["completed"]
+    rejected = setup.client.post(CHAT_PATH, json={"message": "Other citizen?", "conversation_id": result["conversation_id"]}, headers={**AUTH, "X-GovAI-Citizen": OTHER_CITIZEN, "Accept": "application/x-ndjson"})
+    assert rejected.status_code == 404
+    assert setup.store.statuses(result["conversation_id"]) == ["completed"]

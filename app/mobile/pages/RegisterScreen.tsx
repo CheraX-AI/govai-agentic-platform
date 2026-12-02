@@ -45,7 +45,6 @@ export function RegisterScreen({ onLogin, onDemoValidated }: { onLogin: () => vo
   // Credentials remain transient in this mounted screen.
   const [values, setValues] = useState<Values>(emptyValues);
   const [submitted, setSubmitted] = useState(false);
-  const [agreement, setAgreement] = useState(false);
   const [revealed, setRevealed] = useState({ password: false, confirmPassword: false });
   const [notice, setNotice] = useState('Use your email and an international phone number, including country code.');
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
@@ -146,7 +145,7 @@ export function RegisterScreen({ onLogin, onDemoValidated }: { onLogin: () => vo
   function leave() {
     if (transitioning.current) return;
     Object.values(inputRefs.current).forEach(input => input?.clear());
-    setValues(emptyValues()); setSubmitted(false); setAgreement(false);
+    setValues(emptyValues()); setSubmitted(false);
     setRevealed({ password: false, confirmPassword: false });
     Keyboard.dismiss(); onLogin();
   }
@@ -161,7 +160,7 @@ export function RegisterScreen({ onLogin, onDemoValidated }: { onLogin: () => vo
     if (__DEV__ && process.env.EXPO_PUBLIC_CONNECTED_UI_DEMO === '1' && onDemoValidated) {
       transitioning.current = true;
       Object.values(inputRefs.current).forEach(input => input?.clear());
-      setValues(emptyValues()); setSubmitted(false); setAgreement(false);
+      setValues(emptyValues()); setSubmitted(false);
       setRevealed({ password: false, confirmPassword: false });
       Keyboard.dismiss(); onDemoValidated(); return;
     }
@@ -263,18 +262,6 @@ export function RegisterScreen({ onLogin, onDemoValidated }: { onLogin: () => vo
                     {errors[field.key] && <Text accessibilityLiveRegion="polite" style={styles.error}>{errors[field.key]}</Text>}
                   </View>;
                 })}
-                <View style={styles.agreement}>
-                  <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreement }}
-                    accessibilityLabel="Agreement demonstration. Optional; Terms of Service are unavailable."
-                    onPress={() => setAgreement(previous => !previous)} style={styles.checkboxTarget}>
-                    <View style={[styles.checkbox, agreement && styles.checked]}>{agreement && <View accessible={false} style={styles.check} />}</View>
-                  </Pressable>
-                  <View style={styles.agreementText}>
-                    <Text style={styles.agreementCopy}>I agree to the <Text accessible accessibilityRole="link" accessibilityState={{ disabled: true }}
-                      accessibilityLabel="Terms of Service. Unavailable." style={styles.terms}>Terms of Service (unavailable)</Text> and confirm the details above are correct.</Text>
-                    <Text style={styles.consentHint}>Optional for this UI-only demonstration. Consent validation is pending.</Text>
-                  </View>
-                </View>
                 <Pressable onPress={submit} accessibilityRole="button" disabled={pending} accessibilityState={{ disabled: pending, busy: pending }} accessibilityLabel={received ? "Return to Log in" : "Sign up"} style={styles.primary}>
                   <Text style={[typography.action, styles.primaryText]}>{pending ? 'Submitting...' : received ? 'Return to Log in' : 'Sign up'}</Text>
                   <Image source={registerAssets.next} accessible={false} style={styles.nextIcon} />
@@ -320,15 +307,6 @@ const styles = StyleSheet.create({
   eye: { width: layout.touchTarget, minHeight: layout.touchTarget, justifyContent: 'center', alignItems: 'center' },
   invalid: { borderColor: '#a30f2d' },
   error: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, color: '#a30f2d' },
-  agreement: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
-  checkboxTarget: { width: layout.touchTarget, minHeight: layout.touchTarget, alignItems: 'center', justifyContent: 'center' },
-  checkbox: { width: 22, height: 22, borderWidth: 1.5, borderColor: '#666', borderRadius: 2, alignItems: 'center', justifyContent: 'center' },
-  checked: { backgroundColor: '#a30f2d', borderColor: '#a30f2d' },
-  check: { width: 12, height: 7, borderLeftWidth: 2, borderBottomWidth: 2, borderColor: '#fff', marginTop: -3, transform: [{ rotate: '-45deg' }] },
-  agreementText: { flex: 1, minWidth: 0, gap: 4 },
-  agreementCopy: { fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, color: '#444' },
-  terms: { color: '#a30f2d', textDecorationLine: 'underline' },
-  consentHint: { fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, color: '#666' },
   primary: { minHeight: 52, paddingHorizontal: 24, paddingVertical: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, borderRadius: 14, backgroundColor: '#8b1a2e', boxShadow: '0px 6px 16px rgba(139,26,46,0.25)' },
   primaryText: { fontFamily: 'Inter_600SemiBold', color: '#fff', flexShrink: 1, textAlign: 'center' },
   nextIcon: { width: 16, height: 16 },

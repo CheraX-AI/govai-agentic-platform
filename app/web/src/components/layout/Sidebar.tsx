@@ -1,10 +1,12 @@
 import { NavigationItem } from './NavigationItem'
+import { Icon } from '../Icon'
 import { SidebarAccount } from './SidebarAccount'
 
 export type ApplicationPage =
-  | 'home' | 'recent' | 'chat' | 'notifications' | 'notification-settings'
+  | 'home' | 'recent' | 'chat' | 'profile' | 'notifications' | 'notification-settings'
 
-export function Sidebar({ page, onLogout, onNewChat, conversationAvailable }: {
+export function Sidebar({ page, onLogout, onNewChat, conversationAvailable, preview = false }: {
+  preview?: boolean
   page: ApplicationPage
   onLogout: () => void
   onNewChat?: () => void
@@ -49,7 +51,14 @@ export function Sidebar({ page, onLogout, onNewChat, conversationAvailable }: {
         <NavigationItem label="Artifacts" icon="artifacts" />
       </div>
       <div className="sidebar-utilities">
-        <SidebarAccount onLogout={onLogout} />
+        <NavigationItem label="Help & support" icon="help" />
+        <NavigationItem label="Settings" icon="settings" href="/app/profile" active={page === 'profile'} />
+        <div className="sidebar-plan-card" aria-label="GovAI Plus">
+          <span className="crown-tile"><Icon collection="shell" name="crown" /></span>
+          <span><strong>GovAI Plus</strong><small>Plan details unavailable</small></span>
+          <button type="button" disabled title="Plan management is not available yet">Manage</button>
+        </div>
+        <SidebarAccount onLogout={onLogout} preview={preview} />
       </div>
     </nav>
   )

@@ -6,6 +6,7 @@ import '../styles/chat.css'
 export default function ChatPage({ conversation }: { conversation: Conversation }) {
   return (
     <section className="chat-page" aria-label="Conversation">
+      <h1 className="sr-only">Your conversation</h1>
       <ConversationView conversation={conversation} />
       <div className="chat-bottom">
         <ChatComposer conversation={conversation} />

@@ -115,6 +115,7 @@ export default function AppRouter() {
     route.path === '/app/home' ||
     route.path === '/app/recent' ||
     route.path === '/app/chat' ||
+    route.path === '/app/profile' ||
     route.path === '/app/notifications' ||
     route.path === '/app/notifications/settings'
   ) {

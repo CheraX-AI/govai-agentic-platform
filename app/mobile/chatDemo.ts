@@ -1,5 +1,6 @@
 import type { ChatSource } from './services/chatApi';
-export type ChatMessage = { id: number; role: 'citizen' | 'ai'; text: string; nicSample?: boolean; live?: boolean; sources?: ChatSource[] };
+import type { MessagePresentation } from './services/messageTemplates';
+export type ChatMessage = { id: number; role: 'citizen' | 'ai'; text: string; nicSample?: boolean; live?: boolean; sources?: ChatSource[]; presentation?: MessagePresentation };
 // conversationId: the backend's hidden ID for this thread, set by the first reply.
 export type LocalThread = { id: number; title: string; messages: ChatMessage[]; conversationId?: string };
 export const conversationAssets = {

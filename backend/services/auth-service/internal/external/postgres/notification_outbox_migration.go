@@ -33,6 +33,9 @@ func MigrateNotificationOutbox(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(71480261031)"); err != nil {
 		return ErrOutbox
 	}
+	if reconcileLegacyMigrationSlots(ctx, tx) != nil {
+		return ErrOutbox
+	}
 	baseline, err := migrations.ReadFile("migrations/001_registration.sql")
 	if err != nil {
 		return ErrOutbox
