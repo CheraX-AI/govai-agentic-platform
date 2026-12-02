@@ -8,6 +8,7 @@ from app.memory.config import (
     DEFAULT_IN_FLIGHT_SECONDS,
     DEFAULT_MAX_TURNS,
     DEFAULT_REPLAY_SECONDS,
+    DEFAULT_SUMMARY_MAX_TOKENS,
     MemoryConfigError,
     load_memory_settings,
 )
@@ -46,6 +47,7 @@ def test_valid_settings_load_with_the_defaults():
     assert settings.max_turns == DEFAULT_MAX_TURNS
     assert settings.in_flight_seconds == DEFAULT_IN_FLIGHT_SECONDS
     assert settings.replay_seconds == DEFAULT_REPLAY_SECONDS
+    assert settings.summary_max_tokens == DEFAULT_SUMMARY_MAX_TOKENS == 300
 
 
 def test_every_limit_can_be_set():
@@ -54,11 +56,13 @@ def test_every_limit_can_be_set():
         AGENT_MEMORY_MAX_TURNS="3",
         AGENT_MEMORY_IN_FLIGHT_SECONDS="120",
         AGENT_MEMORY_REPLAY_SECONDS="0",
+        AGENT_MEMORY_SUMMARY_MAX_TOKENS="500",
     ))
 
     assert settings.max_turns == 3
     assert settings.in_flight_seconds == 120
     assert settings.replay_seconds == 0
+    assert settings.summary_max_tokens == 500
 
 
 def test_key_ring_settings_load():
@@ -104,6 +108,9 @@ def test_allowed_database_urls(url):
         {"AGENT_MEMORY_MAX_TURNS": "six"},
         {"AGENT_MEMORY_IN_FLIGHT_SECONDS": "10"},
         {"AGENT_MEMORY_REPLAY_SECONDS": "3601"},
+        {"AGENT_MEMORY_SUMMARY_MAX_TOKENS": "99"},
+        {"AGENT_MEMORY_SUMMARY_MAX_TOKENS": "1001"},
+        {"AGENT_MEMORY_SUMMARY_MAX_TOKENS": "lots"},
     ],
 )
 def test_invalid_settings_are_rejected(overrides):

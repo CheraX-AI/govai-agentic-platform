@@ -14,7 +14,7 @@ function load(name) {
   return module.exports;
 }
 
-const { sendChat, isConversationId } = load('chatApi');
+const { sendChat, isConversationId, MAX_MESSAGE_CHARS } = load('chatApi');
 const base = 'https://api.example.test';
 const signal = new AbortController().signal;
 const first = '3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34';
@@ -59,7 +59,22 @@ function core(reply, status = 200) {
   // Unknown or another citizen's conversation keeps its 404 status for the chat screen
   await assert.rejects(sendChat(base, 'access', 'Question', signal, core({ error: 'private detail', code: 'conversation_not_found' }, 404).transport, first), e => e.status === 404 && !e.message.includes('private'));
 
+  // The app's IDs: both are sent, and a retry of one question sends the same message_id
+  const message = '8d0c5a8e-2f4b-4c1a-9e3d-7b6a5f4e3d2c';
+  fake = core({ answer: 'x', sources: [], conversation_id: first });
+  await sendChat(base, 'access', 'Question', signal, fake.transport, first, message);
+  await sendChat(base, 'access', 'Question', signal, fake.transport, first, message);
+  assert.deepEqual(fake.bodies[0], { message: 'Question', conversation_id: first, message_id: message });
+  assert.deepEqual(fake.bodies[1], fake.bodies[0]);
+
+  // A question still being answered is told apart from an outage
+  await assert.rejects(sendChat(base, 'access', 'Question', signal, core({ error: 'x', code: 'answer_pending' }, 503).transport, first, message), e => e.status === 503 && e.code === 'answer_pending');
+
+  // One limit everywhere: 1000 characters
+  assert.equal(MAX_MESSAGE_CHARS, 1000);
+  await assert.rejects(sendChat(base, 'access', 'x'.repeat(1001), signal, core({}).transport), e => e.status === 400);
+
   assert.equal(isConversationId(first), true);
   assert.equal(isConversationId('00000000-0000-0000-0000-000000000000'), false);
-  console.log('PASS: mobile chat omits conversation_id on the first message, reuses it after, validates returned IDs and keeps 404 for unknown conversations.');
+  console.log('PASS: mobile chat omits conversation_id on the first message, reuses it after, validates returned IDs and keeps 404 for unknown conversations, sends app and message IDs, tells answer_pending apart, 1000-character limit.');
 })().catch(e => { console.error(e); process.exitCode = 1; });

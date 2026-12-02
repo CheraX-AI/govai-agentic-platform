@@ -1,4 +1,6 @@
-import type { ChatReply } from '../services/chatApi';
+import { randomUUID } from 'expo-crypto';
+import { MAX_MESSAGE_CHARS, type ChatReply } from '../services/chatApi';
+import { askWithRetries } from '../services/chatRetry';
 import { useEffect, useRef, useState } from 'react';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
@@ -29,7 +31,7 @@ const preloadAssets = { ...chatHomeAssets, ...Object.fromEntries(Object.entries(
 const suggestions = ['How do I renew my NIC?', 'What do I need for a passport?', 'Pay my vehicle licence'];
 
 
-export type ChatHomeProps = { onExit: () => void; mode: 'standalone' | 'demo' | 'authenticated'; authenticatedDisplayName?: string | null; onSendChat?: (message: string, signal: AbortSignal, conversationId?: string) => Promise<ChatReply> };
+export type ChatHomeProps = { onExit: () => void; mode: 'standalone' | 'demo' | 'authenticated'; authenticatedDisplayName?: string | null; onSendChat?: (message: string, signal: AbortSignal, conversationId?: string, messageId?: string) => Promise<ChatReply> };
 
 // Only a future backend-authenticated adapter should supply this name.
 export function ChatHomeContent(props: ChatHomeProps) {
@@ -58,7 +60,7 @@ function ChatHomeBody({ onExit, mode, authenticatedDisplayName, onSendChat }: Ch
   const sequence = useRef(0);
   const responseAbort = useRef<AbortController | null>(null);
   const responseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const request = useRef<{ thread: number; prompt: string; status: 'pending' | 'failed' } | null>(null);
+  const request = useRef<{ thread: number; prompt: string; messageId: string; status: 'pending' | 'failed' } | null>(null);
   const [menuVisible, setMenuVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(true);
   const menuPhase = useRef<'closed' | 'open' | 'closing'>('closed');
@@ -91,19 +93,25 @@ function ChatHomeBody({ onExit, mode, authenticatedDisplayName, onSendChat }: Ch
     responseTimer.current = null; request.current = null; setPending(false); setFailed(false);
   }
   function captureFollow() { follow.current.capture?.(); follow.current.revision++; }
-  function prepareResponse(current: LocalThread, prompt: string) {
+  function prepareResponse(current: LocalThread, prompt: string, messageId = randomUUID()) {
     captureFollow();
-    const attempt = { thread: current.id, prompt, status: 'pending' as 'pending' | 'failed' };
+    const attempt = { thread: current.id, prompt, messageId, status: 'pending' as 'pending' | 'failed' };
     request.current = attempt; setPending(true); setFailed(false);
     if (mode === 'authenticated') {
       const controller = new AbortController(); responseAbort.current = controller;
       void (async () => {
         try {
           if (!onSendChat) throw new Error('Chat configuration is unavailable.');
-          // The first message of a thread has no ID; later ones reuse the backend's ID.
-          const reply = await onSendChat(prompt, controller.signal, current.conversationId);
+          // The thread's ID is created with its first question; a retry resends the same message ID, so it is answered once
+          if (!threadRef.current?.conversationId && threadRef.current?.id === attempt.thread) {
+            const named = { ...threadRef.current, conversationId: randomUUID() };
+            threadRef.current = named; setThread(named);
+          }
+          const conversationId = threadRef.current?.conversationId;
+          // A lost reply is asked again once and an answer still being made is collected; the same message ID is resent, so it is answered once
+          const reply = await askWithRetries(() => onSendChat(prompt, controller.signal, conversationId, attempt.messageId), controller.signal, () => !leaving.current && request.current === attempt);
           // A reply for a thread that New Chat or logout already dropped is ignored, ID included.
-          if (controller.signal.aborted || leaving.current || request.current !== attempt || threadRef.current?.id !== attempt.thread) return;
+          if (!reply || controller.signal.aborted || leaving.current || request.current !== attempt || threadRef.current?.id !== attempt.thread) return;
           captureFollow();
           const updated = { ...threadRef.current, conversationId: reply.conversationId ?? threadRef.current.conversationId, messages: [...threadRef.current.messages, { id: ++sequence.current, role: 'ai' as const, text: reply.answer, sources: reply.sources, live: true }] };
           threadRef.current = updated; setThread(updated); request.current = null; setPending(false); setMessageError('');
@@ -134,7 +142,7 @@ function ChatHomeBody({ onExit, mode, authenticatedDisplayName, onSendChat }: Ch
   }
   function startConversation(prompt: string, submittedDraft = false) {
     if (!ready || leaving.current || menuPhase.current !== 'closed' || threadRef.current || sequence.current !== actionVersion) return;
-    if ([...prompt.trim()].length > 4000) { setMessageError('Enter a question of at most 4000 characters.'); return; }
+    if ([...prompt.trim()].length > MAX_MESSAGE_CHARS) { setMessageError(`Enter a question of at most ${MAX_MESSAGE_CHARS} characters.`); return; }
     if (!prompt.trim()) { setMessageError('Enter a message.'); input.current?.focus(); return; }
     const current: LocalThread = { id: ++sequence.current, title: prompt.trim() === suggestions[0] ? 'Renew your NIC' : 'Sample conversation',
       messages: [{ id: ++sequence.current, role: 'citizen', live: mode === 'authenticated', text: prompt.trim() }] };
@@ -150,7 +158,7 @@ function ChatHomeBody({ onExit, mode, authenticatedDisplayName, onSendChat }: Ch
     if (!current) { startConversation(draft, true); return; }
     if (!conversationDraft.trim()) { setMessageError('Enter a message.'); input.current?.focus(); return; }
     const prompt = conversationDraft.trim();
-    if ([...prompt].length > 4000) { setMessageError('Enter a question of at most 4000 characters.'); return; }
+    if ([...prompt].length > MAX_MESSAGE_CHARS) { setMessageError(`Enter a question of at most ${MAX_MESSAGE_CHARS} characters.`); return; }
     captureFollow();
     const updated = { ...current, messages: [...current.messages, { id: ++sequence.current, role: 'citizen' as const, live: mode === 'authenticated', text: prompt }] };
     threadRef.current = updated; setThread(updated); setConversationDraft(''); input.current?.clear(); setMessageError('');
@@ -158,7 +166,7 @@ function ChatHomeBody({ onExit, mode, authenticatedDisplayName, onSendChat }: Ch
   }
   function retryResponse() {
     if (leaving.current || request.current !== retryAttempt || request.current?.status !== 'failed' || !threadRef.current || threadRef.current.id !== thread?.id) return;
-    prepareResponse(threadRef.current, request.current.prompt);
+    prepareResponse(threadRef.current, request.current.prompt, request.current.messageId);
   }
   function returnToLanding(clearLanding = false) {
     if (leaving.current) return;

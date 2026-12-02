@@ -113,7 +113,7 @@ func DecodeReply(body []byte) (Reply, error) {
 		return Reply{}, ErrResponse
 	}
 
-	conversationID, ok := optionalConversationID(object)
+	conversationID, ok := optionalID(object, conversationIDField)
 	if !ok {
 		return Reply{}, ErrResponse
 	}
