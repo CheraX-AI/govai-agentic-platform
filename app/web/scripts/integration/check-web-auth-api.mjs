@@ -5,7 +5,8 @@ import {
 } from '../../src/services/browserAuthAdapter.ts'
 
 const originalFetch = globalThis.fetch
-const originalStorage = globalThis.sessionStorage
+const originalStorageDescriptor =
+  Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
 const storage = new Map()
 const calls = []
 const csrf = 'A'.repeat(43)
@@ -119,10 +120,15 @@ try {
   )
 } finally {
   globalThis.fetch = originalFetch
-  if (originalStorage === undefined) {
-    delete globalThis.sessionStorage
+
+  if (originalStorageDescriptor) {
+    Object.defineProperty(
+      globalThis,
+      'sessionStorage',
+      originalStorageDescriptor,
+    )
   } else {
-    globalThis.sessionStorage = originalStorage
+    Reflect.deleteProperty(globalThis, 'sessionStorage')
   }
 }
 
