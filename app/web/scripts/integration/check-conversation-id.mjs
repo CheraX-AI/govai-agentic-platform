@@ -1,7 +1,7 @@
 // Conversation ID handling: chat API transport plus the hidden per-chat tracker used by useConversation.
 // Run: node scripts/integration/check-conversation-id.mjs
 import assert from 'node:assert/strict'
-import { sendChat, ChatError } from '../../src/services/chatApi.ts'
+import { sendChat, ChatError, MAX_MESSAGE_CHARS } from '../../src/services/chatApi.ts'
 import { createConversationIdTracker } from '../../src/chat/conversationId.ts'
 
 const first = '3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34'
@@ -58,6 +58,26 @@ try {
     ? Response.json({ csrf_token: 'A'.repeat(43) })
     : Response.json({ error: 'private detail', code: 'conversation_not_found' }, { status: 404 })
   await assert.rejects(sendChat('Synthetic question', signal, first), e => e.status === 404 && !e.message.includes('private'))
+  // The app's IDs: both are sent, and a retry of one question sends the same message_id
+  const message = '8d0c5a8e-2f4b-4c1a-9e3d-7b6a5f4e3d2c'
+  bodies = gateway({ answer: 'x', sources: [], conversation_id: first })
+  await sendChat('Synthetic question', signal, first, message)
+  await sendChat('Synthetic question', signal, first, message)
+  assert.deepEqual(bodies[0], { message: 'Synthetic question', conversation_id: first, message_id: message })
+  assert.deepEqual(bodies[1], bodies[0])
+  bodies = gateway({ answer: 'x', sources: [] })
+  await assert.rejects(sendChat('Synthetic question', signal, first, 'not-a-uuid'), e => e.status === 400)
+  assert.equal(bodies.length, 0)
+
+  // A question still being answered is told apart from an outage
+  globalThis.fetch = async url => String(url).endsWith('/csrf')
+    ? Response.json({ csrf_token: 'A'.repeat(43) })
+    : Response.json({ error: 'x', code: 'answer_pending' }, { status: 503 })
+  await assert.rejects(sendChat('Synthetic question', signal, first, message), e => e.status === 503 && e.code === 'answer_pending')
+
+  // One limit everywhere: 1000 characters
+  assert.equal(MAX_MESSAGE_CHARS, 1000)
+  await assert.rejects(sendChat('x'.repeat(1001), signal), e => e.status === 400)
 } finally {
   globalThis.fetch = original
 }
@@ -89,4 +109,12 @@ assert.equal(tracker.current(), other)
 assert.equal(tracker.save(beforeNewChat, first), false)
 assert.equal(tracker.current(), other)
 
-console.log('PASS: first message omits conversation_id, later messages reuse it, IDs validated, New Chat/logout/401 clear it, stale replies cannot overwrite a new chat')
+// The app creates the chat's ID with the first question and keeps it for the chat
+tracker = createConversationIdTracker()
+const created = tracker.ensure()
+assert.match(created, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+assert.equal(tracker.ensure(), created)
+tracker.clear()
+assert.notEqual(tracker.ensure(), created)
+
+console.log('PASS: first message omits conversation_id, later messages reuse it, IDs validated, New Chat/logout/401 clear it, stale replies cannot overwrite a new chat, app IDs and message IDs sent, answer_pending told apart, 1000-character limit')
