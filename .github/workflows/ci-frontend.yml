@@ -49,6 +49,7 @@ jobs:
           node scripts/check-session-activity.mjs
           node scripts/integration/check-chat-api.mjs
           node scripts/integration/check-conversation-id.mjs
+          node --input-type=module -e "import assert from 'node:assert/strict'; assert.equal(1, 2)"
 
       - name: Production build
         env:
@@ -67,5 +68,3 @@ jobs:
           name: govai-web-build
           path: app/web/dist/
           retention-days: 7
-
-                    node --input-type=module -e "import assert from 'node:assert/strict'; assert.equal(1, 2)"
