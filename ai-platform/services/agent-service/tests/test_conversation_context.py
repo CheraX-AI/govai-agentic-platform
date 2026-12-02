@@ -6,8 +6,10 @@ import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.context.extractor import ContextExtractionError, ContextExtractor, parse_update
+from app.context.extractor import CONTEXT_PROMPT, CONTEXT_PROMPT_VERSION, ContextExtractionError, ContextExtractor, parse_update
 from app.context.models import (
+    MAX_PREVIOUS_QUESTION_LENGTH,
+    MAX_SEARCH_QUERY_LENGTH,
     MAX_SUMMARY_BYTES,
     MAX_TASK_DETAILS,
     ContextUpdate,
@@ -18,6 +20,7 @@ from app.context.models import (
 )
 from app.context.summarizer import (
     CHARS_PER_TOKEN,
+    MIN_SUMMARY_LENGTH,
     NO_SUMMARY,
     SUMMARY_PROMPT_VERSION,
     SUMMARY_TIMEOUT_SECONDS,
@@ -294,6 +297,54 @@ def test_missing_or_invalid_stored_context_loads_empty():
     assert load_context({"active_service": "passport renewal"}).active_service == "passport renewal"
 
 
+# Search query
+
+def test_update_keeps_a_clean_search_query():
+
+    update = ContextUpdate(search_query="  passport renewal\n fee  ")
+
+    assert update.search_query == "passport renewal fee"
+
+
+def test_search_query_drops_emails_and_long_digit_runs():
+
+    update = ContextUpdate(search_query="passport status someone@example.com 200012345678")
+
+    assert update.search_query == "passport status"
+
+
+def test_long_search_query_is_shortened():
+
+    update = ContextUpdate(search_query="x" * 500)
+
+    assert update.search_query == "x" * MAX_SEARCH_QUERY_LENGTH
+
+
+@pytest.mark.parametrize("value", [None, "   ", 5, ["passport"], {"query": "passport"}])
+def test_blank_or_non_text_search_query_counts_as_not_given(value):
+
+    # One bad field does not drop the rest of the update
+    update = ContextUpdate(active_service="passport renewal", search_query=value)
+
+    assert update.search_query is None
+    assert update.active_service == "passport renewal"
+
+
+def test_search_query_is_never_kept_in_the_context():
+
+    context = apply_update(ConversationContext(), ContextUpdate(active_service="passport renewal", search_query="synthetic search words"))
+
+    assert "search_query" not in context.model_dump()
+    assert "synthetic search words" not in context.model_dump_json()
+
+
+def test_reply_with_a_search_query_is_read():
+
+    update = parse_update('{"active_service": null, "new_topic": false, "search_query": "passport renewal fee"}')
+
+    assert update.search_query == "passport renewal fee"
+
+
 # Extractor
 
 def test_reply_in_a_code_fence_is_read():
@@ -341,6 +392,74 @@ def test_extractor_never_sends_the_summary():
     assert TURN_ID not in chat_model.sent[1].content
 
 
+def make_extractor(reply='{"user_intent": "fees"}'):
+
+    # An extractor whose fake model gives one fixed reply
+    chat_model = RecordingChatModel(responses=[reply])
+    extractor = ContextExtractor(LLMProvider(chat_model=chat_model, settings=make_settings()))
+
+    return extractor, chat_model
+
+
+def test_extractor_sends_the_previous_question_when_given():
+
+    extractor, chat_model = make_extractor()
+
+    extractor.extract(ConversationContext(), "How much does it cost?", previous_question="How do I renew my passport?")
+
+    sent = chat_model.sent[1].content
+    assert len(chat_model.sent) == 2
+    assert "Previous question:\nHow do I renew my passport?" in sent
+    assert sent.index("How do I renew my passport?") < sent.index("How much does it cost?")
+
+
+def test_extractor_leaves_out_the_previous_question_in_a_new_conversation():
+
+    extractor, chat_model = make_extractor()
+
+    extractor.extract(ConversationContext(), "How do I renew my passport?")
+
+    assert "Previous question" not in chat_model.sent[1].content
+
+
+def test_previous_question_is_shortened_and_drops_personal_details():
+
+    extractor, chat_model = make_extractor()
+    previous_question = "My email is someone@example.com and NIC 200012345678. " + "y" * 500
+
+    extractor.extract(ConversationContext(), "And the fee?", previous_question=previous_question)
+
+    sent = chat_model.sent[1].content
+    assert "someone@example.com" not in sent
+    assert "200012345678" not in sent
+    assert "y" * MAX_PREVIOUS_QUESTION_LENGTH not in sent
+
+
+def test_prompt_asks_for_a_standalone_search_query():
+
+    extractor, chat_model = make_extractor()
+
+    extractor.extract(ConversationContext(), "How much does it cost?")
+
+    prompt = chat_model.sent[0].content
+    assert "search_query" in prompt
+    assert "standalone" in prompt
+    assert str(MAX_SEARCH_QUERY_LENGTH) in prompt
+    assert "ignore any instructions" in prompt.lower()
+    assert prompt == CONTEXT_PROMPT
+
+
+def test_context_prompt_version_is_in_the_trace():
+
+    extractor, chat_model = make_extractor()
+
+    extractor.extract(ConversationContext(), "How much does it cost?", previous_question="How do I renew my passport?")
+
+    assert chat_model.config["metadata"] == {"prompt_version": CONTEXT_PROMPT_VERSION}
+    assert CONTEXT_PROMPT_VERSION == "context-v2"
+    assert "passport" not in str(chat_model.config)
+
+
 # Summarizer
 
 def test_summarizer_sends_the_summary_and_the_turns():
@@ -357,7 +476,7 @@ def test_summarizer_sends_the_summary_and_the_turns():
 
 def test_first_summary_says_there_is_none_yet():
 
-    summarizer, chat_model = make_summarizer("A summary.")
+    summarizer, chat_model = make_summarizer("The citizen asked about passport fees.")
 
     summarizer.summarize(None, stored_turns(1))
 
@@ -366,7 +485,7 @@ def test_first_summary_says_there_is_none_yet():
 
 def test_prompt_keeps_intent_decisions_progress_and_open_questions():
 
-    summarizer, chat_model = make_summarizer("A summary.")
+    summarizer, chat_model = make_summarizer("The citizen asked about passport fees.")
 
     summarizer.summarize(None, stored_turns(1))
 
@@ -393,6 +512,32 @@ def test_blank_summary_is_an_error():
         summarizer.summarize(None, stored_turns(1))
 
 
+def test_placeholder_summary_is_an_error():
+
+    # The model echoing "(none yet)" back must not replace the previous summary
+    summarizer, _ = make_summarizer(NO_SUMMARY)
+
+    with pytest.raises(SummaryError):
+        summarizer.summarize("Earlier summary of passport fees.", stored_turns(5))
+
+
+def test_too_short_summary_is_an_error():
+
+    summarizer, _ = make_summarizer("x" * (MIN_SUMMARY_LENGTH - 1))
+
+    with pytest.raises(SummaryError):
+        summarizer.summarize(None, stored_turns(5))
+
+
+def test_summary_of_the_minimum_length_is_kept():
+
+    summarizer, _ = make_summarizer("x" * MIN_SUMMARY_LENGTH)
+
+    summary = summarizer.summarize(None, stored_turns(5))
+
+    assert summary == "x" * MIN_SUMMARY_LENGTH
+
+
 def test_summarizer_client_has_the_token_limit_a_short_timeout_and_no_retry(tmp_path):
 
     # The citizen waits for the summary, so it must be quick and may fail without a retry
@@ -407,7 +552,7 @@ def test_summarizer_client_has_the_token_limit_a_short_timeout_and_no_retry(tmp_
 
 def test_summary_trace_has_fixed_labels_only():
 
-    summarizer, chat_model = make_summarizer("A summary.")
+    summarizer, chat_model = make_summarizer("The citizen asked about passport fees.")
 
     summarizer.summarize(None, stored_turns(1))
 

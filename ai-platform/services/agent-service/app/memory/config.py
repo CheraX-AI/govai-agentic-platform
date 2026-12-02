@@ -10,6 +10,8 @@ from dotenv import dotenv_values
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, SecretBytes, SecretStr
 
+from app.deadline import MAX_BUDGET_SECONDS
+
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 # AES-256 key length
@@ -19,9 +21,9 @@ MAX_KEY_ID = 255
 DEFAULT_MAX_TURNS = 15
 MAX_TURNS_LIMIT = 20
 
-# core-service waits up to a minute, so a pending turn older than this was abandoned
-DEFAULT_IN_FLIGHT_SECONDS = 90
-IN_FLIGHT_RANGE = (30, 600)
+# A pending turn older than this was abandoned; it must outlast the longest run (the request deadline plus a margin)
+DEFAULT_IN_FLIGHT_SECONDS = 45
+IN_FLIGHT_RANGE = (MAX_BUDGET_SECONDS + 10, 600)
 
 # A repeated question this soon after its answer gets the stored answer (core-service used 10 min)
 DEFAULT_REPLAY_SECONDS = 600

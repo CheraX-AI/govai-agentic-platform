@@ -32,59 +32,73 @@ class FakeConversationStore:
         self.errors = {}
         self.closed = False
 
-    def start_turn(self, subject, conversation_id, question, title, in_flight_seconds, decide):
+    def start_turn(self, subject, conversation_id, question, title, in_flight_seconds, decide, message_id=None):
 
         self.maybe_fail("start_turn")
 
+        # A new conversation, or with a message ID an app-chosen one; an ID already taken is left as it is
+        created = False
         if conversation_id is None:
             conversation_id = str(uuid.uuid4())
-            self.conversations_by_id[conversation_id] = {
-                "owner": subject, "title": title, "created_at": self.now, "last_turn_at": self.now,
-            }
-            created, last = True, None
-        else:
-            self.check_owned(subject, conversation_id)
-            self.fail_stale(conversation_id, in_flight_seconds)
-            created, last = False, self.last_turn(conversation_id)
+            created = self.create(subject, conversation_id, title)
+        elif message_id is not None:
+            created = self.create(subject, conversation_id, title)
 
-        kind = decide(last)
+        self.check_owned(subject, conversation_id)
+        self.fail_stale(conversation_id, in_flight_seconds)
+        last = self.turn(conversation_id)
+        same = self.turn(conversation_id, message_id) if message_id is not None else None
+
+        kind = decide(last, same)
+        target = same if same is not None else last
         if kind == START_NEW:
+            if same is not None:
+                self.row(same.turn_id)["message_id"] = None
             turn_id = str(uuid.uuid4())
             self.turn_rows.append({
                 "seq": len(self.turn_rows) + 1, "turn_id": turn_id, "conversation_id": conversation_id,
-                "status": PENDING, "question": question, "answer": None,
+                "status": PENDING, "question": question, "answer": None, "attempt": 1,
+                "message_id": message_id,
                 "created_at": self.now, "updated_at": self.now, "answered_at": None,
             })
             started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=turn_id, created=created)
 
         elif kind == START_REOPEN:
-            row = self.row(last.turn_id)
-            row["status"], row["updated_at"] = PENDING, self.now
-            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=last.turn_id)
+            row = self.row(target.turn_id)
+            row["status"], row["updated_at"], row["attempt"] = PENDING, self.now, row["attempt"] + 1
+            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=target.turn_id, attempt=row["attempt"])
 
         elif kind == START_REPLAY:
-            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=last.turn_id, replayed_answer=last.answer)
+            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=target.turn_id, replayed_answer=target.answer)
 
         else:
             started = StartedTurn(conversation_id=conversation_id, kind=kind)
 
-        answered_ids = (self.answered_ids(conversation_id) + [None, None])[:2]
+        answered = self.answered_rows(conversation_id)
         started = started.model_copy(update={
-            "last_answered_turn_id": answered_ids[0],
-            "second_last_answered_turn_id": answered_ids[1],
+            "last_answered_turn_id": answered[0]["turn_id"] if answered else None,
+            "second_last_answered_turn_id": answered[1]["turn_id"] if len(answered) > 1 else None,
+            "last_answered_attempt": answered[0]["attempt"] if answered else None,
         })
 
         return started
 
-    def complete_turn(self, conversation_id, turn_id, answer, context=None):
+    def complete_turn(self, conversation_id, turn_id, answer, context=None, attempt=1):
 
         self.maybe_fail("complete_turn")
         row = self.row(turn_id)
-        if row is None or row["conversation_id"] != conversation_id or row["status"] != PENDING:
-            raise MemoryUnavailableError("The turn is no longer pending")
+        if row is None or row["conversation_id"] != conversation_id or row["status"] != PENDING or row["attempt"] != attempt:
+            raise MemoryUnavailableError("The turn is no longer pending for this attempt")
 
         row.update(status=COMPLETED, answer=answer, context=context or None, answered_at=self.now, updated_at=self.now)
         self.conversations_by_id[conversation_id]["last_turn_at"] = self.now
+
+    def fail_turn(self, conversation_id, turn_id, attempt=1):
+
+        self.maybe_fail("fail_turn")
+        row = self.row(turn_id)
+        if row is not None and row["status"] == PENDING and row["attempt"] == attempt:
+            row.update(status=FAILED, updated_at=self.now)
 
     def latest_context(self, conversation_id):
 
@@ -96,27 +110,17 @@ class FakeConversationStore:
 
         return context
 
-    def fail_turn(self, conversation_id, turn_id):
-
-        self.maybe_fail("fail_turn")
-        row = self.row(turn_id)
-        if row is not None and row["status"] == PENDING:
-            row.update(status=FAILED, updated_at=self.now)
-
     def recent_turns(self, conversation_id, limit, after_turn_id=None):
 
         self.maybe_fail("recent_turns")
+        turns = self.turns_after(conversation_id, after_turn_id)[-limit:]
 
-        # Like the SQL: only turns after after_turn_id's seq, or all when it is unknown
-        through = self.row(after_turn_id) if after_turn_id is not None else None
-        after_seq = through["seq"] if through is not None and through["conversation_id"] == conversation_id else 0
+        return turns
 
-        later = []
-        for turn in self.completed(conversation_id):
-            if turn.seq > after_seq:
-                later.append(turn)
+    def oldest_turns(self, conversation_id, limit, after_turn_id=None):
 
-        turns = later[-limit:]
+        self.maybe_fail("oldest_turns")
+        turns = self.turns_after(conversation_id, after_turn_id)[:limit]
 
         return turns
 
@@ -224,27 +228,57 @@ class FakeConversationStore:
             if row["conversation_id"] == conversation_id and row["status"] == PENDING and stale:
                 row.update(status=FAILED, updated_at=self.now)
 
-    def last_turn(self, conversation_id):
+    def create(self, subject, conversation_id, title):
 
-        rows = [row for row in self.turn_rows if row["conversation_id"] == conversation_id]
+        # True when this call created it; an ID already taken, by anyone, is left as it is
+        if conversation_id in self.conversations_by_id:
+            return False
+
+        self.conversations_by_id[conversation_id] = {
+            "owner": subject, "title": title, "created_at": self.now, "last_turn_at": self.now,
+        }
+
+        return True
+
+    def turn(self, conversation_id, message_id=None):
+
+        # The newest turn, or the one the app sent with message_id
+        rows = []
+        for row in self.turn_rows:
+            if row["conversation_id"] == conversation_id and (message_id is None or row.get("message_id") == message_id):
+                rows.append(row)
+
         if not rows:
             return None
 
         row = rows[-1]
         age = (self.now - row["answered_at"]).total_seconds() if row["answered_at"] else None
-        last = LastTurn(turn_id=row["turn_id"], status=row["status"], question=row["question"], answer=row["answer"], answer_age_seconds=age)
+        found = LastTurn(turn_id=row["turn_id"], status=row["status"], question=row["question"], answer=row["answer"], answer_age_seconds=age)
 
-        return last
+        return found
 
-    def answered_ids(self, conversation_id):
+    def turns_after(self, conversation_id, after_turn_id):
+
+        # Like the SQL: only turns after after_turn_id's seq, or all when it is unknown
+        through = self.row(after_turn_id) if after_turn_id is not None else None
+        after_seq = through["seq"] if through is not None and through["conversation_id"] == conversation_id else 0
+
+        later = []
+        for turn in self.completed(conversation_id):
+            if turn.seq > after_seq:
+                later.append(turn)
+
+        return later
+
+    def answered_rows(self, conversation_id):
 
         # Answered turns, newest first
-        turn_ids = []
+        rows = []
         for row in reversed(self.turn_rows):
             if row["conversation_id"] == conversation_id and row["status"] == COMPLETED:
-                turn_ids.append(row["turn_id"])
+                rows.append(row)
 
-        return turn_ids
+        return rows
 
     def row(self, turn_id):
 

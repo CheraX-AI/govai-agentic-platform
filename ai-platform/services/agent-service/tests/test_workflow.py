@@ -2,13 +2,16 @@
 
 import uuid
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.context.models import ContextUpdate
+from app.context.summarizer import SUMMARY_TIMEOUT_SECONDS
 from app.graph.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
+    INVALID_QUESTION_REPLY,
     CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
@@ -16,11 +19,13 @@ from app.graph.constants import (
     REMEMBER_NODE,
     SUMMARIZE_NODE,
 )
+from app.deadline import Deadline
 from app.graph.workflow import build_graph
 from app.llm.exceptions import LLMTimeoutError
 from app.memory.config import DEFAULT_MAX_TURNS
-from app.memory.window import SUMMARY_BATCH_TURNS, SUMMARY_PENDING_TURNS, question_message
-from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
+from app.memory.errors import MemoryUnavailableError
+from app.memory.window import SUMMARY_BATCH_TURNS, SUMMARY_PENDING_TURNS, question_message, turn_id_of
+from app.tools.knowledge_rag_client import KnowledgeServiceRequestError, KnowledgeServiceUnavailableError
 from fake_checkpointer import FakeCheckpointer
 
 
@@ -34,9 +39,16 @@ class FakeKnowledgeAgent:
         self.errors = list(errors) if errors else [error]
         self.calls = []
 
-    def answer(self, question, request_id=None, history=(), context=None):
+    def answer(self, question, request_id=None, history=(), context=None, deadline=None, search_query=None):
 
-        self.calls.append({"question": question, "request_id": request_id, "history": list(history), "context": context})
+        self.calls.append({
+            "question": question,
+            "request_id": request_id,
+            "history": list(history),
+            "context": context,
+            "deadline": deadline,
+            "search_query": search_query,
+        })
 
         # The next error, or the last one again; None means answer
         error = self.errors.pop(0) if len(self.errors) > 1 else self.errors[0]
@@ -359,9 +371,9 @@ class FakeContextExtractor:
         self.updates = updates
         self.calls = []
 
-    def extract(self, previous, question):
+    def extract(self, previous, question, previous_question=None, timeout=None):
 
-        self.calls.append({"previous": previous, "question": question})
+        self.calls.append({"previous": previous, "question": question, "previous_question": previous_question})
         update = self.updates.get(question, {})
         if isinstance(update, Exception):
             raise update
@@ -371,7 +383,11 @@ class FakeContextExtractor:
 
 PASSPORT_UPDATES = {
     "How do I renew my passport?": {"active_service": "passport renewal", "user_intent": "procedure"},
-    "What does it cost for a child?": {"user_intent": "fees", "task_context": {"applicant_type": "minor"}},
+    "What does it cost for a child?": {
+        "user_intent": "fees",
+        "task_context": {"applicant_type": "minor"},
+        "search_query": "passport renewal fee for a child",
+    },
     "And for a driving licence?": {"active_service": "driving licence"},
     "No, I meant the documents": {"user_intent": "required_documents"},
     "Something else entirely?": {"new_topic": True, "user_intent": "general_information"},
@@ -508,6 +524,134 @@ def test_context_is_stored_encrypted():
         assert b"passport renewal" not in value
 
 
+# Search query
+
+def test_rewritten_query_reaches_the_agent_and_the_question_is_unchanged():
+
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "What does it cost for a child?")
+
+    # Only the search gets the rewritten query; the agent still answers the citizen's words
+    assert agent.calls[0]["search_query"] is None
+    assert agent.calls[1]["search_query"] == "passport renewal fee for a child"
+    assert agent.calls[1]["question"] == "What does it cost for a child?"
+
+
+def test_extractor_gets_the_previous_question():
+
+    graph, extractor = context_graph(FakeKnowledgeAgent())
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "What does it cost for a child?")
+
+    assert extractor.calls[0]["previous_question"] is None
+    assert extractor.calls[1]["previous_question"] == "How do I renew my passport?"
+
+
+def test_service_switch_searches_the_new_service():
+
+    updates = {
+        **PASSPORT_UPDATES,
+        "And for a driving licence?": {"active_service": "driving licence", "search_query": "driving licence renewal fee"},
+    }
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent, updates)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "What does it cost for a child?")
+    ask_in(graph, "c1", "And for a driving licence?")
+
+    assert agent.calls[2]["search_query"] == "driving licence renewal fee"
+    assert agent.calls[2]["context"].active_service == "driving licence"
+
+
+def test_failed_context_update_gives_no_search_query():
+
+    updates = {**PASSPORT_UPDATES, "What does it cost for a child?": LLMTimeoutError("slow")}
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent, updates)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    result = ask_in(graph, "c1", "What does it cost for a child?")
+
+    # The agent falls back to its own search text
+    assert result["failure"] is None
+    assert agent.calls[1]["search_query"] is None
+
+
+def test_skipped_context_update_gives_no_search_query():
+
+    agent = FakeKnowledgeAgent()
+    graph, extractor = context_graph(agent)
+
+    ask_with_deadline(graph, "c1", "What does it cost for a child?", 10)
+
+    assert extractor.calls == []
+    assert agent.calls[0]["search_query"] is None
+
+
+def test_graph_without_memory_gives_no_search_query():
+
+    agent = FakeKnowledgeAgent()
+
+    ask(build_graph(agent), "What does it cost for a child?")
+
+    assert agent.calls[0]["search_query"] is None
+
+
+def test_search_query_from_an_earlier_turn_is_not_reused():
+
+    agent = FakeKnowledgeAgent()
+    graph, _ = context_graph(agent)
+
+    # A greeting skips the extractor, and the next update has no query of its own
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "What does it cost for a child?")
+    ask_in(graph, "c1", "ok")
+    ask_in(graph, "c1", "No, I meant the documents")
+
+    assert agent.calls[1]["search_query"] == "passport renewal fee for a child"
+    assert agent.calls[2]["search_query"] is None
+    assert agent.calls[3]["search_query"] is None
+
+
+def test_search_query_is_cleared_before_saving():
+
+    saver = memory_saver()
+    graph, _ = context_graph(FakeKnowledgeAgent(), saver=saver)
+
+    ask_in(graph, "c1", "How do I renew my passport?")
+    ask_in(graph, "c1", "What does it cost for a child?")
+
+    state = graph.get_state({"configurable": {"thread_id": "c1"}})
+    assert state.values.get("clarified_query") is None
+    for value in saver.stored_bytes():
+        assert b"fee for a child" not in value
+
+
+def test_search_query_is_saved_as_a_message_when_the_run_fails():
+
+    updates = {"Synthetic failing question?": {"search_query": "synthetic failing search words"}}
+    saver = memory_saver()
+    graph, _ = context_graph(FakeKnowledgeAgent(error=RuntimeError("crash")), updates, saver)
+
+    # The agent crashes after the context node; the checkpoint is still saved when the run exits
+    with pytest.raises(RuntimeError):
+        ask_in(graph, "c1", "Synthetic failing question?")
+
+    # A message is stored by the encrypting serializer; a str would be stored as plain text by PostgreSQL
+    saved = saver.get_tuple({"configurable": {"thread_id": "c1"}})
+    assert saved is not None
+    query = saved.checkpoint["channel_values"]["clarified_query"]
+    assert isinstance(query, HumanMessage)
+    assert query.content == "synthetic failing search words"
+    for value in saver.stored_bytes():
+        assert b"synthetic failing search words" not in value
+
+
 # Summary of older turns
 
 class FakeSummarizer:
@@ -518,12 +662,12 @@ class FakeSummarizer:
         self.errors = list(errors)
         self.calls = []
 
-    def summarize(self, previous_summary, turns):
+    def summarize(self, previous_summary, turns, timeout=None):
 
         questions = []
         for turn in turns:
             questions.append(turn[0].content)
-        self.calls.append({"previous": previous_summary, "questions": questions})
+        self.calls.append({"previous": previous_summary, "questions": questions, "timeout": timeout})
 
         error = self.errors.pop(0) if self.errors else None
         if error is not None:
@@ -615,7 +759,7 @@ def test_conversation_beyond_15_turns_folds_the_oldest_five_into_the_summary():
     turn_ids = ask_turns(graph, "c1", 0, 20)
 
     context = saved_context(graph, "c1")
-    assert summarizer.calls == [{"previous": None, "questions": numbered(0, 5)}]
+    assert summarizer.calls == [{"previous": None, "questions": numbered(0, 5), "timeout": SUMMARY_TIMEOUT_SECONDS}]
     assert remembered_questions(graph, "c1") == numbered(5, 20)
     assert context["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
     assert context["summarized_through_turn_id"] == turn_ids[4]
@@ -639,7 +783,8 @@ def test_summary_is_updated_incrementally_batch_by_batch():
 
     context = saved_context(graph, "c1")
     assert len(summarizer.calls) == 2
-    assert summarizer.calls[1] == {"previous": "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?", "questions": numbered(5, 10)}
+    assert summarizer.calls[1]["previous"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4?"
+    assert summarizer.calls[1]["questions"] == numbered(5, 10)
     assert context["conversation_summary"] == "Summary of: Q0?, Q1?, Q2?, Q3?, Q4? Summary of: Q5?, Q6?, Q7?, Q8?, Q9?"
     assert context["summarized_through_turn_id"] == turn_ids[9]
     assert remembered_questions(graph, "c1") == numbered(10, 25)
@@ -720,3 +865,252 @@ def test_summary_is_stored_encrypted():
     assert saved_context(graph, "c1")["conversation_summary"].startswith("Summary of:")
     for value in saver.stored_bytes():
         assert b"Summary of" not in value
+
+
+# Deadline
+
+def ask_with_deadline(graph, conversation_id, question, seconds):
+
+    # One question with a deadline of the given seconds, as the API sends it
+    config = {"configurable": {"thread_id": conversation_id, "deadline": Deadline(seconds)}}
+    result = graph.invoke({"messages": [HumanMessage(content=question)]}, config=config, durability="exit")
+
+    return result
+
+
+def test_context_update_is_skipped_when_the_answer_would_be_short_of_time():
+
+    agent = FakeKnowledgeAgent()
+    graph, extractor = context_graph(agent)
+
+    result = ask_with_deadline(graph, "c1", "How do I renew my passport?", 10)
+
+    # The question is still answered, with the context it had
+    assert extractor.calls == []
+    assert result["failure"] is None
+    assert result.get("context") is None
+
+
+def test_context_update_runs_when_there_is_time():
+
+    graph, extractor = context_graph(FakeKnowledgeAgent())
+
+    ask_with_deadline(graph, "c1", "How do I renew my passport?", 25)
+
+    assert len(extractor.calls) == 1
+
+
+def test_summary_is_postponed_when_short_of_time_and_made_by_a_later_turn():
+
+    graph, _, summarizer = summary_graph(max_turns=2)
+    ask_turns(graph, "c1", 1, 6)
+
+    # Too little time on this turn: nothing is summarized and no turn is lost
+    summarizer.calls.clear()
+    turn_id = str(uuid.uuid4())
+    config = {"configurable": {"thread_id": "c1", "deadline": Deadline(4)}}
+    graph.invoke({"messages": [question_message("Q7?", turn_id)]}, config=config, durability="exit")
+    postponed = list(summarizer.calls)
+
+    ask_turns(graph, "c1", 8, 1)
+
+    assert postponed == []
+    assert summarizer.calls[0]["questions"] == ["Q1?", "Q2?", "Q3?", "Q4?", "Q5?"]
+
+
+def fixed_deadline(seconds):
+
+    # A deadline whose clock never moves, so the time left is exact
+    deadline = Deadline(seconds, clock=lambda: 0.0)
+
+    return deadline
+
+
+def ask_turn_by(graph, conversation_id, question, deadline):
+
+    # One question with its own turn ID and the given deadline
+    config = {"configurable": {"thread_id": conversation_id, "deadline": deadline}}
+    result = graph.invoke({"messages": [question_message(question, str(uuid.uuid4()))]}, config=config, durability="exit")
+
+    return result
+
+
+def test_summary_runs_with_five_seconds_left_and_gets_the_rest_minus_the_save_reserve():
+
+    graph, _, summarizer = summary_graph(max_turns=2)
+    ask_turns(graph, "c1", 0, 6)
+
+    ask_turn_by(graph, "c1", "Q6?", fixed_deadline(5))
+
+    assert summarizer.calls[0]["questions"] == numbered(0, 5)
+    assert summarizer.calls[0]["timeout"] == 3
+
+
+def test_summary_timeout_is_capped_at_its_own_limit():
+
+    graph, _, summarizer = summary_graph(max_turns=2)
+    ask_turns(graph, "c1", 0, 6)
+
+    ask_turn_by(graph, "c1", "Q6?", fixed_deadline(25))
+
+    assert summarizer.calls[0]["timeout"] == SUMMARY_TIMEOUT_SECONDS == 8
+
+
+def test_summary_is_postponed_below_five_seconds():
+
+    graph, _, summarizer = summary_graph(max_turns=2)
+    ask_turns(graph, "c1", 0, 6)
+
+    result = ask_turn_by(graph, "c1", "Q6?", fixed_deadline(4.9))
+
+    # The answer stands; memory and the context are as they were
+    assert result["failure"] is None
+    assert summarizer.calls == []
+    assert remembered_questions(graph, "c1") == numbered(0, 7)
+    assert saved_context(graph, "c1").get("conversation_summary") is None
+
+
+# Summary read from PostgreSQL
+
+class FakeTurnSource:
+    """Serves the saved turns like ConversationService.unsummarized_turns (or raises the given error), and records each call."""
+
+    def __init__(self, error=None):
+
+        self.error = error
+        self.turns = []
+        self.calls = []
+
+    def unsummarized_turns(self, conversation_id, after_turn_id, limit):
+
+        self.calls.append({"conversation_id": conversation_id, "after_turn_id": after_turn_id, "limit": limit})
+        if self.error is not None:
+            raise self.error
+
+        # The saved turns after the cursor, oldest first; all when it is None
+        start = 0
+        for index, turn in enumerate(self.turns):
+            if turn_id_of(turn) == after_turn_id:
+                start = index + 1
+
+        batch = self.turns[start:start + limit]
+
+        return batch
+
+
+def saved_turn(question, turn_id):
+
+    # A turn as the store gives it back: the question named after its turn, and the answer
+    turn = [question_message(question, turn_id), AIMessage(content=f"Answer to: {question}")]
+
+    return turn
+
+
+def source_graph(source, summarizer=None):
+
+    # A remembering graph whose summary reads its turns from the source
+    summarizer = summarizer if summarizer is not None else FakeSummarizer()
+    graph = build_graph(FakeKnowledgeAgent(), memory_saver(), 2, summarizer=summarizer, turn_source=source)
+
+    return graph, summarizer
+
+
+def ask_saved_turns(graph, source, conversation_id, first, count):
+
+    # Questions numbered from first; each is saved to the source after its run, as complete() does
+    turn_ids = []
+    config = {"configurable": {"thread_id": conversation_id}}
+    for number in range(first, first + count):
+        turn_id = str(uuid.uuid4())
+        graph.invoke({"messages": [question_message(f"Q{number}?", turn_id)]}, config=config, durability="exit")
+        source.turns.append(saved_turn(f"Q{number}?", turn_id))
+        turn_ids.append(turn_id)
+
+    return turn_ids
+
+
+def test_summary_reads_its_batch_from_the_turn_source():
+
+    source = FakeTurnSource()
+    graph, summarizer = source_graph(source)
+
+    turn_ids = ask_saved_turns(graph, source, "c1", 0, 12)
+
+    # The first batch starts at the beginning; the next one after the turn the summary covers
+    assert source.calls == [
+        {"conversation_id": "c1", "after_turn_id": None, "limit": SUMMARY_BATCH_TURNS},
+        {"conversation_id": "c1", "after_turn_id": turn_ids[4], "limit": SUMMARY_BATCH_TURNS},
+    ]
+    assert summarizer.calls[1]["questions"] == numbered(5, 10)
+    assert saved_context(graph, "c1")["summarized_through_turn_id"] == turn_ids[9]
+    assert remembered_questions(graph, "c1") == numbered(10, 12)
+
+
+def test_summary_of_trimmed_turns_removes_nothing_from_memory():
+
+    # Five older turns PostgreSQL has, but memory no longer holds
+    source = FakeTurnSource()
+    for number in range(5):
+        source.turns.append(saved_turn(f"Old{number}?", str(uuid.uuid4())))
+    oldest_id = turn_id_of(source.turns[-1])
+    graph, summarizer = source_graph(source)
+
+    ask_saved_turns(graph, source, "c1", 0, 7)
+
+    context = saved_context(graph, "c1")
+    assert summarizer.calls[0]["questions"] == ["Old0?", "Old1?", "Old2?", "Old3?", "Old4?"]
+    assert context["summarized_through_turn_id"] == oldest_id
+    assert remembered_questions(graph, "c1") == numbered(0, 7)
+
+
+def test_turn_source_failure_postpones_the_summary():
+
+    source = FakeTurnSource(error=MemoryUnavailableError("down"))
+    graph, summarizer = source_graph(source)
+
+    ask_saved_turns(graph, source, "c1", 0, 6)
+    result = ask_turn_by(graph, "c1", "Q6?", fixed_deadline(25))
+
+    # The answer stands; the summary waits and no turn leaves memory
+    assert result["failure"] is None
+    assert len(source.calls) == 1
+    assert summarizer.calls == []
+    assert saved_context(graph, "c1").get("conversation_summary") is None
+    assert remembered_questions(graph, "c1") == numbered(0, 7)
+
+
+def test_batch_reaching_into_the_window_is_not_summarized():
+
+    source = FakeTurnSource()
+    graph, summarizer = source_graph(source)
+    ask_saved_turns(graph, source, "c1", 0, 6)
+
+    # The store's oldest unsummarized turns now reach Q5, which the model still sees
+    del source.turns[0]
+    ask_saved_turns(graph, source, "c1", 6, 1)
+
+    assert source.calls[0]["after_turn_id"] is None
+    assert summarizer.calls == []
+    assert saved_context(graph, "c1").get("conversation_summary") is None
+    assert remembered_questions(graph, "c1") == numbered(0, 7)
+
+
+def test_the_knowledge_agent_gets_the_runs_deadline():
+
+    agent = FakeKnowledgeAgent()
+    graph = build_graph(agent)
+    deadline = Deadline(20)
+
+    graph.invoke({"messages": [HumanMessage(content="Synthetic question?")]}, config={"configurable": {"deadline": deadline}})
+
+    assert agent.calls[0]["deadline"] is deadline
+
+
+def test_question_the_search_refuses_gets_advice_not_unavailable():
+
+    agent = FakeKnowledgeAgent(error=KnowledgeServiceRequestError("rejected"))
+
+    result = ask(build_graph(agent), "Synthetic question?")
+
+    assert result["failure"] == FAILURE_INVALID_QUESTION
+    assert result["reply"].content == INVALID_QUESTION_REPLY

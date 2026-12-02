@@ -1,4 +1,4 @@
-"""Chooses which messages memory keeps: the last answered turns, with no failures or repeats, and the next batch to summarize."""
+"""Chooses which messages memory keeps: the last answered turns, with no failures or repeats, and which ones a summary covers."""
 
 from langchain_core.messages import AIMessage, HumanMessage
 
@@ -84,6 +84,30 @@ def turn_id_of(turn):
     turn_id = message_id[:-len(QUESTION_ID_SUFFIX)] if message_id.endswith(QUESTION_ID_SUFFIX) else None
 
     return turn_id
+
+
+def window_turn_ids(messages, max_turns):
+    """The turn IDs of the newest max_turns answered turns, the ones the model still sees."""
+
+    kept, _ = split_kept(messages, answered=True)
+    turn_ids = set()
+    for turn in kept[-max_turns:]:
+        turn_ids.add(turn_id_of(turn))
+
+    return turn_ids
+
+
+def messages_through(messages, turn_id):
+    """The messages of every turn up to and including turn_id; none when that turn is not in memory."""
+
+    # A summary of turns memory already trimmed removes nothing
+    through = []
+    for turn in split_turns(messages):
+        through.extend(turn)
+        if turn_id_of(turn) == turn_id:
+            return through
+
+    return []
 
 
 def turns_to_messages(turns):

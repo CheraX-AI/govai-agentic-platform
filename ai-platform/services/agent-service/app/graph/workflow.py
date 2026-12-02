@@ -14,9 +14,11 @@ from app.agents.knowledge_agent.validation import (
 )
 from app.context.extractor import ContextExtractionError
 from app.context.models import apply_update, load_context, with_summary
-from app.context.summarizer import SummaryError
+from app.context.summarizer import SUMMARY_TIMEOUT_SECONDS, SummaryError
+from app.deadline import deadline_from
 from app.graph.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
+    INVALID_QUESTION_REPLY,
     CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
@@ -26,16 +28,31 @@ from app.graph.constants import (
 )
 from app.llm.exceptions import LLMError
 from app.memory.config import DEFAULT_MAX_TURNS
+from app.memory.errors import MemoryUnavailableError
 from app.memory.window import (
+    SUMMARY_BATCH_TURNS,
     SUMMARY_PENDING_TURNS,
     earlier_messages,
+    messages_through,
     messages_to_forget,
     turn_id_of,
     turns_to_summarize,
+    window_turn_ids,
 )
-from app.tools.knowledge_rag_client import KnowledgeServiceError
+from app.tools.knowledge_rag_client import KnowledgeServiceError, KnowledgeServiceRequestError
 
 logger = logging.getLogger(__name__)
+
+# The context call is optional: it gets a few seconds, and is skipped when the answer would be short of time
+CONTEXT_TIMEOUT_SECONDS = 4
+CONTEXT_MIN_REMAINING_SECONDS = 18
+
+# The summary waits for a later turn unless it fits before the reply is due
+SAVE_RESERVE_SECONDS = 2
+
+# The summary call needs about 3s (a few thousand input tokens, at most a few hundred output); with less it would only time out
+SUMMARY_MIN_CALL_SECONDS = 3
+SUMMARY_MIN_REMAINING_SECONDS = SAVE_RESERVE_SECONDS + SUMMARY_MIN_CALL_SECONDS
 
 
 # Models
@@ -44,8 +61,8 @@ class AgentState(MessagesState):
     """Conversation state shared by every node; messages holds the chat."""
     context: dict | None
 
-    # The question rewritten to stand alone; cleared before saving, as memory would store a str unencrypted
-    clarified_query: str | None
+    # The question rewritten for the search; a message, not a str, so even a failed run's checkpoint stores it encrypted
+    clarified_query: HumanMessage | None
 
     # Earlier facts found for this run; cleared before saving
     retrieved_memories: list[str]
@@ -77,15 +94,29 @@ class ContextUpdateNode:
         try:
             question = clean_question(latest_question(state["messages"]))
         except InvalidQuestionError:
-            return {}
+            # A query left by an earlier run is never reused
+            return {"clarified_query": None}
 
         if len(question) < MIN_SEARCH_LENGTH:
-            return {}
+            return {"clarified_query": None}
+
+        # Too little time left: the question is answered with the context it had
+        deadline = deadline_from(config)
+        if not deadline.allows(CONTEXT_MIN_REMAINING_SECONDS):
+            logger.info("conversation context skipped, short of time", extra={"request_id": request_id})
+            return {"clarified_query": None}
 
         previous = load_context(state.get("context"))
+        previous_question = previous_question_of(state["messages"])
 
         try:
-            update = self.context_extractor.extract(previous, question)
+            with deadline.step("context"):
+                update = self.context_extractor.extract(
+                    previous,
+                    question,
+                    previous_question=previous_question,
+                    timeout=CONTEXT_TIMEOUT_SECONDS,
+                )
 
         except (LLMError, ContextExtractionError) as error:
             # The question is still answered, with the context it had
@@ -93,12 +124,13 @@ class ContextUpdateNode:
                 "conversation context not updated",
                 extra={"request_id": request_id, "error_type": type(error).__name__},
             )
-            return {}
+            return {"clarified_query": None}
 
+        # The new context, and the search query for this run only
         context = apply_update(previous, update)
-        update = {"context": context.model_dump()}
+        result = {"context": context.model_dump(), "clarified_query": query_message(update.search_query)}
 
-        return update
+        return result
 
 
 class KnowledgeAgentNode:
@@ -118,11 +150,24 @@ class KnowledgeAgentNode:
             question = latest_question(state["messages"])
             history = earlier_messages(state["messages"])
             context = load_context(state.get("context"))
-            answer = self.knowledge_agent.answer(question, request_id=request_id, history=history, context=context)
+            search_query = query_text(state.get("clarified_query"))
+            answer = self.knowledge_agent.answer(
+                question,
+                request_id=request_id,
+                history=history,
+                context=context,
+                deadline=deadline_from(config),
+                search_query=search_query,
+            )
 
         except InvalidQuestionError as error:
             # Empty or too long: tell the citizen how to ask instead
             update = reply_without_answer(str(error), FAILURE_INVALID_QUESTION)
+            return update
+
+        except KnowledgeServiceRequestError:
+            # The search refused the question itself, so trying again would not help; advise rephrasing instead
+            update = reply_without_answer(INVALID_QUESTION_REPLY, FAILURE_INVALID_QUESTION)
             return update
 
         except (KnowledgeServiceError, LLMError) as error:
@@ -147,12 +192,13 @@ class KnowledgeAgentNode:
 
 
 class SummarizeNode:
-    """Graph node that folds the oldest turns beyond the window into the conversation summary, a batch at a time."""
+    """Graph node that folds the oldest unsummarized turns into the conversation summary, a batch at a time."""
 
-    def __init__(self, summarizer, max_turns):
+    def __init__(self, summarizer, max_turns, turn_source=None):
 
         self.summarizer = summarizer
         self.max_turns = max_turns
+        self.turn_source = turn_source
 
     def __call__(self, state, config):
 
@@ -163,33 +209,85 @@ class SummarizeNode:
             return {}
 
         # Nothing to do until a whole batch is beyond the window
-        batch = turns_to_summarize(state["messages"], self.max_turns)
-        if not batch:
+        if not turns_to_summarize(state["messages"], self.max_turns):
+            return {}
+
+        # Too little time left for the call and the save: a later turn summarizes them
+        deadline = deadline_from(config)
+        if not deadline.allows(SUMMARY_MIN_REMAINING_SECONDS):
+            logger.info("conversation summary postponed, short of time", extra={"request_id": request_id})
             return {}
 
         previous = load_context(state.get("context"))
 
         try:
-            summary = self.summarizer.summarize(previous.conversation_summary, batch)
+            # The oldest turns the summary does not cover yet
+            batch = self.read_batch(state, config, previous)
+
+        except MemoryUnavailableError as error:
+            # The summary waits; the turns stay in PostgreSQL
+            logger.warning(
+                "conversation summary postponed, turns unavailable",
+                extra={"request_id": request_id, "error_type": type(error).__name__},
+            )
+            return {}
+
+        if not batch:
+            return {}
+
+        # The call gets the time left minus the save reserve, at most its own limit
+        timeout = deadline.timeout(SUMMARY_TIMEOUT_SECONDS, SAVE_RESERVE_SECONDS)
+        if timeout < SUMMARY_MIN_CALL_SECONDS:
+            logger.info("conversation summary postponed, short of time", extra={"request_id": request_id})
+            return {}
+
+        try:
+            with deadline.step("summary"):
+                summary = self.summarizer.summarize(previous.conversation_summary, batch, timeout=timeout)
 
         except (LLMError, SummaryError) as error:
-            # The turns stay in memory, so the next answered turn tries again
+            # The previous summary and cursor are kept, so the next answered turn retries the same batch
             logger.warning(
                 "conversation summary not updated",
                 extra={"request_id": request_id, "error_type": type(error).__name__},
             )
             return {}
 
-        # The new summary and the removal of its turns are one update, so no turn is ever summarized twice
-        context = with_summary(previous, summary, turn_id_of(batch[-1]))
+        # The new summary and the removal of the turns it covers are one update, so no turn is summarized twice
+        through_turn_id = turn_id_of(batch[-1])
+        context = with_summary(previous, summary, through_turn_id)
         removals = []
-        for turn in batch:
-            for message in turn:
-                removals.append(RemoveMessage(id=message.id))
+        for message in messages_through(state["messages"], through_turn_id):
+            removals.append(RemoveMessage(id=message.id))
 
         update = {"context": context.model_dump(), "messages": removals}
 
         return update
+
+    # Helper methods
+
+    def read_batch(self, state, config, previous):
+
+        # Without PostgreSQL (LangGraph Studio, tests) the batch is the oldest turns memory holds
+        if self.turn_source is None:
+            batch = turns_to_summarize(state["messages"], self.max_turns)
+            return batch
+
+        # PostgreSQL holds every answered turn, so turns memory already trimmed are summarized too
+        conversation_id = (config.get("configurable") or {}).get("thread_id")
+        batch = self.turn_source.unsummarized_turns(
+            conversation_id,
+            previous.summarized_through_turn_id,
+            SUMMARY_BATCH_TURNS,
+        )
+
+        # Never summarize a turn the window still shows the model
+        window = window_turn_ids(state["messages"], self.max_turns)
+        for turn in batch:
+            if turn_id_of(turn) in window:
+                return []
+
+        return batch
 
 
 class RememberNode:
@@ -202,7 +300,7 @@ class RememberNode:
 
     def __call__(self, state):
 
-        # Forget failed and repeated turns, and the oldest beyond the limit
+        # Forget failed and repeated turns, and the oldest beyond the limit; PostgreSQL keeps them until the summary covers them
         forget = messages_to_forget(
             state["messages"],
             self.max_turns,
@@ -222,13 +320,14 @@ class RememberNode:
 
 # Public functions
 
-def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS, context_extractor=None, summarizer=None):
+def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS, context_extractor=None, summarizer=None, turn_source=None):
     """Build the graph around a Knowledge Agent (real, or a fake in tests).
 
     With a checkpointer the graph remembers each conversation (thread_id), and a
     remember node keeps that memory to the last max_turns answered turns. With a
     context extractor too, a context node first updates the conversation context.
     With a summarizer too, older turns are folded into a summary instead of dropped.
+    With a turn source too, the summary reads its turns from PostgreSQL, so trimmed turns are still summarized.
     """
 
     # Create the graph with the shared conversation state
@@ -255,7 +354,7 @@ def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS,
 
     # Older turns are summarized after the answer, before the remember node trims memory
     if checkpointer is not None and summarizer is not None:
-        builder.add_node(SUMMARIZE_NODE, SummarizeNode(summarizer, max_turns))
+        builder.add_node(SUMMARIZE_NODE, SummarizeNode(summarizer, max_turns, turn_source))
         builder.add_edge(SUMMARIZE_NODE, last_node)
         last_node = SUMMARIZE_NODE
 
@@ -286,6 +385,33 @@ def latest_question(messages):
             return question
 
     raise InvalidQuestionError(EMPTY_QUESTION_REPLY)
+
+
+def previous_question_of(messages):
+
+    # The citizen's message before the newest one; None in a new conversation
+    for message in reversed(earlier_messages(messages)):
+        if isinstance(message, HumanMessage):
+            question = str(message.text)
+            return question
+
+    return None
+
+
+def query_message(query):
+
+    # A message, so memory never holds the query as plain text
+    message = HumanMessage(content=query) if query else None
+
+    return message
+
+
+def query_text(message):
+
+    # The query's text, or None when there is none
+    text = str(message.text) if message is not None else None
+
+    return text
 
 
 def reply_without_answer(reply, failure):

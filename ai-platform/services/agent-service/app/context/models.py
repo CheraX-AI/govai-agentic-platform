@@ -39,6 +39,12 @@ PERSONAL_VALUE_PATTERN = re.compile(r"@|\d{5,}")
 PERSONAL_TEXT_PATTERN = re.compile(r"\S+@\S+|\d{5,}")
 REMOVED_TEXT = "[removed]"
 
+# The longest rewritten search query, far below the knowledge service's 1000 characters
+MAX_SEARCH_QUERY_LENGTH = 200
+
+# The longest previous question sent to the extractor
+MAX_PREVIOUS_QUESTION_LENGTH = 200
+
 # A turn ID: a lowercase UUID, as the conversation store creates them
 TURN_ID_PATTERN = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
@@ -124,6 +130,17 @@ class ContextUpdate(ContextFields):
     # The citizen left the current service for an unrelated question, or asked to start over
     new_topic: bool = False
 
+    # The newest message rewritten as a standalone search; used by this run only, never stored
+    search_query: str | None = None
+
+    @field_validator("search_query", mode="before")
+    @classmethod
+    def clean_search_query(cls, value):
+
+        query = redact_text(value, MAX_SEARCH_QUERY_LENGTH)
+
+        return query
+
 
 # Public functions
 
@@ -177,6 +194,20 @@ def load_context(value):
         return ConversationContext()
 
     return context
+
+
+def redact_text(value, max_length):
+    """Text single-spaced, without emails or long digit runs, and shortened; None when blank or not text."""
+
+    # Anything but text counts as not given, so one bad field does not drop the rest
+    if not isinstance(value, str):
+        return None
+
+    # Personal details are removed, not replaced, so a search gets no placeholder words
+    text = PERSONAL_TEXT_PATTERN.sub(" ", value)
+    cleaned = clean_text(text, max_length)
+
+    return cleaned
 
 
 # Helper functions

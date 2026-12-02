@@ -5,11 +5,13 @@ from langchain_core.messages import AIMessage, HumanMessage
 from app.memory.window import (
     SUMMARY_BATCH_TURNS,
     earlier_messages,
+    messages_through,
     messages_to_forget,
     question_message,
     turn_id_of,
     turns_to_messages,
     turns_to_summarize,
+    window_turn_ids,
 )
 
 
@@ -231,3 +233,33 @@ def test_batch_ending_in_a_turn_without_an_id_is_not_summarized():
 def test_no_stored_turns_give_no_messages():
 
     assert turns_to_messages([]) == []
+
+
+# The window and the summarized turns
+
+def test_window_turn_ids_are_the_newest_answered_turns():
+
+    # An earlier turn that was never answered is not counted
+    messages = turn("Lost?") + numbered_turns(5)
+
+    assert window_turn_ids(messages, max_turns=2) == {"t3", "t4"}
+
+
+def test_window_turn_ids_of_a_short_chat_are_every_turn():
+
+    assert window_turn_ids(numbered_turns(1), max_turns=2) == {"t0"}
+    assert window_turn_ids([], max_turns=2) == set()
+
+
+def test_messages_through_gives_every_turn_up_to_the_turn():
+
+    messages = numbered_turns(4)
+
+    assert ids(messages_through(messages, "t1")) == ["t0:question", "a0", "t1:question", "a1"]
+
+
+def test_messages_through_unknown_turn_gives_nothing():
+
+    # A summary of turns memory already trimmed removes nothing
+    assert messages_through(numbered_turns(4), "t9") == []
+    assert messages_through(numbered_turns(4), None) == []
