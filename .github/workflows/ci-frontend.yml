@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, Dev]
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,16 @@ jobs:
       - name: Run linting if configured
         run: npm run lint --if-present
 
+      - name: Web regression tests
+        run: |
+          node scripts/check-registration.mjs
+          node scripts/check-session-activity.mjs
+          node scripts/integration/check-chat-api.mjs
+          node scripts/integration/check-conversation-id.mjs
+          node scripts/integration/check-web-auth-api.mjs
+          node scripts/integration/check-recovery-api.mjs
+          node scripts/integration/check-reset-api.mjs
+          
       - name: Production build
         env:
           VITE_AUTH_API_URL: https://localhost:5001
