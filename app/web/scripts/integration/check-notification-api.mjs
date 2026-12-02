@@ -2,12 +2,18 @@ import assert from 'node:assert/strict'
 import { notificationService as service } from '../../src/services/notificationService.ts'
 
 const originalFetch = globalThis.fetch
-const originalStorage = globalThis.sessionStorage
+const originalStorageDescriptor =
+  Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
 const csrf = 'A'.repeat(43)
 let owned = csrf
-globalThis.sessionStorage = {
-  getItem: () => owned, removeItem: () => { owned = null },
-}
+
+// Override the test property without invoking a real storage getter.
+
+Object.defineProperty(globalThis, 'sessionStorage', {
+  configurable: true,
+  writable: true,
+  value: { getItem: () => owned, removeItem: () => { owned = null } },
+})
 const id = '00000000-0000-4000-8000-000000000001'
 const row = {
   id, event_type: 'citizen.password.changed', priority: 'high', locale: 'en',
@@ -83,7 +89,13 @@ try {
   await assert.rejects(service.markRead('../other', signal))
 } finally {
   globalThis.fetch = originalFetch
-  if (originalStorage === undefined) delete globalThis.sessionStorage
-  else globalThis.sessionStorage = originalStorage
+
+  // Restore the original value or getter and all of its property settings.
+
+  if (originalStorageDescriptor) {
+    Object.defineProperty(globalThis, 'sessionStorage', originalStorageDescriptor)
+  } else {
+    Reflect.deleteProperty(globalThis, 'sessionStorage')
+  }
 }
 console.log('PASS notification session/CSRF transport, read state, preferences and safe errors')
