@@ -487,6 +487,95 @@ Automated tests cover legacy email, email/NIC identifiers, old/new NIC syntax,
 ambiguous/phone rejection, redaction, resolution failure, mismatched token subject,
 and both HTTP entry points. User-confirmed Postman tests after API restart returned 200 for mobile/Postman and web NIC login with a synthetic registered account. Actual frontend/mobile UI integration remains pending.
 
+## GA-252 citizen profile details
+
+This optional extension reuses `auth.citizen_profiles` and its unique
+`(issuer, subject)` identity binding. It does not duplicate registration names,
+NICs, mobile numbers, email, passwords or credential hashes. Coordinate changes
+to the base profile with GA-280; authenticated HTTP endpoints belong to GA-253.
+
+After reviewing the target database and its backup, explicitly apply and check
+the extension from this service directory:
+
+```powershell
+go run ./tools/db migrate-profile
+go run ./tools/db check-profile
+```
+
+Baseline migration 001 must already be installed. Citizen-details migration journal version 9 is transactional,
+checksum protected, and serialized with the existing migration advisory lock.
+It backfills one empty details row per existing profile and installs an insert
+trigger to create that row atomically for future registrations. Replays are safe.
+API startup does not run migrations. No existing migration is rewritten.
+
+The details primary key/foreign key is `(issuer, subject)`; its index already
+supports owner lookups. The runtime can insert identity columns only, and update
+only permitted details/photo/revision columns. It cannot rewrite the owner,
+creation timestamp, base registration profile, or migration history. Timestamp
+updates and exactly-one revision increments are enforced by the database.
+
+`internal/features/profile` defines redacted internal data types. The PostgreSQL
+store provides `CitizenDetails` and `SaveCitizenDetails`; callers must supply
+identity from verified authentication, never from user JSON. These are internal
+persistence operations, not public authenticated endpoints. They accept only
+ready registered identities and match both issuer and subject. Saving uses a
+single conditional update; a stale revision returns `profile.ErrConflict` for
+GA-253 to map to HTTP 409. Ordinary saves cannot change a photo object key.
+
+`details_ciphertext` stores an encrypted JSON payload with `name_si`, `name_ta`,
+`date_of_birth`, `gender`, and `address` (`line1`, `line2`, `city`). This follows
+the existing registration encrypted-payload pattern and avoids plaintext copies
+of personal fields. AES-GCM uses the existing data key and fresh random nonces.
+Additional authenticated data binds the ciphertext to issuer, subject, and a
+details-specific version label. Entirely empty details are SQL NULL.
+Only a server-owned SeaweedFS object key belongs
+in `photo_object_key`; uploading/replacing files is GA-254. No photo bytes belong
+in this database. Keep existing keys; do not regenerate them for this migration.
+
+Storage bounds are 200 Unicode code points for each Sinhala/Tamil name,
+64 for gender, and 200/200/100 for address line1/line2/city. Optional values
+can be cleared. DOB is empty or a valid ISO calendar date, year 1 or later,
+not in the future. These are defensive persistence bounds, not final product
+validation: required fields remain subject to the approved field contract.
+GA-253 adds male/female choices and NIC/DOB correspondence checks as documented
+in `api/profile.md`. Semantic validation runs in application
+code before encryption; SQL checks the encrypted envelope, identity and revision.
+Nothing forwards profile data to AI. Names and other sensitive details must
+remain protected under GA-256.
+
+Run unit tests with `go test ./...`. The database suite remains opt-in:
+
+```powershell
+$env:GOVAI_DB_TEST = "1"
+go test ./internal/external/postgres -count=1 -v
+Remove-Item Env:GOVAI_DB_TEST
+```
+
+Use the existing isolated loopback test cluster and private local settings as
+described in `infrastructure/postgres/auth/README.md`. Fixtures create and remove
+only their random `govai_auth_test_*` databases. New coverage checks backfill,
+new registration, migration replay/checksums, grants, owner selection, non-ready
+profiles, revision conflicts/concurrency, encryption, persistence, photo-reference
+preservation and unchanged registration data. HTTP ownership, browser/mobile
+save/relogin, and actual photo storage remain later subtasks.
+
+## GA-253 citizen profile APIs
+
+See [the profile API contract](api/profile.md) for routes, authentication,
+configuration, examples and error codes. `PROFILE_API_ENABLED` defaults to false
+and requires citizen-details migration journal version 9. Production validation accepts male/female and checks
+a supplied DOB against the registered NIC's year/day encoding. See the contract
+for old-format century limitations and leap-day handling. Photos and web/mobile
+screens belong to later subtasks.
+
+## GA-254 citizen profile photos
+
+See [the photo API contract](api/profile-photo.md) for private SeaweedFS setup,
+authenticated JPEG/PNG upload/read routes, the 2 MiB limit, revision headers,
+replacement safety, tests and cleanup limitations. `PROFILE_PHOTO_ENABLED` is
+false by default and requires the existing profile API. No live migration,
+bucket or private configuration is changed automatically.
+
 ## GA-268: account events and durable publication
 
 Implemented behind AUTH_NOTIFICATION_EVENTS_ENABLED=false by default. GovAI
@@ -626,15 +715,20 @@ disabled and must remain unavailable through the public proxy.
 See [notification runtime handoff](../notification-service/RUNTIME.md) for configuration,
 synthetic tests, remaining live validation and the review/deployment sequence.
 
-### Dev migration compatibility
+### Optional migration versions after integration
 
-Registration expiry retains version 7. The notification outbox and account
-checkpoints now use versions 9 and 10. Their SQL contents are unchanged. The
-explicit owner-only migrate-outbox command recognizes the exact checksums of
-older notification entries 7/8 and moves their ledger records to 9/10 in the same
-transaction; it never overwrites registration expiry or changes stored events.
-Unknown or conflicting checksums fail closed. Runtime startup performs no upgrade.
-For a database with the old notification version 7, run migrate-outbox before
-migrate-registration-expiry. A database already using registration-expiry version
-7 can run migrate-outbox without changing that record. Both readiness checks must
-pass before enabling the combined runtime. No VM migration was applied here.
+Notification outbox uses journal version 7, checkpoints 8, citizen details 9,
+and registration expiry 10. The original `007_*` SQL filenames and bytes are
+retained for checksum compatibility. Run the explicit migration commands before
+starting enabled features. Under the shared migration lock, a recognized legacy
+version-7 details/expiry entry is moved to 9/10 without changing its checksum or
+reapplying its SQL. Unknown checksums or occupied target versions fail closed;
+never delete migration records to bypass this check. API startup does not migrate.
+The optional-migration integration tests cover every application order and legacy
+version-7 upgrades; they require the documented PostgreSQL test environment.
+
+The reconciliation also recognizes the unpublished notification-only 9/10 journal
+layout. Under the same migration lock, it moves recognized records through temporary
+transaction-local slots into Dev's 7/8/9/10 layout. It preserves checksum, applied_at
+and stored data. Unknown or duplicate checksums fail closed; no migration runs at API
+startup. Real VM migrations remain a separate operator action.

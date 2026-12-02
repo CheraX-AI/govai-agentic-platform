@@ -4,7 +4,7 @@ import { NotificationBell } from '../notifications/NotificationBell'
 
 // Reuse main's bottom-left account row and activate its notification control.
 
-export function SidebarAccount({ onLogout }: { onLogout: () => void }) {
+export function SidebarAccount({ onLogout, preview = false }: { onLogout: () => void; preview?: boolean }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -44,13 +44,14 @@ export function SidebarAccount({ onLogout }: { onLogout: () => void }) {
         role="menu"
         aria-label="Account"
       >
+        <a role="menuitem" href="/app/profile" onClick={() => setOpen(false)}>Personal information</a>
         <button type="button" role="menuitem" onClick={() => { setOpen(false); onLogout() }}>
           Log out
         </button>
       </div>}
       <span className="user-avatar" aria-hidden="true">G</span>
       <strong>GovAI user</strong>
-      <NotificationBell onOpen={() => setOpen(false)} />
+      {preview ? <button type="button" disabled aria-label="Notifications unavailable in design preview"><Icon collection="shell" name="notifications" /></button> : <NotificationBell onOpen={() => setOpen(false)} />}
       <span className="sidebar-account-divider" aria-hidden="true" />
       <button
         ref={trigger}

@@ -6,15 +6,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 )
 
 // Container health must still verify TLS and reject redirects after API enablement.
 
 func TestHTTPSHealthcheck(t *testing.T) {
-	redirect := false
+	var redirect atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if redirect {
+		if redirect.Load() {
 			w.Header().Set("Location", "/other")
 			w.WriteHeader(302)
 			return
@@ -36,11 +37,11 @@ func TestHTTPSHealthcheck(t *testing.T) {
 	if healthcheck() != 0 {
 		t.Fatal("valid HTTPS health rejected")
 	}
-	redirect = true
+	redirect.Store(true)
 	if healthcheck() == 0 {
 		t.Fatal("health check followed a redirect")
 	}
-	redirect = false
+	redirect.Store(false)
 	t.Setenv("API_TLS_CERT_FILE", "missing-test-certificate.pem")
 	if healthcheck() == 0 {
 		t.Fatal("missing trust silently accepted")

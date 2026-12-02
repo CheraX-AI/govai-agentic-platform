@@ -73,7 +73,13 @@ export function NotificationBell({ onOpen }: { onOpen: () => void }) {
         aria-expanded={open}
         aria-controls={open ? popoverId : undefined}
         onClick={() => {
-          if (!open) onOpen()
+          if (!open) {
+            onOpen()
+
+            // Refresh on opening so events saved after login appear without a page reload.
+
+            void data.refresh()
+          }
           setOpen(previous => !previous)
         }}
       >

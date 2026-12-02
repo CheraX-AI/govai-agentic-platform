@@ -7,7 +7,6 @@ export type RegistrationValues = {
   email: string
   password: string
   confirmation: string
-  terms: boolean
 }
 
 // Demo policy only: align with the supplied authentication system in GA-54.
@@ -32,6 +31,5 @@ export function validateRegistration(values: RegistrationValues) {
     email: !values.email.trim() ? 'Enter your email address.' : !isValidEmail(values.email) ? 'Enter a valid email address without internal whitespace.' : undefined,
     password: [...values.password].length < 8 || new TextEncoder().encode(values.password).length > 1024 ? 'Use at least 8 characters and at most 1024 UTF-8 bytes.' : undefined,
     confirmation: !values.confirmation ? 'Confirm your password.' : values.password !== values.confirmation ? 'Passwords must match exactly.' : undefined,
-    terms: !values.terms ? 'Select the demo-only agreement checkbox.' : undefined,
   }
 }

@@ -33,6 +33,7 @@ type WebSessionHandler struct {
 	origin        string
 	chat          *webChat
 	notifications *webNotifications
+	profile       *ProfileHandler
 }
 
 // NewWebSessionHandler binds browser requests to an approved origin.
@@ -148,7 +149,11 @@ func (h *WebSessionHandler) begin(
 		return nil, nil, false
 	}
 
-	if (write && c.Request.Method != "POST") || (!write && c.Request.Method != "GET") {
+	writeMethod := "POST"
+	if h.profile != nil && (c.Request.URL.Path == "/api/v1/web/profile" || (h.profile.photo != nil && c.Request.URL.Path == "/api/v1/web/profile/photo")) {
+		writeMethod = "PUT"
+	}
+	if (write && c.Request.Method != writeMethod) || (!write && c.Request.Method != "GET") {
 		webFail(c, 405, "method_not_allowed")
 		return nil, nil, false
 	}

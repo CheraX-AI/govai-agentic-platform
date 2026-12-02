@@ -1,0 +1,520 @@
+{
+  "provenance": "Synthetic test content. Not approved RAG-document evidence or official guidance.",
+  "cases": [
+    {
+      "id": "six-core-blocks",
+      "valid": true,
+      "reply": {
+        "answer": "SYNTHETIC EXAMPLE: prepare, review and confirm the sample guidance. [1]",
+        "sources": [
+          {
+            "number": 1,
+            "title": "Synthetic service guide - not official",
+            "page": 2
+          }
+        ],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "intro",
+              "type": "text",
+              "markdown": "**Synthetic only.** Required documents‍Required documents",
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "steps",
+              "type": "procedure",
+              "steps": [
+                {
+                  "id": "prepare",
+                  "title": "Prepare",
+                  "detail": "Read the sample guidance.",
+                  "source_numbers": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "docs",
+              "type": "checklist",
+              "items": [
+                {
+                  "id": "form",
+                  "text": "Sample form"
+                }
+              ]
+            },
+            {
+              "id": "fees",
+              "type": "table",
+              "columns": [
+                {
+                  "id": "service",
+                  "label": "Service"
+                },
+                {
+                  "id": "fee",
+                  "label": "Fee"
+                }
+              ],
+              "rows": [
+                [
+                  "Sample service",
+                  "Not established by this fixture"
+                ]
+              ],
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "note",
+              "type": "notice",
+              "severity": "warning",
+              "text": "Not official guidance.",
+              "date": "2026-11-28",
+              "date_label": "Fixture created"
+            },
+            {
+              "id": "faq",
+              "type": "faq",
+              "items": [
+                {
+                  "id": "cost",
+                  "question": "What is the fee?",
+                  "answer": "This fixture does not establish a fee."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "english-long-content",
+      "valid": true,
+      "reply": {
+        "answer": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents[1]",
+        "sources": [
+          {
+            "number": 1,
+            "title": "Synthetic guide",
+            "page": 2
+          }
+        ],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "intro",
+              "type": "text",
+              "markdown": "# Synthetic English example\n**Read the example [1]**\nSynthetic example only. Check the supplied guidance before continuing.\nRequired documentsLongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_LongTextWithoutSpaces_",
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "steps",
+              "type": "procedure",
+              "steps": [
+                {
+                  "id": "prepare",
+                  "title": "Prepare",
+                  "detail": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents",
+                  "source_numbers": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "docs",
+              "type": "checklist",
+              "items": [
+                {
+                  "id": "form",
+                  "text": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents"
+                }
+              ]
+            },
+            {
+              "id": "fees",
+              "type": "table",
+              "columns": [
+                {
+                  "id": "service",
+                  "label": "Service"
+                },
+                {
+                  "id": "requirements",
+                  "label": "Requirements"
+                },
+                {
+                  "id": "notes",
+                  "label": "Notes"
+                }
+              ],
+              "rows": [
+                [
+                  "Sample service",
+                  "Required documents",
+                  "Check the supplied guidance before continuing."
+                ],
+                [
+                  "Additional sample service",
+                  "Review the required documents carefully.",
+                  "This is a synthetic example, not official guidance."
+                ]
+              ],
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "note",
+              "type": "notice",
+              "severity": "warning",
+              "text": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents",
+              "date": "2026-11-28",
+              "date_label": "Fixture created"
+            },
+            {
+              "id": "faq",
+              "type": "faq",
+              "items": [
+                {
+                  "id": "cost",
+                  "question": "What is the fee?",
+                  "answer": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "html-and-unsafe-urls-as-text",
+      "valid": true,
+      "reply": {
+        "answer": "SYNTHETIC EXAMPLE: prepare, review and confirm the sample guidance. [1]",
+        "sources": [
+          {
+            "number": 1,
+            "title": "Synthetic service guide - not official",
+            "page": 2
+          }
+        ],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "intro",
+              "type": "text",
+              "markdown": "**Untrusted strings**\n<script>window.__ga304Attack=1</script>\n<img src=x onerror=window.__ga304Attack=1>\n<svg onload=window.__ga304Attack=1></svg>\n[JS](javascript:window.__ga304Attack=1)\n[Data](data:text/html,<script>bad</script>)\n[File](file:///private/file)\n[Encoded](java%73cript:bad)\nMissing [99].",
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "steps",
+              "type": "procedure",
+              "steps": [
+                {
+                  "id": "prepare",
+                  "title": "Prepare",
+                  "detail": "Read the sample guidance.",
+                  "source_numbers": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "docs",
+              "type": "checklist",
+              "items": [
+                {
+                  "id": "form",
+                  "text": "Sample form"
+                }
+              ]
+            },
+            {
+              "id": "fees",
+              "type": "table",
+              "columns": [
+                {
+                  "id": "service",
+                  "label": "Service"
+                },
+                {
+                  "id": "fee",
+                  "label": "Fee"
+                }
+              ],
+              "rows": [
+                [
+                  "Sample service",
+                  "Not established by this fixture"
+                ]
+              ],
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "note",
+              "type": "notice",
+              "severity": "warning",
+              "text": "Not official guidance.",
+              "date": "2026-11-28",
+              "date_label": "Fixture created"
+            },
+            {
+              "id": "faq",
+              "type": "faq",
+              "items": [
+                {
+                  "id": "cost",
+                  "question": "What is the fee?",
+                  "answer": "This fixture does not establish a fee."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "legacy-text",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic example only. Check the supplied guidance before continuing.\nRequired documents",
+        "sources": []
+      }
+    },
+    {
+      "id": "empty-renderer-fallback",
+      "valid": false,
+      "reply": {
+        "answer": "",
+        "sources": []
+      }
+    },
+    {
+      "id": "unknown-action-slot",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for unknown-action-slot.",
+        "sources": [],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "office",
+              "type": "location",
+              "title": "Unapproved action",
+              "url": "javascript:bad"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "future-version",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for future-version.",
+        "sources": [],
+        "presentation": {
+          "version": 999,
+          "blocks": [
+            {
+              "id": "intro",
+              "type": "text",
+              "markdown": "**Synthetic only.** Required documents‍Required documents",
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "steps",
+              "type": "procedure",
+              "steps": [
+                {
+                  "id": "prepare",
+                  "title": "Prepare",
+                  "detail": "Read the sample guidance.",
+                  "source_numbers": [
+                    1
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "docs",
+              "type": "checklist",
+              "items": [
+                {
+                  "id": "form",
+                  "text": "Sample form"
+                }
+              ]
+            },
+            {
+              "id": "fees",
+              "type": "table",
+              "columns": [
+                {
+                  "id": "service",
+                  "label": "Service"
+                },
+                {
+                  "id": "fee",
+                  "label": "Fee"
+                }
+              ],
+              "rows": [
+                [
+                  "Sample service",
+                  "Not established by this fixture"
+                ]
+              ],
+              "source_numbers": [
+                1
+              ]
+            },
+            {
+              "id": "note",
+              "type": "notice",
+              "severity": "warning",
+              "text": "Not official guidance.",
+              "date": "2026-11-28",
+              "date_label": "Fixture created"
+            },
+            {
+              "id": "faq",
+              "type": "faq",
+              "items": [
+                {
+                  "id": "cost",
+                  "question": "What is the fee?",
+                  "answer": "This fixture does not establish a fee."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "partial-block",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for partial-block.",
+        "sources": [],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "partial",
+              "type": "procedure"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "null-presentation",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for null-presentation.",
+        "sources": [],
+        "presentation": null
+      }
+    },
+    {
+      "id": "array-presentation",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for array-presentation.",
+        "sources": [],
+        "presentation": []
+      }
+    },
+    {
+      "id": "malformed-table",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for malformed-table.",
+        "sources": [],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "table",
+              "type": "table",
+              "columns": [
+                {
+                  "id": "one",
+                  "label": "One"
+                }
+              ],
+              "rows": [
+                [
+                  "extra",
+                  "cell"
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "missing-source-reference",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for missing-source-reference.",
+        "sources": [],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "text",
+              "type": "text",
+              "markdown": "Unknown evidence",
+              "source_numbers": [
+                99
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "html-field-rejected",
+      "valid": false,
+      "reply": {
+        "answer": "Synthetic complete fallback for html-field-rejected.",
+        "sources": [],
+        "presentation": {
+          "version": 1,
+          "blocks": [
+            {
+              "id": "text",
+              "type": "text",
+              "markdown": "Text",
+              "html": "<script>bad</script>"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

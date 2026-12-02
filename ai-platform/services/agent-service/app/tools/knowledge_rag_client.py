@@ -62,8 +62,9 @@ class RagClientSettings(BaseModel):
 class KnowledgeRagClient:
     """Calls the knowledge-service retrieval API; one httpx client is reused for every request."""
 
-    def __init__(self, settings, http_client=None):
+    def __init__(self, settings, http_client=None, async_http_client=None):
 
+        self.async_http_client = async_http_client
         self.settings = settings
         self.http_client = http_client or httpx.Client(
             base_url=settings.base_url.rstrip("/"),
@@ -108,6 +109,30 @@ class KnowledgeRagClient:
         sources = read_sources(response)
 
         return sources
+
+
+    @traceable(run_type="retriever", name="knowledge_rag_retrieve", process_inputs=lambda inputs: trace_inputs(inputs))
+    async def aretrieve(self, question, department_id=None, service_id=None, request_id=None):
+        """Same retrieval contract, with request-scoped async connection cleanup."""
+        import anyio
+        body = {"question": question, "top_k": self.settings.top_k,
+                "department_id": department_id, "service_id": service_id}
+        headers = {REQUEST_ID_HEADER: request_id} if request_id else {}
+        client = self.async_http_client or httpx.AsyncClient(
+            base_url=self.settings.base_url.rstrip("/"), timeout=self.settings.timeout_seconds,
+        )
+        try:
+            response = await client.post(RETRIEVE_PATH, json=body, headers=headers)
+        except httpx.TimeoutException:
+            raise KnowledgeServiceUnavailableError("Knowledge service did not respond in time") from None
+        except httpx.HTTPError:
+            raise KnowledgeServiceUnavailableError("Knowledge service is not reachable") from None
+        finally:
+            if self.async_http_client is None:
+                with anyio.move_on_after(2, shield=True):
+                    await client.aclose()
+        check_response(response)
+        return read_sources(response)
 
 
 # Public functions

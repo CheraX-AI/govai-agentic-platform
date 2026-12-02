@@ -15,7 +15,7 @@ import (
 )
 
 type Web struct {
-	NotificationIssuer    string // Set only by the central notification-events flag.
+	NotificationIssuer    string // Bound by app notification configuration, never caller input.
 	Enabled               bool
 	Provider              login.KeycloakConfig
 	Origin, CAFile        string
