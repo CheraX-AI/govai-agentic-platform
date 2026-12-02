@@ -1,0 +1,86 @@
+
+name: Python CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, Dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-ci:
+    name: Test - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Agent Service
+            directory: ai-platform/services/agent-service
+            test_args: tests --ignore=tests/test_llm_live.py --ignore=tests/test_memory_live.py --ignore=tests/test_rag_live.py
+
+          - name: Knowledge Service
+            directory: ai-platform/services/knowledge-service/rag
+            test_args: tests/unit
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.directory }}
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: ${{ matrix.directory }}/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest pytest-cov ruff mypy
+
+      - name: Verify dependencies
+        run: python -m pip check
+
+      - name: Check critical Python errors
+        run: ruff check . --select E9,F63,F7,F82
+
+      - name: Ruff linting report
+        continue-on-error: true
+        run: ruff check .
+
+      - name: Mypy type checking report
+        continue-on-error: true
+        run: mypy . --ignore-missing-imports
+
+      - name: Run unit tests
+        run: |
+          python -m pytest ${{ matrix.test_args }} \
+            -v \
+            --cov=. \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --junitxml=test-results.xml
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-reports-${{ strategy.job-index }}
+          path: |
+            ${{ matrix.directory }}/coverage.xml
+            ${{ matrix.directory }}/test-results.xml
+          retention-days: 14
