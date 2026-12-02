@@ -2,32 +2,24 @@ import { apiRequest, boundedJson, utf8Length } from './publicRequest';
 export type ChatSource = { number: number; title: string; page?: number; url?: string };
 // conversationId is the backend's ID for the open chat. It is never shown in the UI.
 export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string };
-// code is the backend's error code when it sent one (e.g. answer_pending), or unconfirmed for a lost reply; retryAfterMs is its Retry-After.
 export class ChatError extends Error {
- constructor(public status: number, message: string, public code?: string, public retryAfterMs?: number) { super(message); }
+ constructor(public status: number, message: string) { super(message); }
 }
-// Retry-After in whole seconds, as the gateways send it; anything else is ignored
-export function retryAfterMs(value: string | null): number | undefined { const text = value?.trim() ?? ''; return /^\d{1,4}$/.test(text) ? Number(text) * 1000 : undefined; }
-// The longest question every service accepts (backend/pkg/chatcontract MaxMessageRunes).
-export const MAX_MESSAGE_CHARS = 1000;
 // The backend's conversation ID format: a lowercase UUID (backend/pkg/chatcontract).
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export function isConversationId(value: unknown): value is string { return typeof value === 'string' && CONVERSATION_ID.test(value); }
-// The app chooses the conversation ID and a message ID per question; a retry resends both,
-// so the backend answers each question once. Without them the backend creates the conversation.
-export async function sendChat(base: string, token: string, message: string, signal: AbortSignal, transport: typeof fetch = fetch, conversationId?: string, messageId?: string): Promise<ChatReply> {
+// Leave conversationId out for the first message; core-service creates the conversation.
+export async function sendChat(base: string, token: string, message: string, signal: AbortSignal, transport: typeof fetch = fetch, conversationId?: string): Promise<ChatReply> {
  const text = message.trim();
- if ((conversationId !== undefined && !isConversationId(conversationId)) || (messageId !== undefined && !isConversationId(messageId))) throw new ChatError(400, 'Unable to continue this conversation. Start a new chat.');
- const payload = {message:text, ...(conversationId ? {conversation_id:conversationId} : {}), ...(messageId ? {message_id:messageId} : {})};
- if (!text || [...text].length > MAX_MESSAGE_CHARS || utf8Length(JSON.stringify(payload)) > 16384) throw new ChatError(400, `Enter a question of at most ${MAX_MESSAGE_CHARS} characters.`);
+ if (conversationId !== undefined && !isConversationId(conversationId)) throw new ChatError(400, 'Unable to continue this conversation. Start a new chat.');
+ const payload = conversationId ? {message:text, conversation_id:conversationId} : {message:text};
+ if (!text || [...text].length > 4000 || utf8Length(JSON.stringify(payload)) > 16384) throw new ChatError(400, 'Enter a question of at most 4000 characters.');
  if (!token || /\s/.test(token) || token.length > 16384) throw new ChatError(401,'Please log in again.');
  let response: Response;
  try { response = await apiRequest(base, '/api/chat/message', payload, {token,signal,timeout:40000}, transport); }
- catch { throw new ChatError(503,'Unable to confirm the chat response. Please try again later.','unconfirmed'); }
+ catch { throw new ChatError(503,'Unable to confirm the chat response. Please try again later.'); }
  if (!response.ok) {
   const status=response.status;
-  const code=(await boundedJson(response, 4096).catch(()=>null))?.code;
-  if (status===503 && code==='answer_pending') throw new ChatError(503,'Your question is still being answered.','answer_pending',retryAfterMs(response.headers.get('Retry-After')));
   throw new ChatError(status,status===401?'Your session ended. Please log in again.':status===403?'This chat request was not permitted.':status===400||status===413?'Check your question length and format.':status===429?'Too many requests. Please wait.':status===504?'The chat request timed out. Please try again later.':'Chat is temporarily unavailable. Please try again later.');
  }
  const reply = await boundedJson(response, 65536).catch(()=>null)

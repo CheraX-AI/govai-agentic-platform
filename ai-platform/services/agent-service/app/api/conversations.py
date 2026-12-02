@@ -82,7 +82,7 @@ def list_turns(
 
     items = []
     for turn in turns:
-        items.append(TurnItem(**turn.model_dump(exclude={"turn_id"})))
+        items.append(TurnItem(**turn.model_dump()))
 
     page = TurnsPage(turns=items, next_before=next_before)
     response = json_response(page.model_dump(mode="json"), request_id)
