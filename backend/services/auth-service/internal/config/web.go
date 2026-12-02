@@ -15,8 +15,13 @@ import (
 )
 
 type Web struct {
+<<<<<<< HEAD
 	NotificationIssuer    string
+=======
+	NotificationIssuer    string // Bound by app notification configuration, never caller input.
+>>>>>>> f88adde6e9bc0ef2b8ee8915c51d55dcbc958626
 	Enabled               bool
+	NotificationIssuer    string
 	Provider              login.KeycloakConfig
 	Origin, CAFile        string
 	DataKey, RateKey      []byte

@@ -4,6 +4,8 @@ import logging
 
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.config import get_stream_writer
+from langchain_core.runnables import RunnableLambda
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, InvalidQuestionError
@@ -55,7 +57,10 @@ class KnowledgeAgentNode:
             # Answer the latest question; earlier messages explain follow-ups
             question = latest_question(state["messages"])
             history = earlier_messages(state["messages"])
-            answer = self.knowledge_agent.answer(question, request_id=request_id, history=history)
+            if (config.get("configurable") or {}).get("govai_stream"):
+                answer = self.knowledge_agent.answer(question, request_id=request_id, history=history, on_text=get_stream_writer())
+            else:
+                answer = self.knowledge_agent.answer(question, request_id=request_id, history=history)
 
         except InvalidQuestionError as error:
             # Empty or too long: tell the citizen how to ask instead
@@ -81,6 +86,22 @@ class KnowledgeAgentNode:
         }
 
         return update
+
+
+    async def aexecute(self, state, config):
+        request_id = (config.get("metadata") or {}).get("request_id")
+        try:
+            answer = await self.knowledge_agent.aanswer(
+                latest_question(state["messages"]), request_id=request_id, history=earlier_messages(state["messages"]),
+                on_text=get_stream_writer() if (config.get("configurable") or {}).get("govai_stream") else None,
+            )
+        except InvalidQuestionError as error:
+            return reply_without_answer(str(error), FAILURE_INVALID_QUESTION)
+        except (KnowledgeServiceError, LLMError) as error:
+            logger.warning("knowledge agent failed", extra={"request_id": request_id, "error_type": type(error).__name__})
+            return reply_without_answer(ASSISTANT_UNAVAILABLE_REPLY, FAILURE_UNAVAILABLE)
+        reply = AIMessage(content=answer.answer)
+        return {"messages": [reply], "reply": reply, "knowledge_answer": answer.model_dump(), "failure": None}
 
 
 class RememberNode:
@@ -117,7 +138,8 @@ def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS)
     builder = StateGraph(AgentState)
 
     # Every message, greetings included, goes to the Knowledge Agent
-    builder.add_node(KNOWLEDGE_AGENT_NODE, KnowledgeAgentNode(knowledge_agent))
+    node = KnowledgeAgentNode(knowledge_agent)
+    builder.add_node(KNOWLEDGE_AGENT_NODE, RunnableLambda(node, afunc=node.aexecute))
     builder.add_edge(START, KNOWLEDGE_AGENT_NODE)
 
     # Only a remembering graph trims its chat; without memory nothing is kept anyway

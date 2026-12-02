@@ -234,8 +234,19 @@ func NewRouter(
 			// agent-service owns conversations: it creates the ID or checks that this
 			// citizen owns it, using the verified token subject, never a client value.
 			ctx = chat.WithCitizen(ctx, identity.Subject)
-			reply, err := agent.Ask(ctx, question)
+			stream := chatcontract.NewStreamWriter(c.Writer)
+			streaming := chatcontract.WantsStream(c.Request)
+			var reply chatcontract.Reply
+			if upstream, ok := agent.(chat.StreamingAgent); streaming && ok {
+				reply, err = upstream.AskStream(ctx, question, stream.Text)
+			} else {
+				reply, err = agent.Ask(ctx, question)
+			}
 			if err != nil || ctx.Err() != nil {
+				if stream.Started() {
+					stream.Fail()
+					return
+				}
 				switch {
 				case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 					fail(c, 504, "chat_timeout", "Chat request timed out.")
@@ -256,10 +267,24 @@ func NewRouter(
 
 			// An agent that answers in a different conversation than the one asked about is broken
 			if requested := question.ConversationID(); requested != "" && reply.ConversationID != requested {
+				if stream.Started() {
+					stream.Fail()
+					return
+				}
 				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
 				return
 			}
 
+			if streaming {
+				if e := stream.Complete(reply); e != nil {
+					if stream.Started() {
+						stream.Fail()
+					} else {
+						fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
+					}
+				}
+				return
+			}
 			encoded, err := chatcontract.Encode(reply)
 			if err != nil {
 				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")

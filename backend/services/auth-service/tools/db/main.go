@@ -25,7 +25,9 @@ func main() {
 
 func run() error {
 	if len(os.Args) != 2 ||
-		(os.Args[1] != "migrate" &&
+		(os.Args[1] != "migrate-profile" &&
+			os.Args[1] != "check-profile" &&
+			os.Args[1] != "migrate" &&
 			os.Args[1] != "migrate-registration-expiry" &&
 			os.Args[1] != "check-registration-expiry" &&
 			os.Args[1] != "check" &&
@@ -39,11 +41,11 @@ func run() error {
 			os.Args[1] != "status-notifications" &&
 			os.Args[1] != "check-recovery") {
 		return fmt.Errorf(
-			"usage: go run ./tools/db migrate|check|migrate-registration-expiry|check-registration-expiry|migrate-web|check-web|prune-web|prune-web-jobs|migrate-recovery|check-recovery",
+			"usage: go run ./tools/db migrate-profile|check-profile|migrate|check|migrate-registration-expiry|check-registration-expiry|migrate-web|check-web|prune-web|prune-web-jobs|migrate-recovery|check-recovery|migrate-outbox|check-outbox|status-notifications",
 		)
 	}
 
-	isMigration := os.Args[1] == "migrate" || os.Args[1] == "migrate-web" || os.Args[1] == "migrate-recovery" || os.Args[1] == "migrate-registration-expiry"
+	isMigration := os.Args[1] == "migrate-profile" || os.Args[1] == "migrate" || os.Args[1] == "migrate-web" || os.Args[1] == "migrate-recovery" || os.Args[1] == "migrate-registration-expiry" || os.Args[1] == "migrate-outbox"
 	isPrivileged := isMigration || os.Args[1] == "prune-web" || os.Args[1] == "prune-web-jobs"
 
 	// Only privileged commands load the owner login; the API never reads .env.migrate.
@@ -69,7 +71,11 @@ func run() error {
 	}
 
 	defer p.Close()
-	if os.Args[1] == "migrate" {
+	if os.Args[1] == "migrate-profile" {
+		err = postgres.MigrateCitizenDetails(ctx, p)
+	} else if os.Args[1] == "check-profile" {
+		err = postgres.CitizenDetailsReady(ctx, p)
+	} else if os.Args[1] == "migrate" {
 		err = postgres.Migrate(ctx, p)
 	} else if os.Args[1] == "migrate-registration-expiry" {
 		err = postgres.MigrateRegistrationExpiry(ctx, p)

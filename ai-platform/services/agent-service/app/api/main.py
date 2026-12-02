@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from app.api.streaming import STREAM_MEDIA, astream_answer, CancellableStreamingResponse
 from langchain_core.messages import HumanMessage
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
@@ -92,6 +93,13 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
         # Memory off: answer the question alone; nothing is stored and no ID is returned
         if request.app.state.conversations is None:
+            if request.headers.get("accept") == STREAM_MEDIA:
+                # Memory-off mode returns no conversation ID, matching the JSON path.
+                stateless = body.model_copy(update={"conversation_id": None})
+                return CancellableStreamingResponse(
+                    astream_answer(request.app.state.graph, stateless, metadata), media_type=STREAM_MEDIA,
+                    headers={"X-Request-ID": request_id, "Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+                )
             response = answer_without_memory(request.app.state, body, metadata)
         else:
             response = answer_in_conversation(request.app.state, body, subject, metadata)

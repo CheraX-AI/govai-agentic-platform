@@ -26,6 +26,11 @@ type Agent interface {
 	Ask(context.Context, chatcontract.Question) (chatcontract.Reply, error)
 }
 
+// StreamingAgent is additive: legacy and injected agents need only Ask.
+type StreamingAgent interface {
+	AskStream(context.Context, chatcontract.Question, func(string) error) (chatcontract.Reply, error)
+}
+
 type requestIDKey struct{}
 
 // WithRequestID lets the HTTP adapter forward the core request ID upstream, so
