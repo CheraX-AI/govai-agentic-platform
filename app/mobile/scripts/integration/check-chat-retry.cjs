@@ -2,17 +2,25 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 const ts = require('typescript');
-// Compile only the pure service modules in memory; never import native Expo modules.
-const modules = {};
+// Transpile only the pure service modules to plain .js files in the git-ignored .cache folder, then require them; never import native Expo modules.
+const servicesDir = path.resolve(__dirname, '../../services');
+const compiledDir = path.resolve(__dirname, '../../.cache/check-chat-retry');
+fs.rmSync(compiledDir, { recursive: true, force: true });
+fs.mkdirSync(compiledDir, { recursive: true });
+function compile(name) {
+  const output = path.join(compiledDir, name + '.js');
+  if (fs.existsSync(output)) return output;
+  const source = fs.readFileSync(path.join(servicesDir, name + '.ts'), 'utf8');
+  fs.writeFileSync(output, ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText);
+  // Sibling service modules it imports are transpiled next to it, so require resolves them
+  for (const imported of ts.preProcessFile(source).importedFiles) {
+    if (imported.fileName.startsWith('./')) compile(imported.fileName.slice(2));
+  }
+  return output;
+}
 function load(name) {
-  if (modules[name]) return modules[name].exports;
-  const file = path.resolve(__dirname, '../../services', name + '.ts');
-  const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const module = { exports: {} }; modules[name] = module;
-  vm.compileFunction(source, ['require', 'module', 'exports'], { filename: file })(id => load(id.replace('./','')), module, module.exports);
-  return module.exports;
+  return require(compile(name));
 }
 
 const { planRetry, askWithRetries, waitFor, startRetries, PENDING_TOTAL_MS } = load('chatRetry');

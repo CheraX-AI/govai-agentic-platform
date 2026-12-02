@@ -35,8 +35,8 @@ PERSONAL_KEY_WORDS = {"name", "nic", "phone", "mobile", "email", "address", "bir
 # Values that look like personal details: an email address, or a run of 5 or more digits (NIC, phone, account)
 PERSONAL_VALUE_PATTERN = re.compile(r"@|\d{5,}")
 
-# Personal details inside free text (an email address, or a run of 5 or more digits), removed from the summary
-PERSONAL_TEXT_PATTERN = re.compile(r"[^\s@]+@\S+|\d{5,}")
+# A run of 5 or more digits inside free text (NIC, phone, account); email addresses are found word by word
+DIGIT_RUN_PATTERN = re.compile(r"\d{5,}")
 REMOVED_TEXT = "[removed]"
 
 # The longest rewritten search query, far below the knowledge service's 1000 characters
@@ -204,13 +204,32 @@ def redact_text(value, max_length):
         return None
 
     # Personal details are removed, not replaced, so a search gets no placeholder words
-    text = PERSONAL_TEXT_PATTERN.sub(" ", value)
+    text = remove_personal_text(value, " ")
     cleaned = clean_text(text, max_length)
 
     return cleaned
 
 
 # Helper functions
+
+def remove_personal_text(text, replacement):
+    """The text single-spaced, with each email address and each run of 5 or more digits replaced."""
+
+    # Word by word, in linear time: a regex that searches back for where an address starts can take quadratic time
+    words = []
+    for word in text.split():
+
+        # A word with an @ between other characters is an email address, so the whole word goes
+        if "@" in word[1:-1]:
+            words.append(replacement)
+            continue
+
+        words.append(DIGIT_RUN_PATTERN.sub(replacement, word))
+
+    cleaned = " ".join(words)
+
+    return cleaned
+
 
 def clean_text(value, max_length):
 
@@ -230,7 +249,7 @@ def clean_summary(value):
     if value is None:
         return None
 
-    text = PERSONAL_TEXT_PATTERN.sub(REMOVED_TEXT, " ".join(str(value).split()))
+    text = remove_personal_text(str(value), REMOVED_TEXT)
 
     # Shorten until its JSON form fits, as a long summary would make the answer impossible to save
     while len(json.dumps(text, ensure_ascii=False).encode("utf-8")) > MAX_SUMMARY_BYTES:
