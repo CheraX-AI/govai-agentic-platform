@@ -18,6 +18,7 @@ from app.context.models import ContextUpdate
 from app.conversations.service import ConversationService
 from app.graph.constants import FAILURE_INVALID_QUESTION, FAILURE_UNAVAILABLE
 from app.graph.workflow import build_graph
+from app.intent.models import INTENT_CHAT, INTENT_SERVICE_REQUEST, IntentDecision
 from app.llm.exceptions import LLMTimeoutError
 from app.memory.window import SUMMARY_PENDING_TURNS
 from fake_checkpointer import FakeCheckpointer, make_serializer
@@ -402,7 +403,7 @@ class MemorySetup:
     Pass the store and checkpointer of another setup to act as a second worker or a restarted API.
     """
 
-    def __init__(self, agent=None, max_turns=6, store=None, checkpointer=None, context_extractor=None, summarizer=None):
+    def __init__(self, agent=None, max_turns=6, store=None, checkpointer=None, context_extractor=None, summarizer=None, intent_router=None):
 
         self.agent = agent if agent is not None else RecordingKnowledgeAgent()
         self.store = store if store is not None else FakeConversationStore()
@@ -415,10 +416,11 @@ class MemorySetup:
         # The summary reads its turns from the store through the service, as in main.py
         memory_graph = build_graph(
             self.agent, self.checkpointer, max_turns, context_extractor, summarizer, turn_source=self.conversations,
+            intent_router=intent_router,
         )
         settings = AgentAPISettings(auth_mode="bearer", token=TEST_TOKEN)
         self.app = create_app(
-            graph=build_graph(self.agent),
+            graph=build_graph(self.agent, intent_router=intent_router),
             settings=settings,
             memory_graph=memory_graph,
             conversations=self.conversations,
@@ -485,6 +487,34 @@ def test_thanks_after_an_answer_goes_to_the_knowledge_agent_with_history(setup):
 
     assert response.json()["answer"] == "Answer to: Thank you!"
     assert len(setup.agent.histories) == 2
+
+
+class GreetingIntentRouter:
+    """Answers "Hello!" as chat; every other message is a service request."""
+
+    def decide(self, question, context=None, previous_question=None, previous_reply=None, timeout=None):
+
+        if question == "Hello!":
+            return IntentDecision(intent=INTENT_CHAT, reply="Hello! How can I help you today?")
+
+        return IntentDecision(intent=INTENT_SERVICE_REQUEST)
+
+
+def test_chat_is_answered_by_the_intent_node_and_saved_like_any_turn(caplog):
+
+    caplog.set_level(logging.INFO)
+    chat = MemorySetup(intent_router=GreetingIntentRouter())
+    with chat.client:
+        response = chat.ask("Hello!")
+        conversation_id = response.json()["conversation_id"]
+        chat.ask("First question?", conversation_id)
+
+    finished = [record for record in caplog.records if record.getMessage() == "chat request finished"]
+    assert response.status_code == 200
+    assert response.json()["answer"] == "Hello! How can I help you today?"
+    assert chat.store.statuses(conversation_id) == ["completed", "completed"]
+    assert chat.agent.histories == [["Hello!", "Hello! How can I help you today?"]]
+    assert [record.intent for record in finished] == [INTENT_CHAT, INTENT_SERVICE_REQUEST]
 
 
 def test_failed_first_question_leaves_no_ghost_conversation():

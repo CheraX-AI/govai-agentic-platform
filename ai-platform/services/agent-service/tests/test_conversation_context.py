@@ -1,6 +1,7 @@
 """Tests for app/context: the context rules, its validation, and the extractor and summarizer with a fake chat model."""
 
 import json
+import time
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
@@ -12,10 +13,12 @@ from app.context.models import (
     MAX_SEARCH_QUERY_LENGTH,
     MAX_SUMMARY_BYTES,
     MAX_TASK_DETAILS,
+    REMOVED_TEXT,
     ContextUpdate,
     ConversationContext,
     apply_update,
     load_context,
+    remove_personal_text,
     with_summary,
 )
 from app.context.summarizer import (
@@ -311,6 +314,32 @@ def test_search_query_drops_emails_and_long_digit_runs():
     update = ContextUpdate(search_query="passport status someone@example.com 200012345678")
 
     assert update.search_query == "passport status"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("mail (someone@example.com), thanks", "mail [removed] thanks"),
+        ("email:someone@example.com", "[removed]"),
+        ("a@b@c and NIC200012345678 too", "[removed] and NIC[removed] too"),
+        ("@passport_office and x@ are kept, 1234 too", "@passport_office and x@ are kept, 1234 too"),
+    ],
+)
+def test_personal_text_is_removed_word_by_word(text, expected):
+
+    assert remove_personal_text(text, REMOVED_TEXT) == expected
+
+
+def test_long_word_without_an_email_is_cleaned_in_linear_time():
+
+    # A quadratic regex would take minutes on this; the word check takes milliseconds
+    text = "a" * 200000 + " " + "b" * 200000
+
+    started = time.monotonic()
+    cleaned = remove_personal_text(text, REMOVED_TEXT)
+
+    assert cleaned == text
+    assert time.monotonic() - started < 1
 
 
 def test_long_search_query_is_shortened():

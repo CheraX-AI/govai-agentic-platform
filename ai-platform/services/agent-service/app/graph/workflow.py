@@ -1,4 +1,4 @@
-"""The agent graph: START -> [context_update] -> knowledge_agent -> [summarize] -> [remember] -> END."""
+"""The agent graph: START -> [intent] -> [context_update] -> knowledge_agent -> [summarize] -> [remember] -> END; chat and clarify skip to [summarize]."""
 
 import logging
 
@@ -24,10 +24,13 @@ from app.graph.constants import (
     CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
+    INTENT_NODE,
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
     SUMMARIZE_NODE,
 )
+from app.intent.models import INTENT_CHAT, INTENT_CLARIFY, INTENT_SERVICE_REQUEST
+from app.intent.router import INTENT_TIMEOUT_SECONDS, IntentError, create_intent_router
 from app.llm.exceptions import LLMError
 from app.memory.config import DEFAULT_MAX_TURNS
 from app.memory.errors import MemoryUnavailableError
@@ -44,6 +47,9 @@ from app.memory.window import (
 from app.tools.knowledge_rag_client import KnowledgeServiceError, KnowledgeServiceRequestError
 
 logger = logging.getLogger(__name__)
+
+# The intent call is skipped when the workflow alone would be short of time
+INTENT_MIN_REMAINING_SECONDS = 12
 
 # The context call is optional: it gets a few seconds, and is skipped when the answer would be short of time
 CONTEXT_TIMEOUT_SECONDS = 4
@@ -63,6 +69,9 @@ class AgentState(MessagesState):
     """Conversation state shared by every node; messages holds the chat."""
     context: dict | None
 
+    # This run's intent: chat, clarify or service_request; a fixed label, never the message
+    intent: str | None
+
     # The question rewritten for the search; a message, not a str, so even a failed run's checkpoint stores it encrypted
     clarified_query: HumanMessage | None
 
@@ -80,6 +89,63 @@ class AgentState(MessagesState):
 
 
 # Nodes
+
+class IntentNode:
+    """Graph node that reads the newest message's intent: it answers chat and unclear messages itself, and sends service requests on."""
+
+    def __init__(self, intent_router):
+
+        self.intent_router = intent_router
+
+    def __call__(self, state, config):
+
+        request_id = (config.get("metadata") or {}).get("request_id")
+
+        # An empty or too long message gets its advice from the Knowledge Agent
+        try:
+            question = clean_question(latest_question(state["messages"]))
+        except InvalidQuestionError:
+            return {"intent": INTENT_SERVICE_REQUEST}
+
+        # Too little time left: the workflow answers without this call
+        deadline = deadline_from(config)
+        if not deadline.allows(INTENT_MIN_REMAINING_SECONDS):
+            logger.info("intent skipped, short of time", extra={"request_id": request_id})
+            return {"intent": INTENT_SERVICE_REQUEST}
+
+        try:
+            with deadline.step("intent"):
+                decision = self.intent_router.decide(
+                    question,
+                    context=state.get("context"),
+                    previous_question=previous_question_of(state["messages"]),
+                    previous_reply=previous_reply_of(state["messages"]),
+                    timeout=INTENT_TIMEOUT_SECONDS,
+                )
+
+        except (LLMError, IntentError) as error:
+            # The workflow still answers, so a failed intent call never fails the turn
+            logger.warning("intent not read", extra={"request_id": request_id, "error_type": type(error).__name__})
+            return {"intent": INTENT_SERVICE_REQUEST}
+
+        # Only the label is logged, never the message or the reply
+        logger.info("intent read", extra={"request_id": request_id, "intent": decision.intent})
+        if not decision.replies_directly():
+            return {"intent": INTENT_SERVICE_REQUEST}
+
+        # The reply is this turn's answer, so memory keeps it like any answered turn; the context is left as it was
+        reply = AIMessage(content=decision.reply)
+        update = {
+            "messages": [reply],
+            "reply": reply,
+            "knowledge_answer": None,
+            "failure": None,
+            "intent": decision.intent,
+            "clarified_query": None,
+        }
+
+        return update
+
 
 class ContextUpdateNode:
     """Graph node that updates the conversation context from the newest message before it is answered."""
@@ -345,7 +411,7 @@ class RememberNode:
 
 # Public functions
 
-def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS, context_extractor=None, summarizer=None, turn_source=None):
+def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS, context_extractor=None, summarizer=None, turn_source=None, intent_router=None):
     """Build the graph around a Knowledge Agent (real, or a fake in tests).
 
     With a checkpointer the graph remembers each conversation (thread_id), and a
@@ -353,22 +419,22 @@ def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS,
     context extractor too, a context node first updates the conversation context.
     With a summarizer too, older turns are folded into a summary instead of dropped.
     With a turn source too, the summary reads its turns from PostgreSQL, so trimmed turns are still summarized.
+    With an intent router, an intent node answers chat and unclear messages first; service requests go on unchanged.
     """
 
     # Create the graph with the shared conversation state
     builder = StateGraph(AgentState)
 
-    # Every message, greetings included, goes to the Knowledge Agent
+    # Every service request, and every message when there is no intent node, goes to the Knowledge Agent
     node = KnowledgeAgentNode(knowledge_agent)
     builder.add_node(KNOWLEDGE_AGENT_NODE, RunnableLambda(node, afunc=node.aexecute))
+    workflow_start = KNOWLEDGE_AGENT_NODE
 
     # Context only helps a remembered conversation, so a graph without memory makes no extra LLM call
     if checkpointer is not None and context_extractor is not None:
         builder.add_node(CONTEXT_UPDATE_NODE, ContextUpdateNode(context_extractor))
-        builder.add_edge(START, CONTEXT_UPDATE_NODE)
         builder.add_edge(CONTEXT_UPDATE_NODE, KNOWLEDGE_AGENT_NODE)
-    else:
-        builder.add_edge(START, KNOWLEDGE_AGENT_NODE)
+        workflow_start = CONTEXT_UPDATE_NODE
 
     # Only a remembering graph trims its chat; without memory nothing is kept anyway
     last_node = END
@@ -386,16 +452,28 @@ def build_graph(knowledge_agent, checkpointer=None, max_turns=DEFAULT_MAX_TURNS,
 
     builder.add_edge(KNOWLEDGE_AGENT_NODE, last_node)
 
+    # The intent node answers chat and clarify itself, so they skip the context, the search and the answer call
+    if intent_router is not None:
+        builder.add_node(INTENT_NODE, IntentNode(intent_router))
+        builder.add_edge(START, INTENT_NODE)
+        builder.add_conditional_edges(
+            INTENT_NODE,
+            next_after_intent,
+            {INTENT_CHAT: last_node, INTENT_CLARIFY: last_node, INTENT_SERVICE_REQUEST: workflow_start},
+        )
+    else:
+        builder.add_edge(START, workflow_start)
+
     graph = builder.compile(checkpointer=checkpointer)
 
     return graph
 
 
 def create_graph():
-    """Build the graph with the real Knowledge Agent from .env, without memory."""
+    """Build the graph with the real Knowledge Agent and intent router from .env, without memory."""
 
     knowledge_agent = create_knowledge_agent()
-    graph = build_graph(knowledge_agent)
+    graph = build_graph(knowledge_agent, intent_router=create_intent_router())
 
     return graph
 
@@ -422,6 +500,27 @@ def previous_question_of(messages):
             return question
 
     return None
+
+
+def previous_reply_of(messages):
+
+    # The assistant's last reply before the newest message; None in a new conversation
+    for message in reversed(earlier_messages(messages)):
+        if isinstance(message, AIMessage):
+            reply = str(message.text)
+            return reply
+
+    return None
+
+
+def next_after_intent(state):
+
+    # Chat and clarify were answered by the intent node; anything else goes on to the workflow
+    intent = state.get("intent")
+    if intent in (INTENT_CHAT, INTENT_CLARIFY):
+        return intent
+
+    return INTENT_SERVICE_REQUEST
 
 
 def query_message(query):

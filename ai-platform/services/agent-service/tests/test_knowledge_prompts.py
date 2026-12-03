@@ -55,6 +55,10 @@ def question_text(messages):
         "redirect the user toward supported services",
         "conversation history",
         "clarifying question",
+        "the knowledge base does not cover, do not answer it from your own knowledge",
+        "documents about a different service do not answer the question",
+        "does not have official information about that service yet",
+        "without inventing its contact details",
     ],
 )
 def test_system_prompt_keeps_every_policy(policy):
@@ -67,7 +71,7 @@ def test_system_prompt_keeps_every_policy(policy):
 
 def test_prompt_version_is_set():
 
-    assert PROMPT_VERSION == "v10"
+    assert PROMPT_VERSION == "v11"
 
 
 # Conversation context
