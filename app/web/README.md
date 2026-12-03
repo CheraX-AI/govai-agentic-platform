@@ -271,8 +271,9 @@ normal mobile app using `npm.cmd start` without preview/demo environment flags;
 
 The bottom-left account row now has a notification dropdown and protected inbox/settings
 routes. See [notification handoff](NOTIFICATIONS.md) for structure, editing,
-behavior and integration requirements. The current production service reports
-unavailable until the approved browser BFF and persistent runtime are connected.
+behavior and integration requirements. The production service calls auth-service's
+notification session gateway; an unconfigured deployment reports unavailable.
+Run node scripts/integration/check-notification-api.mjs for transport regressions.
 
 Use /preview/notifications on the Vite development server to review the full
 inbox, dropdown, message details and channel settings with labelled sample data.

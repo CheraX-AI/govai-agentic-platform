@@ -71,9 +71,10 @@ func validFailure(result Result, err error) bool {
 	}
 	switch result.Code {
 	case "smtp_4xx", "connection_failed", "greeting_failed", "sender_rejected",
-		"recipient_rejected", "data_rejected", "timeout":
+		"recipient_rejected", "data_rejected", "timeout", "recipient_unavailable":
 		return result.Retryable
-	case "smtp_5xx", "authentication_failed", "tls_failed", "tls_required", "canceled":
+	case "smtp_5xx", "authentication_failed", "tls_failed", "tls_required", "canceled",
+		"recipient_ineligible", "template_unavailable":
 		return !result.Retryable
 	default:
 		return false

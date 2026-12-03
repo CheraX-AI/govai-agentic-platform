@@ -623,8 +623,8 @@ to one per second per instance; unsuccessful checks wait 30 seconds plus queuein
 
 ### Storage and publication
 
-Migration 007_notification_outbox.sql adds the auth-owned outbox. Migration
-008_notification_checkpoints.sql adds reset checkpoints, observer settings and
+Migration 009_notification_outbox.sql adds the auth-owned outbox. Migration
+010_notification_checkpoints.sql adds reset checkpoints, observer settings and
 email watches. Existing migrations and their checksums are unchanged. Runtime
 credentials have restricted column-level grants and cannot delete/truncate these
 rows. Published-row retention and owner cleanup need agreement before production;
@@ -703,6 +703,17 @@ interrupted repeat as a completed recovery run. Live Keycloak acceptance is pend
 Failed-login alerts, task reminders, notification preferences, SMTP retries and
 templates are outside this commit. GA-269/GA-271 are tracked separately.
 
+## Protected notification recipient handoff
+
+The opt-in POST /internal/notifications/recipient endpoint uses HTTPS and an
+independent service token. It binds the request to a committed auth outbox event,
+its citizen profile and registration ownership before reusing auth's existing
+provider adapter to obtain a currently verified email. It never transfers Keycloak
+credentials to notification-service or changes the account. The route defaults to
+disabled and must remain unavailable through the public proxy.
+
+See [notification runtime handoff](../notification-service/RUNTIME.md) for configuration,
+synthetic tests, remaining live validation and the review/deployment sequence.
 
 ### Optional migration versions after integration
 
@@ -715,3 +726,9 @@ reapplying its SQL. Unknown checksums or occupied target versions fail closed;
 never delete migration records to bypass this check. API startup does not migrate.
 The optional-migration integration tests cover every application order and legacy
 version-7 upgrades; they require the documented PostgreSQL test environment.
+
+The reconciliation also recognizes the unpublished notification-only 9/10 journal
+layout. Under the same migration lock, it moves recognized records through temporary
+transaction-local slots into Dev's 7/8/9/10 layout. It preserves checksum, applied_at
+and stored data. Unknown or duplicate checksums fail closed; no migration runs at API
+startup. Real VM migrations remain a separate operator action.

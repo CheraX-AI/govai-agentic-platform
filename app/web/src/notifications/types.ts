@@ -26,7 +26,7 @@ export interface ChannelPreferences {
   security_in_app_required: true
 }
 
-// A browser BFF adapter can implement this contract without exposing access tokens.
+// The browser session gateway implements this contract without exposing access tokens.
 
 export interface NotificationService {
   list(cursor: string | null, signal: AbortSignal): Promise<NotificationPage>

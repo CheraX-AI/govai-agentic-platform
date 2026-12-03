@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -41,8 +44,40 @@ func run() error {
 }
 
 func healthcheck() int {
-	client := http.Client{Timeout: 2 * time.Second}
-	response, err := client.Get("http://127.0.0.1:5003/health")
+	endpoint := os.Getenv("NOTIFICATION_HEALTHCHECK_URL")
+	secure := os.Getenv("API_TLS_CERT_FILE") != ""
+	if endpoint == "" {
+		endpoint = "http://127.0.0.1:5003/health"
+		if secure {
+			endpoint = "https://127.0.0.1:5003/health"
+		}
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "/health" ||
+		u.RawQuery != "" || u.Fragment != "" ||
+		(secure && u.Scheme != "https") || (!secure && u.Scheme != "http") {
+		return 1
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	defer transport.CloseIdleConnections()
+	if secure {
+		roots, err := x509.SystemCertPool()
+		if err != nil {
+			roots = x509.NewCertPool()
+		}
+		data, err := os.ReadFile(os.Getenv("API_TLS_CERT_FILE"))
+		if err != nil || !roots.AppendCertsFromPEM(data) {
+			return 1
+		}
+		transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	}
+	client := http.Client{Timeout: 2 * time.Second, Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	response, err := client.Get(endpoint)
 	if err != nil {
 		return 1
 	}

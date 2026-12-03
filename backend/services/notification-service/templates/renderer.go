@@ -97,6 +97,24 @@ func (r *Renderer) RenderEmail(event contract.Event) (EmailContent, error) {
 	}, nil
 }
 
+// RenderStoredEmail accepts only trusted database metadata. Event identity and
+// occurrence time are not fabricated when resuming a durable email attempt.
+
+func (r *Renderer) RenderStoredEmail(issuer, eventType, locale string) (EmailContent, error) {
+	if r == nil || issuer != r.issuer || locale != "en" {
+		return EmailContent{}, notifications.ErrTemplate
+	}
+	text, ok := r.text[eventType]
+	if !ok {
+		return EmailContent{}, notifications.ErrTemplate
+	}
+	return EmailContent{
+		Subject: text.Email.Subject,
+		Body:    strings.Join(text.Email.Body, "\n"),
+		Locale:  text.Locale,
+	}, nil
+}
+
 func (r *Renderer) lookup(event contract.Event) (wording, error) {
 	if r == nil || event.Validate(r.issuer) != nil {
 		return wording{}, notifications.ErrTemplate
