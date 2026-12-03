@@ -72,12 +72,17 @@ class KnowledgeRagClient:
         )
 
     @traceable(run_type="retriever", name="knowledge_rag_retrieve", process_inputs=lambda inputs: trace_inputs(inputs))
-    def retrieve(self, question, department_id=None, service_id=None, request_id=None):
+    def retrieve(self, question, department_id=None, service_id=None, request_id=None, time_left=None):
         """Return the chunks that best match the question, best first.
 
-        No match is a normal result with an empty list. Every failure raises a
-        KnowledgeServiceError subclass.
+        time_left is the seconds the request still has; the search waits no longer. No match is a normal result
+        with an empty list. Every failure raises a KnowledgeServiceError subclass.
         """
+
+        # The client's own timeout, cut to the time the request has left
+        timeout = self.settings.timeout_seconds if time_left is None else min(self.settings.timeout_seconds, time_left)
+        if timeout <= 0:
+            raise KnowledgeServiceUnavailableError("No time left to search the knowledge service")
 
         # The search request; no department or service searches every published document
         body = {
@@ -93,8 +98,8 @@ class KnowledgeRagClient:
             headers[REQUEST_ID_HEADER] = request_id
 
         try:
-            # Send the question to the knowledge service
-            response = self.http_client.post(RETRIEVE_PATH, json=body, headers=headers)
+            # Send the question to the knowledge service, within the time the request has left
+            response = self.http_client.post(RETRIEVE_PATH, json=body, headers=headers, timeout=timeout)
 
         except httpx.TimeoutException:
             raise KnowledgeServiceUnavailableError("Knowledge service did not respond in time")

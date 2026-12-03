@@ -4,7 +4,7 @@ import type { ChatService } from '../chat/types.ts'
 // Explicit development preview only. Never a fallback from a failed real request.
 
 export function createChatPreviewService(outcome: 'success' | 'error' | 'empty' | 'stream' | 'interrupted' = 'success'): ChatService {
-  return (_message, signal, _conversationId, onText) => new Promise((resolve, reject) => {
+  return (_message, signal, _conversationId, _messageId, onText) => new Promise((resolve, reject) => {
     signal.throwIfAborted()
     const abort = () => {
       clearTimeout(timer)
