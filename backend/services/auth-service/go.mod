@@ -4,6 +4,9 @@ go 1.26.0
 
 require (
 	github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract v0.0.0
+	github.com/aws/aws-sdk-go-v2 v1.48.0
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.3
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.0
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/gin-gonic/gin v1.12.0
 	github.com/jackc/pgx/v5 v5.7.6
@@ -11,8 +14,23 @@ require (
 	github.com/nyaruka/phonenumbers/v2 v2.0.14
 )
 
+require github.com/rabbitmq/amqp091-go v1.15.0 // indirect
+
+require (
+	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.27 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.12 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.12 // indirect
+	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.12 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.25 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/checksum v1.11.13 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.12 // indirect
+	github.com/aws/aws-sdk-go-v2/service/internal/s3shared v1.20.12 // indirect
+	github.com/aws/smithy-go v1.28.9 // indirect
+)
+
 require (
 	github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn v0.0.0
+	github.com/CheraX-AI/govai-agentic-platform/backend/pkg/notificationcontract v0.0.0
 	github.com/bytedance/gopkg v0.1.3 // indirect
 	github.com/bytedance/sonic v1.15.0 // indirect
 	github.com/bytedance/sonic/loader v0.5.0 // indirect
@@ -53,3 +71,5 @@ require (
 replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn => ../../pkg/authn
 
 replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract => ../../pkg/chatcontract
+
+replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/notificationcontract => ../../pkg/notificationcontract

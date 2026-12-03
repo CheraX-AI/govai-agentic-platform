@@ -289,6 +289,10 @@
 }
 
 .chat-composer > .chat-send {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
   background: var(--brand);
   color: white;
 }
@@ -347,3 +351,18 @@
     min-height: 480px;
   }
 }
+
+/* GA-201 progressive response states retained in the current Dev layout. */
+.chat-typing { display: inline-flex; gap: 10px; align-items: center; }
+.chat-typing-dots { color: #8b1a2e; letter-spacing: 3px; animation: chat-pulse 1.2s ease-in-out infinite; }
+.chat-retry-note { font-size: 12px; line-height: 1.6; color: #666; }
+@keyframes chat-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .chat-typing-dots { animation: none; } }
+
+/* Messages and composer share one centred conversation column. */
+
+/* Partial output remains plain text until the complete reply is validated. */
+.chat-partial { color: #142033; padding: 16px 0; font-family: "GovAI Inter", sans-serif; font-size: 15px; line-height: 1.65; }
+.chat-partial > p { color: #666; font-size: 13px; margin: 0 0 8px; }
+
+.conversation-column { width: 100%; max-width: var(--chat-column, 850px); margin-inline: auto; }

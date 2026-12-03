@@ -12,11 +12,11 @@ import (
 )
 
 type Login struct {
-	Enabled  bool
-	Provider login.KeycloakConfig
-	RateKey  []byte
-	CAFile   string
-	Limits   RateLimits // set in cmd/api from *_RATE_LIMIT
+	NotificationIssuer string
+	Provider           login.KeycloakConfig
+	RateKey            []byte
+	CAFile             string
+	Limits             RateLimits // set in cmd/api from *_RATE_LIMIT
 }
 
 // Format hides the value when it is printed with fmt (Println, Printf, Sprintf).
@@ -37,26 +37,6 @@ func (Login) LogValue() slog.Value {
 // LoadLogin validates native login and refresh settings.
 func LoadLogin() (Login, error) {
 	var c Login
-	switch os.Getenv("LOGIN_REFRESH_ENABLED") {
-	case "", "false":
-	case "true":
-		c.Provider.EnableRefresh = true
-	default:
-		return c, login.ErrUnavailable
-	}
-
-	switch os.Getenv("LOGIN_ENABLED") {
-	case "", "false":
-		if c.Provider.EnableRefresh {
-			return Login{}, login.ErrUnavailable
-		}
-		return c, nil
-	case "true":
-		c.Enabled = true
-	default:
-		return c, login.ErrUnavailable
-	}
-
 	if os.Getenv("DATABASE_URL") == "" ||
 		os.Getenv("API_TLS_CERT_FILE") == "" ||
 		os.Getenv("API_TLS_KEY_FILE") == "" {
@@ -68,7 +48,7 @@ func LoadLogin() (Login, error) {
 		ClientID:      os.Getenv("LOGIN_CLIENT_ID"),
 		ClientSecret:  os.Getenv("LOGIN_CLIENT_SECRET"),
 		Audience:      os.Getenv("LOGIN_AUDIENCE"),
-		EnableRefresh: c.Provider.EnableRefresh,
+		EnableRefresh: true,
 	}
 	if c.Provider.ClientID == "" ||
 		c.Provider.ClientID == os.Getenv("REGISTRATION_CLIENT_ID") ||

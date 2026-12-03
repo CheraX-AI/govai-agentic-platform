@@ -65,8 +65,13 @@ export function ApplicationLayout({
     return () => media.removeEventListener('change', onResize)
   }, [])
 
+  const notificationPage = page === 'notifications' || page === 'notification-settings'
+
   return (
-    <div className="application-layout">
+    <div className={notificationPage
+      ? 'application-layout notification-light'
+      : 'application-layout'}
+    >
       <a
         className="skip-link"
         href="#application-content"
@@ -113,13 +118,15 @@ export function ApplicationLayout({
             <h2 id="navigation-title">Navigation</h2>
             <button type="button" autoFocus onClick={closeMenu}>Close menu</button>
           </div>
-          <div onClick={event => {
+          <div className="navigation-content" onClick={event => {
 
             // Navigation commands such as New chat are buttons, not just links.
 
-            // The account gear only opens its menu, so the drawer stays open.
+            // Disclosures stay open; notification navigation closes the drawer.
             const target = event.target as HTMLElement
-            if (target.closest('a[href], button:not(:disabled)') && !target.closest('.sidebar-account-settings')) {
+            const disclosure = target.closest('.sidebar-account-settings, .notification-disclosure')
+            const navigate = target.closest('[data-close-navigation]')
+            if (target.closest('a[href], button:not(:disabled)') && (!disclosure || navigate)) {
               closeMenu()
             }
           }}>

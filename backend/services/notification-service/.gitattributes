@@ -1,0 +1,2 @@
+# Keep Go formatting stable across Windows stash/checkout and Linux builds.
+*.go text eol=lf

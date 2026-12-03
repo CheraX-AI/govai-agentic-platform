@@ -3,19 +3,25 @@ package app
 import "github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/config"
 
 // Config holds the settings of every feature, loaded once at startup.
+
 type Config struct {
-	Base          config.Config
-	Database      config.Database
-	Registration  config.Registration
-	Login         config.Login
-	Authorization config.Authorization
-	Web           config.Web
-	WebChat       config.WebChat
-	Recovery      config.Recovery
+	NotificationRecipient config.NotificationRecipient
+	NotificationEvents    config.NotificationEvents
+	Base                  config.Config
+	Database              config.Database
+	Registration          config.Registration
+	Login                 config.Login
+	Authorization         config.Authorization
+	Web                   config.Web
+	WebChat               config.WebChat
+	WebNotifications      config.WebNotifications
+	Recovery              config.Recovery
+	Photo                 config.Photo
 }
 
 // LoadConfig reads envFile (process environment settings win) and validates
 // every feature's settings. A missing envFile is allowed.
+
 func LoadConfig(envFile string) (Config, error) {
 	if err := config.LoadLocalEnv(envFile); err != nil {
 		return Config{}, err
@@ -31,7 +37,15 @@ func LoadConfig(envFile string) (Config, error) {
 		return Config{}, err
 	}
 
+	if c.NotificationEvents, err = config.LoadNotificationEvents(); err != nil {
+		return Config{}, err
+	}
+
 	if c.Registration, err = config.LoadRegistration(); err != nil {
+		return Config{}, err
+	}
+
+	if c.NotificationRecipient, err = config.LoadNotificationRecipient(); err != nil {
 		return Config{}, err
 	}
 
@@ -51,11 +65,24 @@ func LoadConfig(envFile string) (Config, error) {
 		return Config{}, err
 	}
 
-	if c.WebChat, err = config.LoadWebChat(c.Web.Enabled); err != nil {
+	if c.WebChat, err = config.LoadWebChat(); err != nil {
+		return Config{}, err
+	}
+
+	if c.WebNotifications, err = config.LoadWebNotifications(); err != nil {
+		return Config{}, err
+	}
+
+	if err = config.CheckProfile(c.Authorization, c.Web); err != nil {
+		return Config{}, err
+	}
+
+	if c.Photo, err = config.LoadPhoto(); err != nil {
 		return Config{}, err
 	}
 
 	// Optional rate-limit overrides, shared by login, web sessions and registration.
+
 	limits, err := config.LoadRateLimits()
 	if err != nil {
 		return Config{}, err
@@ -65,13 +92,4 @@ func LoadConfig(envFile string) (Config, error) {
 	c.Web.Limits = limits
 	c.Registration.Limits = limits
 	return c, nil
-}
-
-// tlsEnabled reports whether any credential feature is on; those require HTTPS.
-func (c Config) tlsEnabled() bool {
-	return c.Registration.Enabled ||
-		c.Login.Enabled ||
-		c.Authorization.Enabled ||
-		c.Web.Enabled ||
-		c.Recovery.Enabled
 }

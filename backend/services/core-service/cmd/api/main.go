@@ -86,25 +86,20 @@ func run() error {
 		return err
 	}
 
-	// Keep chat unavailable until an agent client is configured.
-	var agent chat.Agent = chat.Unavailable{}
-	if agentConfig.Enabled {
-		agentTransport, err := trustedTransport(agentConfig.CAFile)
-		if err != nil {
-			return err
-		}
-
-		defer agentTransport.CloseIdleConnections()
-		// One agent connection per chat that may run at the same time.
-		agentConfig.HTTP.MaxConns = c.MaxConcurrent
-		connected, err := chat.NewHTTP(agentConfig.HTTP, &http.Client{Transport: agentTransport})
-		if err != nil {
-			return config.ErrConfig
-		}
-
-		defer connected.Close()
-		agent = connected
+	agentTransport, err := trustedTransport(agentConfig.CAFile)
+	if err != nil {
+		return err
 	}
+
+	defer agentTransport.CloseIdleConnections()
+	// One agent connection per chat that may run at the same time.
+	agentConfig.HTTP.MaxConns = c.MaxConcurrent
+	agent, err := chat.NewHTTP(agentConfig.HTTP, &http.Client{Transport: agentTransport})
+	if err != nil {
+		return config.ErrConfig
+	}
+
+	defer agent.Close()
 
 	// Mount protected chat routes and start the HTTPS server.
 	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), httpapi.Settings{
@@ -130,7 +125,7 @@ func run() error {
 	defer stop()
 	done := make(chan error, 1)
 	go func() {
-		slog.Info("starting core chat API", "port", c.Port, "agent_configured", agentConfig.Enabled)
+		slog.Info("starting core chat API", "port", c.Port)
 		done <- server.ListenAndServeTLS("", "")
 	}()
 	select {

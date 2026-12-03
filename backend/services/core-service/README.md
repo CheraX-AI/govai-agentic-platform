@@ -40,14 +40,6 @@ on validated JWT citizen/email claims and performs no profile lookup. It stores 
 conversation data: agent-service owns conversations (see "Conversations (owned by
 agent-service)").
 
-## Current GA-65 limits
-
-An opt-in HTTP adapter is implemented and tested against synthetic HTTP/TLS agents.
-The real Python agent is not ready and its contract is not confirmed. By default
-`KNOWLEDGE_AGENT_ENABLED=false`, so valid authenticated questions still return
-**503 chat_unavailable**. No government answer or citation is fabricated.
-GA-66 live integration and GA-23 completion remain pending.
-
 ## GA-66 agent transport configuration
 
 The agent is the agent-service chat API (`ai-platform/services/agent-service`,
@@ -64,7 +56,6 @@ exactly `{"message":"..."}` and the response is
   followed through core, agent and knowledge-service logs.
 
 - `CHAT_REQUEST_TIMEOUT`: total handler budget, default 30s (1s to 1m).
-- `KNOWLEDGE_AGENT_ENABLED`: false by default; true enables the adapter.
 - `KNOWLEDGE_AGENT_URL`: exact server-configured POST endpoint, including path.
   No query, fragment, user information, redirects or caller-selected destinations.
 - `KNOWLEDGE_AGENT_TIMEOUT`: default 20s; at least 1s and less than the handler budget.
@@ -73,9 +64,9 @@ exactly `{"message":"..."}` and the response is
   access/refresh token. This mechanism must be agreed with the Python owner.
 - `KNOWLEDGE_AGENT_CA_FILE`: optional PEM trust roots for the agent's certificate;
   certificate and hostname verification remain enabled.
-- `none` authentication is restricted to literal loopback IPs. Plain HTTP additionally
-  requires `KNOWLEDGE_AGENT_ALLOW_LOOPBACK_HTTP=true`, only for isolated local tests.
-  Never send service credentials over HTTP.
+- The agent is required and always reached over HTTPS; core-service refuses to start
+  without a valid agent configuration. `none` authentication is restricted to
+  literal loopback IPs.
 
 The adapter forwards only the validated question. Cookies and citizen identity
 headers are not forwarded. It disables redirects, compression and proxy inheritance,

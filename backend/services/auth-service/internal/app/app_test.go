@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"errors"
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,34 +11,11 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/config"
 )
 
-func TestNewWithFeaturesDisabledServesHealth(t *testing.T) {
-	a, err := New(context.Background(), Config{Base: config.Config{Port: "5000"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer a.Close()
-	if a.tls {
-		t.Fatal("TLS enabled although no credential feature is on")
-	}
-
-	for path, want := range map[string]int{"/api/health": 200, "/api/ready": 404} {
-		w := httptest.NewRecorder()
-		a.server.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-		if w.Code != want {
-			t.Fatalf("%s = %d, want %d", path, w.Code, want)
-		}
-	}
-}
-
-func TestNewFailsWithoutTLSCertificate(t *testing.T) {
+func TestNewRefusesIncompleteConfiguration(t *testing.T) {
 	t.Setenv("API_TLS_CERT_FILE", "missing-cert.pem")
 	t.Setenv("API_TLS_KEY_FILE", "missing-key.pem")
-	cfg := Config{Base: config.Config{Port: "5001"}}
-	cfg.Login.Enabled = true
-
-	a, err := New(context.Background(), cfg)
-	if !errors.Is(err, config.ErrRegistrationConfig) || a != nil {
+	a, err := New(context.Background(), Config{Base: config.Config{Port: "5001"}})
+	if err == nil || a != nil {
 		t.Fatalf("got app=%v err=%v, want startup failure", a != nil, err)
 	}
 }
@@ -57,12 +34,16 @@ func TestCloseRunsNewestFirstAndOnlyOnce(t *testing.T) {
 }
 
 func TestRunStopsWhenContextIsCanceled(t *testing.T) {
-	a, err := New(context.Background(), Config{Base: config.Config{Port: "0"}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Borrow a synthetic certificate from an httptest TLS server
+	fixture := httptest.NewTLSServer(http.NotFoundHandler())
+	certificate := fixture.TLS.Certificates[0]
+	fixture.Close()
 
-	defer a.Close()
+	a := &App{server: &http.Server{
+		Addr:      "127.0.0.1:0",
+		Handler:   http.NotFoundHandler(),
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}},
+	}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()

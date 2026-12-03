@@ -18,7 +18,8 @@ teammate-owned Python AI services.
   optional `page`/`url`); no generated answers are fabricated when a service is down.
 - Web: registration, login, session, logout and chat use the real backend (no
   mocks). Mobile integration remains to be verified.
-- Catalogue, KYC and notification service directories remain placeholders.
+- Notifications: auth-service publishes account events to RabbitMQ; notification-service
+  delivers them by email and in-app.
 
 ## Technology and folders
 
@@ -32,7 +33,7 @@ teammate-owned Python AI services.
 | Web | React, TypeScript, Vite; `app/web/`; Node/npm are frontend tools |
 | Mobile | `app/mobile/`; consult its owner for current implementation |
 | AI | Teammate-owned Python services; `ai-platform/services/` |
-| Shared infrastructure | Root Compose; Redis/storage/ChromaDB and shared PostgreSQL |
+| Shared infrastructure | Root Compose; storage, ChromaDB and shared PostgreSQL |
 
 The Go backend does not use Express or npm. Do not replace the isolated auth
 PostgreSQL instances with root Compose's shared PostgreSQL by assumption.
@@ -67,8 +68,7 @@ go run ./cmd/api
 ```
 
 Configured local auth API: `https://localhost:5001`; health `/api/health`,
-database readiness `/api/ready`. Bare foundation mode can default to HTTP port
-5000 when authentication features are disabled; that is not the configured auth setup.
+database readiness `/api/ready`.
 
 Core/chat is a separate module at `backend/services/core-service`, with configured
 HTTPS port 5002. See its README before running it.

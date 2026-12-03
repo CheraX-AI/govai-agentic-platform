@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,6 +17,9 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
 	"github.com/gin-gonic/gin"
 )
+
+// requestIDPattern is the request ID rule every GovAI service shares.
+var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 func fail(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": message, "code": code})
@@ -105,7 +109,11 @@ func NewRouter(
 			return
 		}
 
+		// Keep auth-service's request ID when it is safe, so one web request can be followed through every service
 		requestID = hex.EncodeToString(id[:])
+		if inbound := c.GetHeader("X-Request-ID"); requestIDPattern.MatchString(inbound) {
+			requestID = inbound
+		}
 		c.Header("X-Request-ID", requestID)
 		ctx, cancel := context.WithTimeout(c.Request.Context(), budget)
 		defer cancel()
@@ -219,7 +227,7 @@ func NewRouter(
 				case errors.Is(err, chatcontract.ErrInvalidConversationID):
 					fail(c, 400, "invalid_conversation_id", "conversation_id must be a lowercase UUID.")
 				default:
-					fail(c, 400, "invalid_message", "Provide a nonempty message of at most 4000 characters.")
+					fail(c, 400, "invalid_message", "Provide a nonempty message of at most 1000 characters.")
 				}
 
 				return
@@ -234,17 +242,29 @@ func NewRouter(
 			// agent-service owns conversations: it creates the ID or checks that this
 			// citizen owns it, using the verified token subject, never a client value.
 			ctx = chat.WithCitizen(ctx, identity.Subject)
-			reply, err := agent.Ask(ctx, question)
+			stream := chatcontract.NewStreamWriter(c.Writer)
+			streaming := chatcontract.WantsStream(c.Request)
+			var reply chatcontract.Reply
+			if upstream, ok := agent.(chat.StreamingAgent); streaming && ok {
+				reply, err = upstream.AskStream(ctx, question, stream.Text)
+			} else {
+				reply, err = agent.Ask(ctx, question)
+			}
 			if err != nil || ctx.Err() != nil {
+				if stream.Started() {
+					stream.Fail()
+					return
+				}
 				switch {
 				case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 					fail(c, 504, "chat_timeout", "Chat request timed out.")
 				// Unknown and other citizens' IDs both get 404, so IDs cannot be probed
 				case errors.Is(err, chat.ErrNotFound):
 					fail(c, 404, "conversation_not_found", "Conversation not found.")
+				// Not an outage: the app resends the same message_id after Retry-After and gets the saved answer
 				case errors.Is(err, chat.ErrBusy):
 					c.Header("Retry-After", "2")
-					fail(c, 503, "chat_busy", "This message is still being answered. Try again shortly.")
+					fail(c, 503, "answer_pending", "This message is still being answered. Try again shortly.")
 				case errors.Is(err, chat.ErrResponse):
 					fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
 				default:
@@ -256,10 +276,24 @@ func NewRouter(
 
 			// An agent that answers in a different conversation than the one asked about is broken
 			if requested := question.ConversationID(); requested != "" && reply.ConversationID != requested {
+				if stream.Started() {
+					stream.Fail()
+					return
+				}
 				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
 				return
 			}
 
+			if streaming {
+				if e := stream.Complete(reply); e != nil {
+					if stream.Started() {
+						stream.Fail()
+					} else {
+						fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")
+					}
+				}
+				return
+			}
 			encoded, err := chatcontract.Encode(reply)
 			if err != nil {
 				fail(c, 502, "invalid_agent_response", "Unable to retrieve a valid answer.")

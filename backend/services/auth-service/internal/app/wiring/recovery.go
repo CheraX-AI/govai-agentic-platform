@@ -22,10 +22,7 @@ func Recovery(
 	pool *pgxpool.Pool,
 	profiles *postgres.Store,
 ) (*handler.RecoveryHandler, func(), error) {
-	if !c.Enabled ||
-		!reg.Enabled ||
-		!web.Enabled ||
-		profiles == nil ||
+	if profiles == nil ||
 		postgres.RecoveryReady(ctx, pool) != nil {
 		return nil, nil, config.ErrRecoveryConfig
 	}
@@ -66,7 +63,12 @@ func Recovery(
 		return fail()
 	}
 
-	tokens, err := postgres.NewRecoveryChallenges(raw)
+	var tokens *postgres.RecoveryChallenges
+	if c.NotificationIssuer == "" {
+		tokens, err = postgres.NewRecoveryChallenges(raw)
+	} else {
+		tokens, err = postgres.NewRecoveryChallengesWithNotifications(raw, c.NotificationIssuer)
+	}
 	if err != nil {
 		return fail()
 	}
