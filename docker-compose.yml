@@ -22,23 +22,6 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
-    image: redis:7
-    container_name: govai-redis
-    restart: unless-stopped
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
-    ports:
-      - "${REDIS_PORT}:6379"
-    volumes:
-      - redis_data:/data
-    networks:
-      - govai-network
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   seaweedfs:
     image: chrislusf/seaweedfs:latest
     container_name: govai-seaweedfs
@@ -127,22 +110,6 @@ services:
     networks:
       - govai-network
 
-  redisinsight:
-    image: redis/redisinsight:latest
-    container_name: govai-redisinsight
-    restart: unless-stopped
-    profiles:
-      - tools
-    ports:
-      - "${REDIS_INSIGHT_PORT}:5540"
-    volumes:
-      - redisinsight_data:/data
-    depends_on:
-      redis:
-        condition: service_healthy
-    networks:
-      - govai-network
-
   # ---------------------------------------------------------------------------
   # Web app on https://localhost:5173 (the origin auth-service accepts).
   # The browser calls the auth API on the host (https://localhost:5001).
@@ -198,14 +165,11 @@ services:
       - govai-network
 
 volumes:
-  redis_data:
   seaweedfs_data:
   seaweedfs_admin_data:
   chroma_data:
   pgadmin_data:
-  redisinsight_data:
 
 networks:
   govai-network:
     driver: bridge
-    

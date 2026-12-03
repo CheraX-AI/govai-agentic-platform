@@ -416,7 +416,7 @@ core-service ─(service token, X-GovAI-Citizen, {message, conversation_id?})─
                                       older checkpoints of the conversation are pruned
 ```
 
-Both stores are tables in the PostgreSQL database `govai_agent`. Redis is not used for memory.
+Both stores are tables in the PostgreSQL database `govai_agent`.
 
 | Tables | Role | What they hold |
 | --- | --- | --- |

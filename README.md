@@ -33,7 +33,7 @@ teammate-owned Python AI services.
 | Web | React, TypeScript, Vite; `app/web/`; Node/npm are frontend tools |
 | Mobile | `app/mobile/`; consult its owner for current implementation |
 | AI | Teammate-owned Python services; `ai-platform/services/` |
-| Shared infrastructure | Root Compose; Redis/storage/ChromaDB and shared PostgreSQL |
+| Shared infrastructure | Root Compose; storage, ChromaDB and shared PostgreSQL |
 
 The Go backend does not use Express or npm. Do not replace the isolated auth
 PostgreSQL instances with root Compose's shared PostgreSQL by assumption.
