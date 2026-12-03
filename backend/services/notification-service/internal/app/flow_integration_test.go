@@ -179,8 +179,8 @@ func TestSandboxFlow(t *testing.T) {
 		t.Log("PASS: connected broker/storage test; SMTP not requested")
 		return
 	}
-	settings, enabled, err := config.LoadSMTP()
-	if err != nil || !enabled || settings.Host != "sandbox.smtp.mailtrap.io" ||
+	settings, err := config.LoadSMTP()
+	if err != nil || settings.Host != "sandbox.smtp.mailtrap.io" ||
 		(settings.TLSMode != "starttls" && settings.TLSMode != "tls") ||
 		settings.Username == "" || settings.Password == "" {
 		t.Fatal("Mailtrap sandbox SMTP settings are incomplete; no mail sent")

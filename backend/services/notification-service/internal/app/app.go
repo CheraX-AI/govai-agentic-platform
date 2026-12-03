@@ -14,53 +14,44 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/emailworker"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/handlers"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/messaging"
-	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/notifications"
 	"github.com/gin-gonic/gin"
 )
 
 // Run owns HTTP and broker lifecycles, draining both before returning.
 
 func Run(ctx context.Context, settings config.Config) error {
+	citizen, err := config.LoadCitizenAPI()
+	if err != nil {
+		return err
+	}
 	runtime, err := prepareProcessing(ctx)
 	if err != nil {
 		return err
 	}
-	var processor *notifications.Processor
-	if runtime != nil {
-		defer runtime.close()
-		processor = runtime.processor
-	}
+	defer runtime.close()
 	broker, err := messaging.New(messaging.Settings{
 		URL:              settings.BrokerURL,
 		CAFile:           settings.BrokerCA,
 		SecurityPrefetch: settings.SecurityPrefetch,
 		NormalPrefetch:   settings.NormalPrefetch,
-		Processor:        processor,
+		Processor:        runtime.processor,
 	}, slog.Default())
-	if err != nil {
-		return err
-	}
-	citizen, err := config.LoadCitizenAPI(runtime != nil)
 	if err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	var emailWorkers sync.WaitGroup
-	if runtime != nil {
+	emailWorkers.Add(1)
+	go func() {
+		defer emailWorkers.Done()
+		emailworker.DispatchFailures(ctx, runtime.database, broker)
+	}()
+	for _, lane := range []contract.Priority{contract.High, contract.Normal} {
 		emailWorkers.Add(1)
-		go func() {
+		go func(priority contract.Priority) {
 			defer emailWorkers.Done()
-			emailworker.DispatchFailures(ctx, runtime.database, broker)
-		}()
-	}
-	if runtime != nil && runtime.email != nil {
-		for _, lane := range []contract.Priority{contract.High, contract.Normal} {
-			emailWorkers.Add(1)
-			go func(priority contract.Priority) {
-				defer emailWorkers.Done()
-				runtime.email.Run(ctx, priority)
-			}(lane)
-		}
+			runtime.email.Run(ctx, priority)
+		}(lane)
 	}
 	brokerDone := make(chan struct{})
 	go func() {
@@ -73,15 +64,9 @@ func Run(ctx context.Context, settings config.Config) error {
 		emailWorkers.Wait()
 	}()
 	gin.SetMode(gin.ReleaseMode)
-	router := handlers.Routes(broker.Connected)
-	if runtime != nil {
-		router = handlers.Routes(broker.Connected, handlers.Runtime{
-			Enabled: true,
-			Ready: func(ctx context.Context) bool {
-				return broker.ProcessingReady() && runtime.database.Ready(ctx) == nil
-			},
-		})
-	}
+	router := handlers.Routes(broker.Connected, func(ctx context.Context) bool {
+		return broker.ProcessingReady() && runtime.database.Ready(ctx) == nil
+	})
 
 	closeAPI, err := mountCitizenAPI(router, citizen, runtime)
 	if err != nil {
@@ -100,12 +85,8 @@ func Run(ctx context.Context, settings config.Config) error {
 	}
 	serverDone := make(chan error, 1)
 	go func() {
-		slog.Info("notification service starting", "processing_enabled", runtime != nil)
-		if citizen.Certificate != "" {
-			serverDone <- server.ListenAndServeTLS(citizen.Certificate, citizen.Key)
-		} else {
-			serverDone <- server.ListenAndServe()
-		}
+		slog.Info("notification service starting")
+		serverDone <- server.ListenAndServeTLS(citizen.Certificate, citizen.Key)
 	}()
 
 	select {

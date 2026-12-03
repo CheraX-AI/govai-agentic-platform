@@ -17,9 +17,6 @@ import (
 func mountCitizenAPI(
 	router *gin.Engine, settings config.CitizenAPI, runtime *processingRuntime,
 ) (func(), error) {
-	if !settings.Enabled {
-		return func() {}, nil
-	}
 	if runtime == nil {
 		return nil, config.ErrConfig
 	}

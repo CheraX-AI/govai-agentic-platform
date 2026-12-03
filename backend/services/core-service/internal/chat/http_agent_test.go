@@ -90,18 +90,7 @@ func TestHTTPAgentPayloadAndServiceAuthentication(t *testing.T) {
 func TestHTTPAgentRejectsUnsafeConfiguration(t *testing.T) {
 	for _, cfg := range []HTTPConfig{
 		{URL: "http://127.0.0.1:8002/chat", AuthMode: "none", Timeout: time.Second},
-		{
-			URL:               "http://agent.example.test/chat",
-			AuthMode:          "none",
-			AllowLoopbackHTTP: true,
-			Timeout:           time.Second,
-		},
-		{
-			URL:               "http://localhost:8002/chat",
-			AuthMode:          "none",
-			AllowLoopbackHTTP: true,
-			Timeout:           time.Second,
-		},
+		{URL: "http://agent.example.test/chat", AuthMode: "bearer", BearerToken: "synthetic", Timeout: time.Second},
 		{URL: "https://agent.example.test/chat", AuthMode: "none", Timeout: time.Second},
 		{
 			URL:         "https://user:pass@agent.example.test/chat",

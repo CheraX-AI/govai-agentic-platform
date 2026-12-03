@@ -32,11 +32,12 @@ when a source has a `url`.
 In `backend/services/auth-service` (private `.env` files):
 
 - `CORS_ALLOWED_ORIGINS=https://localhost:5173` (registration)
-- `WEB_SESSION_ENABLED=true` and `WEB_ORIGIN=https://localhost:5173` (login, chat)
-- `WEB_CHAT_ENABLED=true` (chat; needs web sessions)
-- `RECOVERY_ENABLED=true` (password reset; needs migrations 004-006 and SMTP)
-- `PROFILE_API_ENABLED=true` (personal information; needs migration 007 and existing web sessions)
-- `PROFILE_PHOTO_ENABLED=true` plus private SeaweedFS configuration (profile photos; see the auth-service profile-photo API documentation)
+- `WEB_ORIGIN=https://localhost:5173` (login, chat)
+- `WEB_CHAT_CORE_URL` (chat)
+- Recovery SMTP settings and migrations 004-006 (password reset)
+- Migration 007 and the private SeaweedFS `PROFILE_PHOTO_S3_*` settings (personal information and photos)
+
+Every auth-service feature is always on, so all of its `.env` sections must be filled in.
 
 Open the app at **`https://localhost:5173`**, not `127.0.0.1`: the session cookie is
 `SameSite=Strict`, and `localhost:5173` and `localhost:5001` are the same site.
@@ -118,7 +119,7 @@ Source: https://www.figma.com/design/IuwQ09eZ1P5ctrc1vkVgEz/?node-id=613-2372
 
 - Fonts: locally hosted Inter for text and controls, Montserrat for the GovAI
   wordmark; font faces in `src/index.css`, files and OFL licences in
-  `public/assets/fonts/` (see `ga51-design-assets.md`).
+  `public/assets/fonts/`.
 - Authentication photo: `public/assets/figma/login/auth-coast.jpg`, cropped from the
   original `login-photo.jpg` at x0/y620/w985/h977; `styles/login.css` anchors it
   top-right with cover. Change this shared asset for all auth screens; do not
@@ -216,9 +217,8 @@ call the backend, validation checks form input, and styles remain in styles/.
 
 Connection: Settings/account menu -> protected `/app/profile` -> ProfilePage ->
 useProfile -> profileApi -> auth-service. UI components call the hook's actions;
-they do not issue requests or store credentials. See [profile implementation and
-verification](ga255-profile-status.md) for operation details and remaining live
-integration checks. No new registration/login architecture is introduced.
+they do not issue requests or store credentials. No new registration/login
+architecture is introduced.
 
 ## GA-260 web message templates
 
@@ -228,9 +228,6 @@ selector or Previous/Next arrows. Supported GA-302 blocks also render through th
 with legacy text fallback. Source panels, safe Markdown and copy/fallback controls
 are included; map/contact/link/document actions remain disconnected GA-289 previews.
 No prompts or agent generation behavior were changed.
-
-See [the implementation and verification record](message-templates-status.md) for
-file connections, review steps, limitations and test commands.
 
 
 ### Normal UI and developer tools (1 December 2026)

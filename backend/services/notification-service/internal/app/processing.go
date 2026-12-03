@@ -21,7 +21,7 @@ type processingRuntime struct {
 
 func prepareProcessing(ctx context.Context) (*processingRuntime, error) {
 	settings, err := config.LoadProcessing()
-	if err != nil || !settings.Enabled {
+	if err != nil {
 		return nil, err
 	}
 	db, err := postgres.Open(ctx, settings.Database)
@@ -46,19 +46,17 @@ func prepareProcessing(ctx context.Context) (*processingRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	if settings.EmailEnabled {
-		runtime.resolver, err = recipient.New(settings.Recipient)
-		if err != nil {
-			return nil, err
-		}
-		sender, err := delivery.New(settings.SMTP)
-		if err != nil {
-			return nil, err
-		}
-		runtime.email, err = emailworker.New(db, runtime.resolver, sender, renderer)
-		if err != nil {
-			return nil, err
-		}
+	runtime.resolver, err = recipient.New(settings.Recipient)
+	if err != nil {
+		return nil, err
+	}
+	sender, err := delivery.New(settings.SMTP)
+	if err != nil {
+		return nil, err
+	}
+	runtime.email, err = emailworker.New(db, runtime.resolver, sender, renderer)
+	if err != nil {
+		return nil, err
 	}
 	success = true
 	return runtime, nil

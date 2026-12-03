@@ -8,23 +8,15 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/delivery"
 )
 
-// LoadSMTP validates optional email settings without connecting or sending.
-
-func LoadSMTP() (delivery.Config, bool, error) {
-	enabled := value("EMAIL_ENABLED", "false")
-	if enabled == "false" {
-		return delivery.Config{}, false, nil
-	}
-	if enabled != "true" {
-		return delivery.Config{}, false, ErrConfig
-	}
+// LoadSMTP validates the required email settings without connecting or sending.
+func LoadSMTP() (delivery.Config, error) {
 	port, err := strconv.Atoi(os.Getenv("SMTP_PORT"))
 	if err != nil {
-		return delivery.Config{}, false, ErrConfig
+		return delivery.Config{}, ErrConfig
 	}
 	timeout, err := time.ParseDuration(value("SMTP_TIMEOUT", "10s"))
 	if err != nil {
-		return delivery.Config{}, false, ErrConfig
+		return delivery.Config{}, ErrConfig
 	}
 	settings := delivery.Config{
 		Host:        os.Getenv("SMTP_HOST"),
@@ -37,7 +29,7 @@ func LoadSMTP() (delivery.Config, bool, error) {
 		Development: os.Getenv("NOTIFICATION_ENV") == "development",
 	}
 	if _, err := delivery.New(settings); err != nil {
-		return delivery.Config{}, false, ErrConfig
+		return delivery.Config{}, ErrConfig
 	}
-	return settings, true, nil
+	return settings, nil
 }

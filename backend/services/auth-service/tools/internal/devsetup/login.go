@@ -84,7 +84,6 @@ func (a *localAdmin) configureLogin(ctx context.Context, root string) error {
 	}
 
 	values := map[string]string{
-		"LOGIN_ENABLED":       "true",
 		"LOGIN_ISSUER_URL":    base + "/realms/GovAI",
 		"LOGIN_CLIENT_ID":     mobileLoginClient,
 		"LOGIN_CLIENT_SECRET": secret,

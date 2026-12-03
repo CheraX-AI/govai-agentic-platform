@@ -11,49 +11,34 @@ import (
 )
 
 type Processing struct {
-	Enabled      bool
-	Issuer       string
-	Database     postgres.Config
-	EmailEnabled bool
-	SMTP         delivery.Config
-	Recipient    recipient.Config
+	Issuer    string
+	Database  postgres.Config
+	SMTP      delivery.Config
+	Recipient recipient.Config
 }
 
-// Processing remains disabled unless explicitly enabled. SMTP credentials alone
-// never cause the foundation service to consume existing messages or send mail.
-
+// LoadProcessing validates the database, email and recipient lookup that event processing needs.
 func LoadProcessing() (Processing, error) {
-	flag := value("NOTIFICATION_PROCESSING_ENABLED", "false")
-	if flag == "false" {
-		return Processing{}, nil
-	}
-	if flag != "true" {
-		return Processing{}, ErrConfig
-	}
-	result := Processing{Enabled: true, Issuer: os.Getenv("NOTIFICATION_TRUSTED_ISSUER")}
+	result := Processing{Issuer: os.Getenv("NOTIFICATION_TRUSTED_ISSUER")}
 	if contract.ValidateIssuer(result.Issuer) != nil {
 		return Processing{}, ErrConfig
 	}
-	settings, enabled, err := LoadPostgres()
-	if err != nil || !enabled {
+	var err error
+	if result.Database, err = LoadPostgres(); err != nil {
 		return Processing{}, ErrConfig
 	}
-	result.Database = settings
-	result.SMTP, result.EmailEnabled, err = LoadSMTP()
+	if result.SMTP, err = LoadSMTP(); err != nil {
+		return Processing{}, ErrConfig
+	}
+	result.Recipient = recipient.Config{
+		Issuer: result.Issuer, URL: os.Getenv("NOTIFICATION_AUTH_RECIPIENT_URL"),
+		Token:  os.Getenv("NOTIFICATION_AUTH_RECIPIENT_TOKEN"),
+		CAFile: os.Getenv("NOTIFICATION_AUTH_CA_FILE"), Timeout: 10 * time.Second,
+	}
+	resolver, err := recipient.New(result.Recipient)
 	if err != nil {
 		return Processing{}, ErrConfig
 	}
-	if result.EmailEnabled {
-		result.Recipient = recipient.Config{
-			Issuer: result.Issuer, URL: os.Getenv("NOTIFICATION_AUTH_RECIPIENT_URL"),
-			Token:  os.Getenv("NOTIFICATION_AUTH_RECIPIENT_TOKEN"),
-			CAFile: os.Getenv("NOTIFICATION_AUTH_CA_FILE"), Timeout: 10 * time.Second,
-		}
-		resolver, err := recipient.New(result.Recipient)
-		if err != nil {
-			return Processing{}, ErrConfig
-		}
-		resolver.Close()
-	}
+	resolver.Close()
 	return result, nil
 }

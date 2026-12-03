@@ -8,27 +8,19 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/notification-service/internal/external/postgres"
 )
 
-// LoadPostgres prepares optional database settings without enabling consumption.
-
-func LoadPostgres() (postgres.Config, bool, error) {
-	enabled := value("NOTIFICATION_DATABASE_ENABLED", "false")
-	if enabled == "false" {
-		return postgres.Config{}, false, nil
-	}
-	if enabled != "true" {
-		return postgres.Config{}, false, ErrConfig
-	}
+// LoadPostgres validates the required database settings.
+func LoadPostgres() (postgres.Config, error) {
 	port, err := strconv.Atoi(value("NOTIFICATION_DB_PORT", "5432"))
 	if err != nil {
-		return postgres.Config{}, false, ErrConfig
+		return postgres.Config{}, ErrConfig
 	}
 	limit, err := strconv.ParseInt(value("NOTIFICATION_DB_MAX_CONNECTIONS", "8"), 10, 32)
 	if err != nil {
-		return postgres.Config{}, false, ErrConfig
+		return postgres.Config{}, ErrConfig
 	}
 	timeout, err := time.ParseDuration(value("NOTIFICATION_DB_TIMEOUT", "5s"))
 	if err != nil {
-		return postgres.Config{}, false, ErrConfig
+		return postgres.Config{}, ErrConfig
 	}
 	settings := postgres.Config{
 		Host:           value("NOTIFICATION_DB_HOST", "127.0.0.1"),
@@ -43,7 +35,7 @@ func LoadPostgres() (postgres.Config, bool, error) {
 		Timeout:        timeout,
 	}
 	if postgres.Validate(settings) != nil {
-		return postgres.Config{}, false, ErrConfig
+		return postgres.Config{}, ErrConfig
 	}
-	return settings, true, nil
+	return settings, nil
 }

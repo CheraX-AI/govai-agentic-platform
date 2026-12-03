@@ -47,7 +47,7 @@ func (r *nicLogin) ResolveNIC(ctx context.Context, nic registration.NIC) (login.
 }
 
 func NICLogin(c config.Registration, profiles *postgres.Store) (login.IdentifierResolver, func(), error) {
-	if !c.Enabled || profiles == nil {
+	if profiles == nil {
 		return nil, nil, login.ErrUnavailable
 	}
 

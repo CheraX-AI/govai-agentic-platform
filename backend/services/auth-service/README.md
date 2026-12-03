@@ -242,8 +242,7 @@ go run ./tools/db check-recovery
 Migrate-recovery adds optional migrations 004/005/006, preserving existing users,
 profiles and passwords. Migration 006 **revokes existing active/refreshing browser
 cookies once**. Enabling the guard rejects unbound cookies; users must log in again.
-It uses the same stable fence key on every instance. `RECOVERY_ENABLED=false`
-disables only reset routes while a configured fence key keeps the guard active.
+It uses the same stable fence key on every instance.
 Once migration 006 exists, web startup without that key fails closed. Do not remove
 or regenerate the key or deploy a mixture of guarded and old instances as rollback.
 To stop offering recovery, disable the routes and preserve guarded session handling.
@@ -342,8 +341,8 @@ go run ./cmd/api
 Configured local URL: `https://localhost:5001`. GET `/api/health` returns liveness;
 GET `/api/ready` checks configured application database/migration readiness. These
 checks do not prove Keycloak login, mail delivery or frontend integration.
-The bare feature-disabled foundation defaults to HTTP port 5000; do not use that
-mode to send credentials. All credential endpoints require direct HTTPS.
+The service always runs over direct HTTPS and refuses to start unless every
+feature (registration, login, web sessions, recovery, profile, notifications) is configured.
 
 Native/Postman login: `/api/v1/auth/login`; browser-cookie login:
 `/api/v1/web/login`. They have different header/cookie rules. See current login,
@@ -562,8 +561,8 @@ save/relogin, and actual photo storage remain later subtasks.
 ## GA-253 citizen profile APIs
 
 See [the profile API contract](api/profile.md) for routes, authentication,
-configuration, examples and error codes. `PROFILE_API_ENABLED` defaults to false
-and requires citizen-details migration journal version 9. Production validation accepts male/female and checks
+configuration, examples and error codes. The profile API
+requires citizen-details migration journal version 9. Production validation accepts male/female and checks
 a supplied DOB against the registered NIC's year/day encoding. See the contract
 for old-format century limitations and leap-day handling. Photos and web/mobile
 screens belong to later subtasks.
@@ -572,13 +571,13 @@ screens belong to later subtasks.
 
 See [the photo API contract](api/profile-photo.md) for private SeaweedFS setup,
 authenticated JPEG/PNG upload/read routes, the 2 MiB limit, revision headers,
-replacement safety, tests and cleanup limitations. `PROFILE_PHOTO_ENABLED` is
-false by default and requires the existing profile API. No live migration,
+replacement safety, tests and cleanup limitations. Photos are always
+on and share the profile API. No live migration,
 bucket or private configuration is changed automatically.
 
 ## GA-268: account events and durable publication
 
-Implemented behind AUTH_NOTIFICATION_EVENTS_ENABLED=false by default. GovAI
+Always on. GovAI
 auth-service owns these source events; GA-208 separately owns the notification
 inbox database. No cross-service database access is introduced.
 
@@ -643,9 +642,8 @@ can publish the same event again. This is at-least-once publication. Consumer-si
 deduplication still belongs to GA-208/GA-267 and is not established by these tests.
 
 App.Run cancels and joins publisher/observer workers before closing their providers
-and database pool. Auth readiness requires valid schema/configuration when enabled;
+and database pool. Auth readiness requires valid schema/configuration;
 it does not require RabbitMQ to be available. Requests never publish synchronously.
-Feature-disabled paths do not require the optional notification tables.
 
 ### Teammate rollout and remaining acceptance
 

@@ -37,8 +37,8 @@ func run(args []string, output io.Writer, send submitFunc) int {
 			return 2
 		}
 	}
-	settings, enabled, err := config.LoadSMTP()
-	if err != nil || !enabled || !sandboxSettings(settings) {
+	settings, err := config.LoadSMTP()
+	if err != nil || !sandboxSettings(settings) {
 		fmt.Fprintln(output, "Sandbox settings are incomplete or invalid; no message sent.")
 		return 2
 	}

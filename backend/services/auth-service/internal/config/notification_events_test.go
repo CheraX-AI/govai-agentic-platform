@@ -8,11 +8,9 @@ import (
 )
 
 func TestNotificationEventsSettings(t *testing.T) {
-	t.Setenv("AUTH_NOTIFICATION_EVENTS_ENABLED", "false")
-	if settings, err := LoadNotificationEvents(); err != nil || settings.Enabled {
-		t.Fatal("notifications must be disabled by default")
+	if _, err := LoadNotificationEvents(); err == nil {
+		t.Fatal("missing notification settings accepted")
 	}
-	t.Setenv("AUTH_NOTIFICATION_EVENTS_ENABLED", "true")
 	t.Setenv("AUTH_NOTIFICATION_ISSUER_URL", "https://identity.test/realms/outbox-test")
 	t.Setenv("AUTH_NOTIFICATION_RABBITMQ_HOST", "127.0.0.1")
 	t.Setenv("AUTH_NOTIFICATION_RABBITMQ_PORT", "5672")
@@ -24,7 +22,7 @@ func TestNotificationEventsSettings(t *testing.T) {
 	t.Setenv("AUTH_NOTIFICATION_ENV", "development")
 	t.Setenv("DATABASE_URL", "synthetic-config-only")
 	settings, err := LoadNotificationEvents()
-	if err != nil || !settings.Enabled {
+	if err != nil {
 		t.Fatal("valid local notification settings rejected")
 	}
 	encoded, _ := json.Marshal(settings)
@@ -33,7 +31,7 @@ func TestNotificationEventsSettings(t *testing.T) {
 		t.Fatal("notification settings leaked credentials")
 	}
 	for _, name := range []string{
-		"AUTH_NOTIFICATION_EVENTS_ENABLED", "AUTH_NOTIFICATION_ISSUER_URL",
+		"AUTH_NOTIFICATION_ISSUER_URL",
 		"AUTH_NOTIFICATION_RABBITMQ_PORT", "AUTH_NOTIFICATION_RABBITMQ_SCHEME",
 		"AUTH_NOTIFICATION_TIMEOUT", "AUTH_NOTIFICATION_ENV",
 	} {

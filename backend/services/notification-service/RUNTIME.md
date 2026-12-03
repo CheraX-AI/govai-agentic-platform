@@ -39,29 +39,26 @@ configuration. Keep /internal/notifications/recipient unavailable through the pu
 reverse proxy and accessible only to the notification service's private network.
 
 Auth-service needs its existing working registration/provider configuration and
-auth database, plus these explicit flags:
+auth database, plus:
 
 | Setting | Purpose |
 | --- | --- |
-| AUTH_NOTIFICATION_EVENTS_ENABLED=true | Enable committed login/account event outbox publishing |
-| AUTH_NOTIFICATION_RECIPIENT_ENABLED=true | Mount the protected internal endpoint |
+| AUTH_NOTIFICATION_RABBITMQ_* | Outbox publisher for committed login/account events |
 | AUTH_NOTIFICATION_RECIPIENT_TOKEN | Independent service token, supplied privately by operator |
 
-Startup rejects endpoint enablement without registration, notification events and
-HTTPS enabled. It reuses auth's configured provider adapter without requesting new
+Auth-service always mounts the protected recipient endpoint over HTTPS. It reuses auth's configured provider adapter without requesting new
 realm grants or reading credentials during local preparation.
 
 Notification-service needs its RabbitMQ consumer configuration and:
 
 | Setting | Purpose |
 | --- | --- |
-| NOTIFICATION_PROCESSING_ENABLED=true | Start background consumers |
-| NOTIFICATION_DATABASE_ENABLED=true | Use the dedicated notification database |
+| NOTIFICATION_DB_* | The dedicated notification database |
 | NOTIFICATION_TRUSTED_ISSUER | Exact public issuer used by auth events |
 | NOTIFICATION_AUTH_RECIPIENT_URL | Exact HTTPS URL ending /internal/notifications/recipient |
 | NOTIFICATION_AUTH_RECIPIENT_TOKEN | Matching service token supplied privately by operator |
 | NOTIFICATION_AUTH_CA_FILE | Optional CA for verified internal HTTPS |
-| EMAIL_ENABLED=true | Start email delivery workers with configured SMTP transport |
+| SMTP_* | SMTP transport for the email delivery workers |
 
 Apply the dedicated notification schema migrations, including 002_email_worker.sql,
 with the migration owner. Runtime uses govai_notifications_app, not database-owner
@@ -148,14 +145,13 @@ verifies legacy upgrade, both features together and repeated migration/readiness
 ## Citizen API and browser connection
 
 Apply 003_email_dead_letters.sql along with the earlier notification migrations.
-The runtime account cannot migrate. NOTIFICATION_CITIZEN_API_ENABLED=true requires
-processing and HTTPS. Supply API_TLS_CERT_FILE/API_TLS_KEY_FILE, the exact
+The runtime account cannot migrate. The citizen API always runs over HTTPS. Supply API_TLS_CERT_FILE/API_TLS_KEY_FILE, the exact
 NOTIFICATION_TOKEN_AUDIENCE and comma-separated NOTIFICATION_TOKEN_CLIENTS from the
 existing token contract, and optionally NOTIFICATION_TOKEN_CA_FILE for public JWKS.
 No new Keycloak client secret is used. NOTIFICATION_HEALTHCHECK_URL must resolve
 inside the container and match a DNS/IP SAN in its listener certificate.
 
-On auth-service, set WEB_NOTIFICATIONS_ENABLED=true, WEB_NOTIFICATIONS_URL to the
+On auth-service, set WEB_NOTIFICATIONS_URL to the
 private HTTPS /api/notifications endpoint and WEB_NOTIFICATIONS_CA_FILE if needed.
 Keep both services' certificates valid; never disable verification. The browser
 continues to use its existing VITE_AUTH_API_URL and cookie-session/CSRF contract.

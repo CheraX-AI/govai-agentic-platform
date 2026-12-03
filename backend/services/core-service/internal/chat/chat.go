@@ -77,11 +77,3 @@ func citizenFrom(ctx context.Context) string {
 
 	return subject
 }
-
-// Unavailable is used when no knowledge agent is configured.
-// It never fabricates an answer, citation or successful integration result.
-type Unavailable struct{}
-
-func (Unavailable) Ask(context.Context, chatcontract.Question) (chatcontract.Reply, error) {
-	return chatcontract.Reply{}, ErrUnavailable
-}

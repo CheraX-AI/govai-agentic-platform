@@ -2,27 +2,21 @@ package config
 
 import "testing"
 
-func TestCitizenAPIRequiresStorageAndHTTPS(t *testing.T) {
-	t.Setenv("NOTIFICATION_CITIZEN_API_ENABLED", "false")
+func TestCitizenAPIRequiresHTTPS(t *testing.T) {
 	t.Setenv("API_TLS_CERT_FILE", "")
 	t.Setenv("API_TLS_KEY_FILE", "")
-	if c, err := LoadCitizenAPI(false); err != nil || c.Enabled {
-		t.Fatal("default changed")
-	}
-	t.Setenv("NOTIFICATION_CITIZEN_API_ENABLED", "true")
-	if _, err := LoadCitizenAPI(true); err == nil {
-		t.Fatal("plaintext API enabled")
+	if _, err := LoadCitizenAPI(); err == nil {
+		t.Fatal("plaintext API accepted")
 	}
 	t.Setenv("API_TLS_CERT_FILE", "synthetic-cert.pem")
-	t.Setenv("API_TLS_KEY_FILE", "synthetic-key.pem")
-	if _, err := LoadCitizenAPI(false); err == nil {
-		t.Fatal("API without persistence")
+	if _, err := LoadCitizenAPI(); err == nil {
+		t.Fatal("certificate without key accepted")
 	}
+	t.Setenv("API_TLS_KEY_FILE", "synthetic-key.pem")
 	t.Setenv("NOTIFICATION_TRUSTED_ISSUER", "https://synthetic.test/realms/govai")
 	t.Setenv("NOTIFICATION_TOKEN_AUDIENCE", "govai-api")
 	t.Setenv("NOTIFICATION_TOKEN_CLIENTS", "govai-web")
-	if c, err := LoadCitizenAPI(true); err != nil || !c.Enabled ||
-		c.Tokens.Audience != "govai-api" {
+	if c, err := LoadCitizenAPI(); err != nil || c.Tokens.Audience != "govai-api" {
 		t.Fatal("valid API configuration rejected")
 	}
 }

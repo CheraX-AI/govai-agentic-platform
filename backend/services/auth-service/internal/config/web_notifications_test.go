@@ -3,12 +3,11 @@ package config
 import "testing"
 
 func TestWebNotificationDestination(t *testing.T) {
-	t.Setenv("WEB_NOTIFICATIONS_ENABLED", "true")
-	t.Setenv("WEB_NOTIFICATIONS_URL", "https://notification.test/api/notifications")
-	if _, err := LoadWebNotifications(false); err == nil {
-		t.Fatal("sessions disabled")
+	if _, err := LoadWebNotifications(); err == nil {
+		t.Fatal("missing destination accepted")
 	}
-	if c, err := LoadWebNotifications(true); err != nil || !c.Enabled {
+	t.Setenv("WEB_NOTIFICATIONS_URL", "https://notification.test/api/notifications")
+	if _, err := LoadWebNotifications(); err != nil {
 		t.Fatal("valid rejected")
 	}
 	for _, destination := range []string{

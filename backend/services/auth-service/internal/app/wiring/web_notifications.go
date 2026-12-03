@@ -11,9 +11,6 @@ import (
 // Browser notifications reuse the existing session and CSRF authorization boundary.
 
 func WebNotifications(c config.WebNotifications, h *handler.WebSessionHandler) (func(), error) {
-	if !c.Enabled {
-		return func() {}, nil
-	}
 	if h == nil {
 		return nil, config.ErrWebNotifications
 	}

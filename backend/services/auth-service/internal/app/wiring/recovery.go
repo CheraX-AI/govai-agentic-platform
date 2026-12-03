@@ -22,10 +22,7 @@ func Recovery(
 	pool *pgxpool.Pool,
 	profiles *postgres.Store,
 ) (*handler.RecoveryHandler, func(), error) {
-	if !c.Enabled ||
-		!reg.Enabled ||
-		!web.Enabled ||
-		profiles == nil ||
+	if profiles == nil ||
 		postgres.RecoveryReady(ctx, pool) != nil {
 		return nil, nil, config.ErrRecoveryConfig
 	}

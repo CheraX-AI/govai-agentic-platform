@@ -29,7 +29,6 @@ const budgetMargin = 1500 * time.Millisecond
 type HTTPConfig struct {
 	URL, AuthMode, BearerToken string
 	Timeout                    time.Duration
-	AllowLoopbackHTTP          bool
 	MaxConns                   int // open connections to the agent (default 8, 1-64)
 }
 
@@ -79,13 +78,7 @@ func ValidateHTTPConfig(c HTTPConfig) error {
 
 	ip := net.ParseIP(u.Hostname())
 	loopback := ip != nil && ip.IsLoopback()
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !c.AllowLoopbackHTTP || !loopback || c.AuthMode != "none" {
-			return ErrUnavailable
-		}
-	default:
+	if u.Scheme != "https" {
 		return ErrUnavailable
 	}
 

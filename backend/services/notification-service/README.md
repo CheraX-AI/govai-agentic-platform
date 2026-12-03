@@ -41,12 +41,13 @@ email disabled. Security notifications remain visible in-app.
 
 ## Readiness and remaining integration
 
-`/health` is process liveness. `/api/health` reports broker/configuration state.
-With processing enabled, `/api/ready` verifies the exact migration set and active
-consumer lanes. It is not proof that SMTP or the identity provider is available.
+`/health` is process liveness. `/api/health` reports the broker connection.
+`/api/ready` verifies the exact migration set and active consumer lanes. It is not
+proof that SMTP or the identity provider is available.
 
-The citizen API mounts with NOTIFICATION_CITIZEN_API_ENABLED=true, ready storage,
-HTTPS and verified token settings. Auth-service's browser session proxy exposes
+The service always runs processing, email delivery and the citizen API over HTTPS;
+it refuses to start unless the database, SMTP, recipient lookup and token settings
+are all valid. Auth-service's browser session proxy exposes
 list/count/read/preferences without giving tokens to JavaScript.
 Terminal email failures create an atomic report, published persistently with
 mandatory routing and broker confirmation. Lost confirmation can repeat the same

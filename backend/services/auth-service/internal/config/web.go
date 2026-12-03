@@ -15,12 +15,7 @@ import (
 )
 
 type Web struct {
-<<<<<<< HEAD
-	NotificationIssuer    string
-=======
-	NotificationIssuer    string // Bound by app notification configuration, never caller input.
->>>>>>> f88adde6e9bc0ef2b8ee8915c51d55dcbc958626
-	Enabled               bool
+	NotificationIssuer    string // set by the app notification configuration, never caller input
 	Provider              login.KeycloakConfig
 	Origin, CAFile        string
 	DataKey, RateKey      []byte
@@ -50,15 +45,6 @@ func (Web) LogValue() slog.Value {
 
 func LoadWeb() (Web, error) {
 	var c Web
-	switch os.Getenv("WEB_SESSION_ENABLED") {
-	case "", "false":
-		return c, nil
-	case "true":
-		c.Enabled = true
-	default:
-		return c, websession.ErrUnavailable
-	}
-
 	if os.Getenv("DATABASE_URL") == "" ||
 		os.Getenv("API_TLS_CERT_FILE") == "" ||
 		os.Getenv("API_TLS_KEY_FILE") == "" {

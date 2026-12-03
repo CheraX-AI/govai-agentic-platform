@@ -43,8 +43,7 @@ func webWithIdentifiers(
 	resolver login.IdentifierResolver,
 	fenceKeys ...[]byte,
 ) (*handler.WebSessionHandler, func(), error) {
-	if !c.Enabled ||
-		profiles == nil ||
+	if profiles == nil ||
 		!c.Provider.EnableRefresh ||
 		postgres.WebSessionsReady(ctx, pool) != nil {
 		return nil, nil, websession.ErrUnavailable

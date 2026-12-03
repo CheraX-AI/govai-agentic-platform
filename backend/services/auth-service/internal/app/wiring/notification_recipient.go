@@ -21,7 +21,7 @@ func NotificationRecipient(
 	pool *pgxpool.Pool,
 	token string,
 ) (http.Handler, func(), error) {
-	if !cfg.Enabled || pool == nil {
+	if pool == nil {
 		return nil, nil, config.ErrRegistrationConfig
 	}
 	transport, err := newKeycloakTransport(cfg.CAFile)

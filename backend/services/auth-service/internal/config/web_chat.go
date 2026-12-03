@@ -8,29 +8,16 @@ import (
 )
 
 type WebChat struct {
-	Enabled          bool
 	Endpoint, CAFile string
 	Timeout          time.Duration
 }
 
-// LoadWebChat validates the browser-to-core chat connection.
-func LoadWebChat(webEnabled bool) (WebChat, error) {
-	c := WebChat{}
-	switch os.Getenv("WEB_CHAT_ENABLED") {
-	case "", "false":
-		return c, nil
-	case "true":
-		c.Enabled = true
-	default:
-		return c, chatgateway.ErrUnavailable
+// LoadWebChat validates the browser chat gateway to core-service.
+func LoadWebChat() (WebChat, error) {
+	c := WebChat{
+		Endpoint: os.Getenv("WEB_CHAT_CORE_URL"),
+		CAFile:   os.Getenv("WEB_CHAT_CA_FILE"),
 	}
-
-	if !webEnabled {
-		return WebChat{}, chatgateway.ErrUnavailable
-	}
-
-	c.Endpoint = os.Getenv("WEB_CHAT_CORE_URL")
-	c.CAFile = os.Getenv("WEB_CHAT_CA_FILE")
 	value := os.Getenv("WEB_CHAT_TIMEOUT")
 	if value == "" {
 		value = "30s"

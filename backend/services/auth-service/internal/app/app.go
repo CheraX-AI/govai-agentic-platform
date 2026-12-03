@@ -24,11 +24,10 @@ type App struct {
 	emailVerifications emailVerificationWorker
 	server             *http.Server
 	port               string
-	tls                bool
 	closers            []func()
 }
 
-// New connects the database, builds every enabled feature and mounts the routes.
+// New connects the database, builds every feature and mounts the routes.
 // On failure it releases whatever it had already opened.
 
 func New(ctx context.Context, cfg Config) (_ *App, err error) {
@@ -37,11 +36,7 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 		return nil, err
 	}
 
-	if cfg.NotificationRecipient.Enabled &&
-		(!cfg.NotificationEvents.Enabled || !cfg.Registration.Enabled || !cfg.tlsEnabled()) {
-		return nil, config.ErrRegistrationConfig
-	}
-	a := &App{port: cfg.Base.Port, tls: cfg.tlsEnabled()}
+	a := &App{port: cfg.Base.Port}
 	defer func() {
 		if err != nil {
 			a.Close()
@@ -50,19 +45,15 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 
 	gin.SetMode(gin.ReleaseMode)
 
-	var apiTLS *tls.Config
-	if a.tls {
-		cert, err := tls.LoadX509KeyPair(
-			os.Getenv("API_TLS_CERT_FILE"),
-			os.Getenv("API_TLS_KEY_FILE"),
-		)
-		if err != nil {
-			return nil, config.ErrRegistrationConfig
-		}
-
-		apiTLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+	cert, err := tls.LoadX509KeyPair(
+		os.Getenv("API_TLS_CERT_FILE"),
+		os.Getenv("API_TLS_KEY_FILE"),
+	)
+	if err != nil {
+		return nil, config.ErrRegistrationConfig
 	}
 
+	apiTLS := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
 	pool, store, err := a.openDatabase(ctx, cfg.Database)
 	if err != nil {
 		return nil, err
@@ -86,33 +77,26 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 		WebSessions:    f.web,
 		Recovery:       f.recovery,
 	})
-	if cfg.NotificationRecipient.Enabled {
-		endpoint, closeEndpoint, err := wiring.NotificationRecipient(
-			cfg.Registration,
-			pool,
-			cfg.NotificationRecipient.Token,
-		)
-		if err != nil {
-			return nil, err
-		}
-		a.onClose(closeEndpoint)
-		router.POST("/internal/notifications/recipient", gin.WrapH(endpoint))
+	endpoint, closeEndpoint, err := wiring.NotificationRecipient(
+		cfg.Registration,
+		pool,
+		cfg.NotificationRecipient.Token,
+	)
+	if err != nil {
+		return nil, err
 	}
-	if pool != nil {
-		router.GET("/api/ready", readyHandler(cfg, pool))
-	}
+	a.onClose(closeEndpoint)
+	router.POST("/internal/notifications/recipient", gin.WrapH(endpoint))
+	router.GET("/api/ready", readyHandler(pool))
 
 	a.server = &http.Server{
 		Addr:              ":" + cfg.Base.Port,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
+		WriteTimeout:      45 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		TLSConfig:         apiTLS,
-	}
-	if a.tls {
-		a.server.WriteTimeout = 45 * time.Second
 	}
 
 	return a, nil
@@ -134,14 +118,14 @@ func (a *App) onClose(close func()) {
 	a.closers = append(a.closers, close)
 }
 
-// openDatabase connects to PostgreSQL when DATABASE_URL is set; otherwise it returns nils.
+// openDatabase connects to PostgreSQL; DATABASE_URL is required.
 
 func (a *App) openDatabase(
 	ctx context.Context,
 	c config.Database,
 ) (*pgxpool.Pool, *postgres.Store, error) {
 	if c.URL == "" {
-		return nil, nil, nil
+		return nil, nil, config.ErrRegistrationConfig
 	}
 
 	pool, err := postgres.Open(ctx, c.URL)
@@ -163,20 +147,18 @@ func (a *App) openDatabase(
 	return pool, store, nil
 }
 
-// readyHandler reports whether the database and every enabled feature's schema are ready.
+// readyHandler reports whether the database and every feature's schema are ready.
 
-func readyHandler(cfg Config, pool *pgxpool.Pool) gin.HandlerFunc {
+func readyHandler(pool *pgxpool.Pool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		ctx := c.Request.Context()
 		if postgres.Ready(ctx, pool) != nil ||
-			(cfg.Registration.ExpiryEnabled &&
-				postgres.RegistrationExpiryReady(ctx, pool) != nil) ||
-			(cfg.Web.Enabled && postgres.WebSessionsReady(ctx, pool) != nil) ||
-			(len(cfg.Recovery.FenceKey) > 0 && postgres.RecoveryReady(ctx, pool) != nil) ||
-			(cfg.Profile.Enabled && postgres.CitizenDetailsReady(ctx, pool) != nil) ||
-
-			(cfg.NotificationEvents.Enabled && postgres.NotificationOutboxReady(ctx, pool) != nil) {
+			postgres.RegistrationExpiryReady(ctx, pool) != nil ||
+			postgres.WebSessionsReady(ctx, pool) != nil ||
+			postgres.RecoveryReady(ctx, pool) != nil ||
+			postgres.CitizenDetailsReady(ctx, pool) != nil ||
+			postgres.NotificationOutboxReady(ctx, pool) != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
 			return
 		}

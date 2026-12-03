@@ -10,22 +10,12 @@ import (
 )
 
 type NotificationEvents struct {
-	Enabled   bool
 	Publisher rabbitmq.Config
 }
 
-// LoadNotificationEvents is opt-in and never connects to RabbitMQ during loading.
-
+// LoadNotificationEvents validates the RabbitMQ publisher without connecting.
 func LoadNotificationEvents() (NotificationEvents, error) {
 	var settings NotificationEvents
-	switch os.Getenv("AUTH_NOTIFICATION_EVENTS_ENABLED") {
-	case "", "false":
-		return settings, nil
-	case "true":
-		settings.Enabled = true
-	default:
-		return settings, notificationevents.ErrConfiguration
-	}
 	port := 5671
 	if raw := os.Getenv("AUTH_NOTIFICATION_RABBITMQ_PORT"); raw != "" {
 		var err error

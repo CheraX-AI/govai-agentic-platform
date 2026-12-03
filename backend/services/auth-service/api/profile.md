@@ -13,9 +13,8 @@ go run ./tools/db migrate-profile
 go run ./tools/db check-profile
 ```
 
-Then set `PROFILE_API_ENABLED=true` in the existing auth-service environment and
-restart the service. The flag defaults to false. At least one existing JWT or
-web-session authentication path must already be configured, with HTTPS and a
+The profile API is always on. Restart the service after the migration. JWT and
+web-session authentication must be configured, with HTTPS and a
 database. When both are enabled they must use the same issuer. Startup and
 readiness fail if the details migration or restricted runtime grants are missing.
 The API never applies migrations automatically.

@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -111,8 +112,17 @@ func TestBackgroundRuntime(t *testing.T) {
 	) != nil {
 		t.Fatal("could not prepare fixture CA")
 	}
+	// The service is HTTPS only; it reuses the fixture's certificate for 127.0.0.1
+	key, err := x509.MarshalPKCS8PrivateKey(identity.TLS.Certificates[0].PrivateKey)
+	keyFile := filepath.Join(t.TempDir(), "synthetic-key.pem")
+	if err != nil || os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), 0600) != nil {
+		t.Fatal("could not prepare fixture TLS key")
+	}
 	for name, value := range map[string]string{
-		"NOTIFICATION_PROCESSING_ENABLED": "true", "NOTIFICATION_DATABASE_ENABLED": "true",
+		"API_TLS_CERT_FILE":           ca,
+		"API_TLS_KEY_FILE":            keyFile,
+		"NOTIFICATION_TOKEN_AUDIENCE": "govai-api",
+		"NOTIFICATION_TOKEN_CLIENTS":  "govai-web",
 		"NOTIFICATION_TRUSTED_ISSUER": fixtureIssuer, "NOTIFICATION_ENV": "development",
 		"NOTIFICATION_DB_HOST":              "127.0.0.1",
 		"NOTIFICATION_DB_PORT":              "5432",
@@ -126,13 +136,13 @@ func TestBackgroundRuntime(t *testing.T) {
 	} {
 		t.Setenv(name, value)
 	}
-	useLocalSMTP := os.Getenv("NOTIFICATION_FLOW_LOCAL_SMTP") == "true"
+	// Email is always on: the local SMTP receiver unless the Mailtrap sandbox is requested
+	useLocalSMTP := os.Getenv("NOTIFICATION_FLOW_SEND") != "true"
 	var captured *atomic.Int32
 	if useLocalSMTP {
 		port, counter := localSMTP(t)
 		captured = counter
 		for key, value := range map[string]string{
-			"EMAIL_ENABLED": "true",
 			"SMTP_HOST":     "127.0.0.1",
 			"SMTP_PORT":     port,
 			"SMTP_FROM":     "synthetic@govai.test",
@@ -144,10 +154,7 @@ func TestBackgroundRuntime(t *testing.T) {
 			t.Setenv(key, value)
 		}
 	}
-	send := useLocalSMTP || os.Getenv("NOTIFICATION_FLOW_SEND") == "true"
-	if !send {
-		t.Setenv("EMAIL_ENABLED", "false")
-	} else if !useLocalSMTP && os.Getenv("SMTP_HOST") != "sandbox.smtp.mailtrap.io" {
+	if !useLocalSMTP && os.Getenv("SMTP_HOST") != "sandbox.smtp.mailtrap.io" {
 		t.Fatal("background fixture permits Mailtrap sandbox only")
 	}
 	brokerURL := url.URL{
@@ -177,9 +184,10 @@ func TestBackgroundRuntime(t *testing.T) {
 			t.Error("runtime did not drain")
 		}
 	}()
-	client := &http.Client{Timeout: time.Second}
+	client := identity.Client()
+	client.Timeout = time.Second
 	waitFor(t, ctx, func() bool {
-		response, err := client.Get("http://127.0.0.1:5003/api/ready")
+		response, err := client.Get("https://127.0.0.1:5003/api/ready")
 		if err != nil {
 			return false
 		}
@@ -239,153 +247,140 @@ func TestBackgroundRuntime(t *testing.T) {
 	var messageID string
 	waitFor(t, ctx, func() bool {
 		var count int
-		if send {
-			err := connection.QueryRow(ctx, "SELECT count(*), COALESCE(min(id::text),'') FROM "+
-				"public.notification_deliveries WHERE status='submitted' AND "+
-				"attempt_count=1").
-				Scan(&count, &messageID)
-			return err == nil && count == 1
-		}
-		return connection.QueryRow(ctx, "SELECT count(*) FROM public.notifications").
-			Scan(&count) ==
-			nil &&
-			count == 1
+		err := connection.QueryRow(ctx, "SELECT count(*), COALESCE(min(id::text),'') FROM "+
+			"public.notification_deliveries WHERE status='submitted' AND "+
+			"attempt_count=1").
+			Scan(&count, &messageID)
+		return err == nil && count == 1
 	})
 	waitFor(t, ctx, func() bool { return brokerAcknowledged(t, ctx, password) >= 2 })
 	assertInbox(t, ctx, db, account)
-	if send {
-		if lookups.Load() != 1 {
-			t.Fatal("expected one current verified recipient lookup")
-		}
-		if extra, err := db.ReserveEmail(
-			ctx,
-			contract.High,
-			time.Minute,
-		); err != nil ||
-			extra != nil {
-			t.Fatal("completed email eligible for resend")
-		}
-		if captured != nil && captured.Load() != 1 {
-			t.Fatal("expected one message in local synthetic SMTP receiver")
-		}
-		t.Log(
-			"PASS: background worker resolved recipient through protected auth" +
-				" endpoint and persisted SMTP acceptance",
-		)
-		t.Logf(
-			"Synthetic SMTP subject: Successful sign-in to your GovAI account;"+
-				" Message-ID identifier: %s",
-			messageID,
-		)
-		rejectRecipient.Store(true)
-		failed := event
-		failed.ID, failed.Type = newID(t), contract.PasswordChanged
-		encoded, _ := json.Marshal(failed)
-		pending, err := pub.PublishWithDeferredConfirmWithContext(
-			ctx, "notifications", failed.Type, true, false,
-			amqp.Publishing{DeliveryMode: amqp.Persistent, ContentType: "application/json",
-				MessageId: failed.ID, Body: encoded},
-		)
-		if err != nil || pending == nil {
-			t.Fatal("failure fixture publication failed")
-		}
-		if ok, err := pending.WaitContext(ctx); err != nil || !ok {
-			t.Fatal("unconfirmed fixture")
-		}
-		waitFor(t, ctx, func() bool {
-			var count int
-			return connection.QueryRow(ctx, `
+	if lookups.Load() != 1 {
+		t.Fatal("expected one current verified recipient lookup")
+	}
+	if extra, err := db.ReserveEmail(
+		ctx,
+		contract.High,
+		time.Minute,
+	); err != nil ||
+		extra != nil {
+		t.Fatal("completed email eligible for resend")
+	}
+	if captured != nil && captured.Load() != 1 {
+		t.Fatal("expected one message in local synthetic SMTP receiver")
+	}
+	t.Log(
+		"PASS: background worker resolved recipient through protected auth" +
+			" endpoint and persisted SMTP acceptance",
+	)
+	t.Logf(
+		"Synthetic SMTP subject: Successful sign-in to your GovAI account;"+
+			" Message-ID identifier: %s",
+		messageID,
+	)
+	rejectRecipient.Store(true)
+	failed := event
+	failed.ID, failed.Type = newID(t), contract.PasswordChanged
+	encoded, _ := json.Marshal(failed)
+	pending, err := pub.PublishWithDeferredConfirmWithContext(
+		ctx, "notifications", failed.Type, true, false,
+		amqp.Publishing{DeliveryMode: amqp.Persistent, ContentType: "application/json",
+			MessageId: failed.ID, Body: encoded},
+	)
+	if err != nil || pending == nil {
+		t.Fatal("failure fixture publication failed")
+	}
+	if ok, err := pending.WaitContext(ctx); err != nil || !ok {
+		t.Fatal("unconfirmed fixture")
+	}
+	waitFor(t, ctx, func() bool {
+		var count int
+		return connection.QueryRow(ctx, `
                 SELECT count(*) FROM public.notification_dead_letters q
                 JOIN public.notification_deliveries d ON d.id=q.delivery_id
                 WHERE q.published_at IS NOT NULL AND d.status='failed'
             `).Scan(&count) == nil && count == 1
-		})
-		admin := brokerChannel(t, "flow_admin", password)
-		dead, ok, err := admin.Get("notifications.dead.v1", false)
-		if err != nil || !ok || dead.Type != "notification.email.failed.v1" ||
-			dead.DeliveryMode != amqp.Persistent {
-			t.Fatal("durable failure report missing")
-		}
-		var report map[string]any
-		if json.Unmarshal(dead.Body, &report) != nil || len(report) != 4 ||
-			report["delivery_id"] != dead.MessageId || report["code"] != "recipient_ineligible" ||
-			report["attempts"] != float64(1) {
-			t.Fatal("unsafe or mismatched report")
-		}
-		if dead.Ack(false) != nil {
-			t.Fatal("failure report acknowledgment failed")
-		}
-		if captured != nil && captured.Load() != 1 {
-			t.Fatal("permanent failure resent email")
-		}
-		t.Log("PASS: terminal failure persisted and confirmed in DLQ without recipient/body data")
+	})
+	admin := brokerChannel(t, "flow_admin", password)
+	dead, ok, err := admin.Get("notifications.dead.v1", false)
+	if err != nil || !ok || dead.Type != "notification.email.failed.v1" ||
+		dead.DeliveryMode != amqp.Persistent {
+		t.Fatal("durable failure report missing")
+	}
+	var report map[string]any
+	if json.Unmarshal(dead.Body, &report) != nil || len(report) != 4 ||
+		report["delivery_id"] != dead.MessageId || report["code"] != "recipient_ineligible" ||
+		report["attempts"] != float64(1) {
+		t.Fatal("unsafe or mismatched report")
+	}
+	if dead.Ack(false) != nil {
+		t.Fatal("failure report acknowledgment failed")
+	}
+	if captured != nil && captured.Load() != 1 {
+		t.Fatal("permanent failure resent email")
+	}
+	t.Log("PASS: terminal failure persisted and confirmed in DLQ without recipient/body data")
 
-		// Remove only the disposable route to prove mandatory returns preserve the report.
-		if admin.QueueUnbind("notifications.dead.v1", "failed", "notifications.dead", nil) != nil {
-			t.Fatal("could not isolate unroutable failure fixture")
-		}
-		failed.ID = newID(t)
-		encoded, _ = json.Marshal(failed)
-		pending, err = pub.PublishWithDeferredConfirmWithContext(
-			ctx, "notifications", failed.Type, true, false,
-			amqp.Publishing{DeliveryMode: amqp.Persistent, ContentType: "application/json",
-				MessageId: failed.ID, Body: encoded},
-		)
-		if err != nil || pending == nil {
-			t.Fatal("unroutable fixture publication failed")
-		}
-		if ok, err := pending.WaitContext(ctx); err != nil || !ok {
-			t.Fatal("unconfirmed fixture")
-		}
-		var heldID string
-		waitFor(t, ctx, func() bool {
-			return connection.QueryRow(ctx, `
+	// Remove only the disposable route to prove mandatory returns preserve the report.
+	if admin.QueueUnbind("notifications.dead.v1", "failed", "notifications.dead", nil) != nil {
+		t.Fatal("could not isolate unroutable failure fixture")
+	}
+	failed.ID = newID(t)
+	encoded, _ = json.Marshal(failed)
+	pending, err = pub.PublishWithDeferredConfirmWithContext(
+		ctx, "notifications", failed.Type, true, false,
+		amqp.Publishing{DeliveryMode: amqp.Persistent, ContentType: "application/json",
+			MessageId: failed.ID, Body: encoded},
+	)
+	if err != nil || pending == nil {
+		t.Fatal("unroutable fixture publication failed")
+	}
+	if ok, err := pending.WaitContext(ctx); err != nil || !ok {
+		t.Fatal("unconfirmed fixture")
+	}
+	var heldID string
+	waitFor(t, ctx, func() bool {
+		return connection.QueryRow(ctx, `
                 SELECT q.delivery_id FROM public.notification_dead_letters q
                 JOIN public.notification_deliveries d ON d.id=q.delivery_id
                 JOIN public.notifications n ON n.id=d.notification_id
                 WHERE n.event_id=$1 AND q.lease_token IS NOT NULL AND q.published_at IS NULL
             `, failed.ID).Scan(&heldID) == nil
-		})
-		// Wait past the publish return; the report must still be pending, with the same ID.
-		time.Sleep(200 * time.Millisecond)
-		var published bool
-		if connection.QueryRow(ctx,
-			"SELECT published_at IS NOT NULL FROM public.notification_dead_letters WHERE delivery_id=$1",
-			heldID).Scan(&published) != nil || published {
-			t.Fatal("unroutable publish marked complete")
-		}
-		if admin.QueueBind("notifications.dead.v1", "failed", "notifications.dead", false, nil) != nil {
-			t.Fatal("could not restore disposable route")
-		}
-		if _, err := connection.Exec(ctx, `
+	})
+	// Wait past the publish return; the report must still be pending, with the same ID.
+	time.Sleep(200 * time.Millisecond)
+	var published bool
+	if connection.QueryRow(ctx,
+		"SELECT published_at IS NOT NULL FROM public.notification_dead_letters WHERE delivery_id=$1",
+		heldID).Scan(&published) != nil || published {
+		t.Fatal("unroutable publish marked complete")
+	}
+	if admin.QueueBind("notifications.dead.v1", "failed", "notifications.dead", false, nil) != nil {
+		t.Fatal("could not restore disposable route")
+	}
+	if _, err := connection.Exec(ctx, `
             UPDATE public.notification_dead_letters
             SET lease_expires_at=now()-interval '1 second', next_attempt_at=now()
             WHERE delivery_id=$1
         `, heldID); err != nil {
-			t.Fatal("could not advance fixture retry")
-		}
-		waitFor(t, ctx, func() bool {
-			return connection.QueryRow(ctx,
-				"SELECT published_at IS NOT NULL FROM public.notification_dead_letters WHERE delivery_id=$1",
-				heldID).Scan(&published) == nil && published
-		})
-		recovered, ok, err := admin.Get("notifications.dead.v1", false)
-		if err != nil || !ok || recovered.MessageId != heldID {
-			t.Fatal("failure report not recovered")
-		}
-		if recovered.Ack(false) != nil {
-			t.Fatal("recovered report acknowledgment failed")
-		}
-		if captured != nil && captured.Load() != 1 {
-			t.Fatal("report retry resent email")
-		}
-		t.Log("PASS: unroutable report retained and retried with the same delivery ID")
-	} else {
-		if row, err := db.ReserveEmail(ctx, contract.High, time.Minute); err != nil || row == nil {
-			t.Fatal("dummy email intent missing")
-		}
-		t.Log("PASS: automatic inbox processing; SMTP intentionally disabled")
+		t.Fatal("could not advance fixture retry")
 	}
+	waitFor(t, ctx, func() bool {
+		return connection.QueryRow(ctx,
+			"SELECT published_at IS NOT NULL FROM public.notification_dead_letters WHERE delivery_id=$1",
+			heldID).Scan(&published) == nil && published
+	})
+	recovered, ok, err := admin.Get("notifications.dead.v1", false)
+	if err != nil || !ok || recovered.MessageId != heldID {
+		t.Fatal("failure report not recovered")
+	}
+	if recovered.Ack(false) != nil {
+		t.Fatal("recovered report acknowledgment failed")
+	}
+	if captured != nil && captured.Load() != 1 {
+		t.Fatal("report retry resent email")
+	}
+	t.Log("PASS: unroutable report retained and retried with the same delivery ID")
 	t.Log(
 		"PASS: two confirmed copies acknowledged by actual background " +
 			"consumers; one notification and email intent",

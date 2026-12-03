@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -13,11 +14,11 @@ import (
 // Runtime mounting must retain the same JWT boundary tested by the citizen handlers.
 
 func TestRuntimeMountsAuthenticatedCitizenAPI(t *testing.T) {
-	settings := config.CitizenAPI{Enabled: true, Tokens: authn.Config{
+	settings := config.CitizenAPI{Tokens: authn.Config{
 		Issuer: "https://synthetic.test/realms/govai", Audience: "govai-api",
 		Clients: []string{"govai-web"},
 	}}
-	router := handlers.Routes(func() bool { return true })
+	router := handlers.Routes(func() bool { return true }, func(context.Context) bool { return true })
 	if _, err := mountCitizenAPI(router, settings, nil); err == nil {
 		t.Fatal("API mounted without runtime storage")
 	}

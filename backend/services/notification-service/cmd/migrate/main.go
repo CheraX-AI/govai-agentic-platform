@@ -19,8 +19,8 @@ func main() {
 }
 
 func run() error {
-	settings, enabled, err := config.LoadPostgres()
-	if err != nil || !enabled {
+	settings, err := config.LoadPostgres()
+	if err != nil {
 		return postgres.ErrConfiguration
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

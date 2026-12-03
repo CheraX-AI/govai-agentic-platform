@@ -16,25 +16,25 @@ func TestSandboxCommand(t *testing.T) {
 	cases := []struct {
 		name      string
 		host      string
-		enabled   string
+		password  string
 		args      []string
 		wantExit  int
 		wantCalls int
 		outcome   string
 	}{
-		{"validate only", sandboxHost, "true", nil, 0, 0, ""},
-		{"explicit send", sandboxHost, "true", []string{"-send"}, 0, 1, "submitted"},
-		{"live host blocked", "live.smtp.mailtrap.io", "true", []string{"-send"}, 2, 0, ""},
-		{"disabled", sandboxHost, "false", []string{"-send"}, 2, 0, ""},
-		{"unknown outcome", sandboxHost, "true", []string{"-send"}, 1, 1, "unknown"},
-		{"extra arguments", sandboxHost, "true", []string{"unexpected"}, 2, 0, ""},
+		{"validate only", sandboxHost, "synthetic-secret", nil, 0, 0, ""},
+		{"explicit send", sandboxHost, "synthetic-secret", []string{"-send"}, 0, 1, "submitted"},
+		{"live host blocked", "live.smtp.mailtrap.io", "synthetic-secret", []string{"-send"}, 2, 0, ""},
+		{"incomplete settings", sandboxHost, "", []string{"-send"}, 2, 0, ""},
+		{"unknown outcome", sandboxHost, "synthetic-secret", []string{"-send"}, 1, 1, "unknown"},
+		{"extra arguments", sandboxHost, "synthetic-secret", []string{"unexpected"}, 2, 0, ""},
 	}
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
 			values := map[string]string{
-				"EMAIL_ENABLED": item.enabled, "SMTP_HOST": item.host,
+				"SMTP_HOST": item.host,
 				"SMTP_PORT": "2525", "SMTP_USERNAME": "synthetic-user",
-				"SMTP_PASSWORD": "synthetic-secret", "SMTP_FROM": "noreply@govai.test",
+				"SMTP_PASSWORD": item.password, "SMTP_FROM": "noreply@govai.test",
 				"SMTP_TLS_MODE": "starttls", "SMTP_TIMEOUT": "2s",
 			}
 			for key, value := range values {

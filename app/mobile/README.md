@@ -1577,6 +1577,4 @@ FAQs, multilingual text and safe fallbacks. Gallery external action
 cards are disabled fixtures, not GA-289 integrations or verified government data.
 Native long-press selection provides copy; no clipboard dependency is installed.
 
-File connections, scope boundaries, phone review and test commands are in
-[the mobile template implementation record](message-templates-status.md).
 Editable approved Figma frames and physical-device verification remain pending.

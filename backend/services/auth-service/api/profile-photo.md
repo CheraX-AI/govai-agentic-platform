@@ -7,7 +7,7 @@ architecture is introduced. Only the server-generated object key is stored in
 ## Configure
 
 Install/check GA-252 migration 007 and enable GA-253 first. In the auth-service's
-private environment, set `PROFILE_PHOTO_ENABLED=true` and configure:
+private environment, configure:
 
 ```text
 PROFILE_PHOTO_S3_ENDPOINT=http://127.0.0.1:8333

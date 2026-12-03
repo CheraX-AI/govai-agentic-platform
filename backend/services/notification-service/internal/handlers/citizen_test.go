@@ -130,7 +130,7 @@ func newAPIFixture(t *testing.T) *apiFixture {
 			CreatedAt: time.Date(2026, 11, 26, 5, 0, 0, 0, time.UTC),
 		}}},
 	}
-	router := Routes(func() bool { return false })
+	router := Routes(func() bool { return false }, func(context.Context) bool { return false })
 	if err := RegisterCitizenRoutes(router, verifier, store, store); err != nil {
 		t.Fatal(err)
 	}

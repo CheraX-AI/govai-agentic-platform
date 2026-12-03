@@ -10,25 +10,17 @@ import (
 var ErrWebNotifications = errors.New("invalid browser notification configuration")
 
 type WebNotifications struct {
-	Enabled     bool
 	URL, CAFile string
 }
 
 // The upstream is fixed by the operator; a browser cannot choose a destination.
 
-func LoadWebNotifications(webEnabled bool) (WebNotifications, error) {
-	var c WebNotifications
-	switch os.Getenv("WEB_NOTIFICATIONS_ENABLED") {
-	case "", "false":
-		return c, nil
-	case "true":
-		c.Enabled = true
-	default:
-		return c, ErrWebNotifications
+func LoadWebNotifications() (WebNotifications, error) {
+	c := WebNotifications{
+		URL:    os.Getenv("WEB_NOTIFICATIONS_URL"),
+		CAFile: os.Getenv("WEB_NOTIFICATIONS_CA_FILE"),
 	}
-	c.URL = os.Getenv("WEB_NOTIFICATIONS_URL")
-	c.CAFile = os.Getenv("WEB_NOTIFICATIONS_CA_FILE")
-	if !webEnabled || !ValidNotificationEndpoint(c.URL) {
+	if !ValidNotificationEndpoint(c.URL) {
 		return WebNotifications{}, ErrWebNotifications
 	}
 	return c, nil

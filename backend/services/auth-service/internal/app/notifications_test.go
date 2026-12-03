@@ -47,32 +47,28 @@ func TestNotificationWorkerLifecycle(t *testing.T) {
 
 func TestNotificationIssuerBinding(t *testing.T) {
 	cfg := Config{Database: config.Database{URL: "synthetic-config-only"}}
+	issuer := "https://identity.test/realms/outbox-test"
 	cfg.NotificationEvents = config.NotificationEvents{
-		Enabled: true,
 		Publisher: rabbitmq.Config{
 			Host: "127.0.0.1", Port: 5672, Scheme: "amqp", VHost: "govai",
 			Username: "synthetic", Password: "synthetic-password", Development: true,
-			Issuer: "https://identity.test/realms/outbox-test", Timeout: time.Second,
+			Issuer: issuer, Timeout: time.Second,
 		},
 	}
-	cfg.Login.Enabled = true
+	cfg.Login.Provider.Issuer = issuer
+	cfg.Web.Provider.Issuer = issuer
+	cfg.Recovery.Service.Issuer = issuer
+	cfg.Registration.Admin.BaseURL = "https://keycloak-internal.test"
+	cfg.Registration.Admin.Realm = "outbox-test"
+	cfg.Registration.Admin.Issuer = issuer
+	bound, err := cfg.prepareNotificationEvents()
+	if err != nil || bound.Login.NotificationIssuer != issuer ||
+		bound.Web.NotificationIssuer != issuer || bound.Recovery.NotificationIssuer != issuer {
+		t.Fatal("notification hooks were not bound")
+	}
 	cfg.Login.Provider.Issuer = "https://other.test/realms/other"
 	if _, err := cfg.prepareNotificationEvents(); err == nil {
 		t.Fatal("inconsistent notification issuer accepted")
-	}
-	cfg.Login.Provider.Issuer = cfg.NotificationEvents.Publisher.Issuer
-	cfg.Registration.Enabled = true
-	cfg.Registration.Admin.BaseURL = "https://keycloak-internal.test"
-	cfg.Registration.Admin.Realm = "outbox-test"
-	cfg.Registration.Admin.Issuer = cfg.NotificationEvents.Publisher.Issuer
-	bound, err := cfg.prepareNotificationEvents()
-	if err != nil || bound.Login.NotificationIssuer != cfg.Login.Provider.Issuer {
-		t.Fatal("native login hook was not enabled")
-	}
-	cfg.NotificationEvents.Enabled = false
-	bound, err = cfg.prepareNotificationEvents()
-	if err != nil || bound.Login.NotificationIssuer != "" || bound.Web.NotificationIssuer != "" {
-		t.Fatal("disabled feature left notification hooks enabled")
 	}
 }
 

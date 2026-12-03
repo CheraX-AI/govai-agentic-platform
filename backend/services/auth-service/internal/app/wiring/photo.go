@@ -9,7 +9,7 @@ import (
 )
 
 func Photo(c config.Photo, store *postgres.Store, native *handler.Protected, web *handler.WebSessionHandler) (func(), error) {
-	if !c.Enabled || store == nil || (native == nil && web == nil) {
+	if store == nil || (native == nil && web == nil) {
 		return nil, profile.ErrUnavailable
 	}
 	objects, err := objectstorage.New(c.Storage)

@@ -16,7 +16,6 @@ type Config struct {
 	WebChat               config.WebChat
 	WebNotifications      config.WebNotifications
 	Recovery              config.Recovery
-	Profile               config.Profile
 	Photo                 config.Photo
 }
 
@@ -66,19 +65,19 @@ func LoadConfig(envFile string) (Config, error) {
 		return Config{}, err
 	}
 
-	if c.WebChat, err = config.LoadWebChat(c.Web.Enabled); err != nil {
+	if c.WebChat, err = config.LoadWebChat(); err != nil {
 		return Config{}, err
 	}
 
-	if c.WebNotifications, err = config.LoadWebNotifications(c.Web.Enabled); err != nil {
+	if c.WebNotifications, err = config.LoadWebNotifications(); err != nil {
 		return Config{}, err
 	}
 
-	if c.Profile, err = config.LoadProfile(c.Authorization, c.Web); err != nil {
+	if err = config.CheckProfile(c.Authorization, c.Web); err != nil {
 		return Config{}, err
 	}
 
-	if c.Photo, err = config.LoadPhoto(c.Profile.Enabled); err != nil {
+	if c.Photo, err = config.LoadPhoto(); err != nil {
 		return Config{}, err
 	}
 
@@ -93,14 +92,4 @@ func LoadConfig(envFile string) (Config, error) {
 	c.Web.Limits = limits
 	c.Registration.Limits = limits
 	return c, nil
-}
-
-// tlsEnabled reports whether any credential feature is on; those require HTTPS.
-
-func (c Config) tlsEnabled() bool {
-	return c.Registration.Enabled ||
-		c.Login.Enabled ||
-		c.Authorization.Enabled ||
-		c.Web.Enabled ||
-		c.Recovery.Enabled || c.Profile.Enabled || c.Photo.Enabled
 }

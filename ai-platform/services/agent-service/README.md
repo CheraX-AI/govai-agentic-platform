@@ -383,18 +383,18 @@ docker compose up -d --build knowledge-service agent-api
 Then in `backend/services/core-service/.env`:
 
 ```dotenv
-KNOWLEDGE_AGENT_ENABLED=true
 KNOWLEDGE_AGENT_URL=https://127.0.0.1:8030/api/v1/chat
 KNOWLEDGE_AGENT_AUTH_MODE=bearer
 KNOWLEDGE_AGENT_BEARER_TOKEN=<same value as AGENT_API_TOKEN>
 KNOWLEDGE_AGENT_CA_FILE=../../../infrastructure/keycloak/tls/ca.pem
 ```
 
-Without Docker, from this folder (plain HTTP is accepted by core-service only with
-`AUTH_MODE=none` on a loopback address and `KNOWLEDGE_AGENT_ALLOW_LOOPBACK_HTTP=true`):
+Without Docker, from this folder (core-service calls the agent over HTTPS only):
 
 ```powershell
-uvicorn app.api.main:app --host 127.0.0.1 --port 8030
+uvicorn app.api.main:app --host 127.0.0.1 --port 8030 --env-file .env `
+  --ssl-certfile ../../../infrastructure/keycloak/tls/api-cert.pem `
+  --ssl-keyfile ../../../infrastructure/keycloak/tls/api-key.pem
 ```
 
 On Linux the container user (uid 10001) must be able to read the mounted `api-key.pem`.

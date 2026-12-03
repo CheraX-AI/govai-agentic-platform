@@ -1,10 +1,7 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"testing"
@@ -24,41 +21,25 @@ func TestNotificationRuntimeDatabase(t *testing.T) {
 		Scheme: "postgres", Host: "127.0.0.1:5432", Path: "/govai_auth_outbox_test",
 		User: url.UserPassword("govai_auth_app", password), RawQuery: "sslmode=disable",
 	}
-	cfg := Config{
-		Base: config.Config{Port: "0"},
-		Database: config.Database{
-			URL: endpoint.String(), DataKey: bytes.Repeat([]byte{1}, 32),
-			NICKey: bytes.Repeat([]byte{2}, 32),
-		},
-		NotificationEvents: config.NotificationEvents{
-			Enabled: true,
-			Publisher: rabbitmq.Config{
-				Host: "127.0.0.1", Port: 1, Scheme: "amqp", VHost: "govai",
-				Username: "synthetic", Password: "synthetic-password", Development: true,
-				Issuer: "https://identity.test/realms/outbox-test", Timeout: 150 * time.Millisecond,
-			},
-		},
-	}
-	app, err := New(context.Background(), cfg)
-	if err != nil {
-		t.Fatal("broker outage incorrectly prevented auth startup")
-	}
-	defer app.Close()
-	response := httptest.NewRecorder()
-	app.server.Handler.ServeHTTP(response,
-		httptest.NewRequest(http.MethodGet, "/api/ready", nil))
-	if response.Code != http.StatusOK {
-		t.Fatal("broker outage incorrectly made auth storage unready")
-	}
 	pool, err := postgres.Open(context.Background(), endpoint.String())
 	if err != nil {
 		t.Fatal("runtime test probe unavailable")
 	}
 	defer pool.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	finished := make(chan error, 1)
-	go func() { finished <- app.Run(ctx) }()
+
+	// The broker port is closed on purpose: an outage must not stop the publisher from starting
+	settings := config.NotificationEvents{
+		Publisher: rabbitmq.Config{
+			Host: "127.0.0.1", Port: 1, Scheme: "amqp", VHost: "govai",
+			Username: "synthetic", Password: "synthetic-password", Development: true,
+			Issuer: "https://identity.test/realms/outbox-test", Timeout: 150 * time.Millisecond,
+		},
+	}
+	app := &App{}
+	if err := app.prepareOutboxPublisher(context.Background(), settings, pool); err != nil {
+		t.Fatal("broker outage incorrectly prevented publisher startup")
+	}
+	stop := app.startNotificationWorkers(context.Background())
 	deadline := time.Now().Add(3 * time.Second)
 	observed := false
 	for time.Now().Before(deadline) {
@@ -72,12 +53,10 @@ WHERE published_at IS NULL AND last_error_code='broker_unavailable'`).Scan(&coun
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	cancel()
+	stopped := make(chan struct{})
+	go func() { stop(); close(stopped) }()
 	select {
-	case err := <-finished:
-		if err != nil {
-			t.Fatal("notification-enabled runtime shutdown failed")
-		}
+	case <-stopped:
 	case <-time.After(3 * time.Second):
 		t.Fatal("notification workers were not joined during shutdown")
 	}
