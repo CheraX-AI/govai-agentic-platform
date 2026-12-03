@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,8 +33,21 @@ var ErrResponse = errors.New("chat_gateway_invalid_response")
 // not the citizen's. Core owns that decision; the gateway only passes it on.
 var ErrConversationNotFound = errors.New("chat_gateway_conversation_not_found")
 
+// ErrAnswerPending means core is still answering this message; the app resends it after Retry-After.
+var ErrAnswerPending = errors.New("chat_gateway_answer_pending")
+
+type requestIDKey struct{}
+
+// WithRequestID lets Ask forward the web request's ID, so one request can be followed into core and the agent.
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDKey{}, id)
+}
+
 // maxErrorBytes bounds how much of a core error body is read.
 const maxErrorBytes = 1 << 10
+
+// requestIDPattern is the request ID rule every GovAI service shares.
+var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 type Client struct {
 	endpoint  string
@@ -129,6 +143,10 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 	if emit != nil {
 		req.Header.Set("Accept", chatcontract.StreamMedia)
 	}
+	if id, _ := ctx.Value(requestIDKey{}).(string); requestIDPattern.MatchString(id) {
+		req.Header.Set("X-Request-ID", id)
+	}
+
 	response, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -147,8 +165,12 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 		return Payload{}, ErrTimeout
 	}
 
-	if response.StatusCode == 404 && conversationNotFound(response.Body) {
+	if response.StatusCode == 404 && errorCode(response.Body) == "conversation_not_found" {
 		return Payload{}, ErrConversationNotFound
+	}
+
+	if response.StatusCode == 503 && errorCode(response.Body) == "answer_pending" {
+		return Payload{}, ErrAnswerPending
 	}
 
 	if response.StatusCode != 200 {
@@ -191,17 +213,17 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 	return Payload{body: b}, nil
 }
 
-// conversationNotFound reports whether a core 404 is its conversation_not_found
-// error, so other 404s (e.g. a wrong endpoint) stay generic failures.
-func conversationNotFound(body io.Reader) bool {
+// errorCode reads core's error code, so only its own 404 and 503 codes are told apart;
+// any other body (e.g. from a wrong endpoint) stays a generic failure.
+func errorCode(body io.Reader) string {
 	var failure struct {
 		Code string `json:"code"`
 	}
 
 	data, err := io.ReadAll(io.LimitReader(body, maxErrorBytes+1))
 	if err != nil || len(data) > maxErrorBytes || json.Unmarshal(data, &failure) != nil {
-		return false
+		return ""
 	}
 
-	return failure.Code == "conversation_not_found"
+	return failure.Code
 }
