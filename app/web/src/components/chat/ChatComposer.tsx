@@ -96,12 +96,11 @@ export function ChatComposer({ conversation, onSend }: {
       </button>
       {/* While a reply loads, the send button becomes a stop button. */}
       {conversation.status === 'pending' ? (
-        <button key="stop" type="button" className="chat-send" aria-label="Stop response" onClick={conversation.cancel}>
+        <button type="button" className="chat-send" aria-label="Stop response" onClick={conversation.cancel}>
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="currentColor" /></svg>
         </button>
       ) : (
         <button
-          key="send"
           type="submit"
           className="chat-send"
           disabled={!conversation.draft.trim()}

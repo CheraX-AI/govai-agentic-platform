@@ -1,6 +1,4 @@
-import { randomUUID } from 'expo-crypto';
-import { ChatError, MAX_MESSAGE_CHARS, type ChatReply } from '../services/chatApi';
-import { askWithRetries } from '../services/chatRetry';
+import type { ChatReply } from '../services/chatApi';
 import { useEffect, useRef, useState } from 'react';
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
@@ -31,7 +29,7 @@ const preloadAssets = { ...chatHomeAssets, ...Object.fromEntries(Object.entries(
 const suggestions = ['How do I renew my NIC?', 'What do I need for a passport?', 'Pay my vehicle licence'];
 
 
-export type ChatHomeProps = { onExit: () => void; onOpenProfile?: () => void; active?: boolean; mode: 'standalone' | 'demo' | 'authenticated'; authenticatedDisplayName?: string | null; onSendChat?: (message: string, signal: AbortSignal, conversationId?: string, messageId?: string, onText?: (text: string) => void) => Promise<ChatReply> };
+export type ChatHomeProps = { onExit: () => void; mode: 'standalone' | 'demo' | 'authenticated'; authenticatedDisplayName?: string | null; onSendChat?: (message: string, signal: AbortSignal, conversationId?: string) => Promise<ChatReply> };
 
 // Only a future backend-authenticated adapter should supply this name.
 export function ChatHomeContent(props: ChatHomeProps) {
@@ -39,9 +37,7 @@ export function ChatHomeContent(props: ChatHomeProps) {
   return <ChatHomeBody {...props} />;
 }
 
-function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticatedDisplayName, onSendChat }: ChatHomeProps) {
-  const activeScreen = useRef(active);
-  activeScreen.current = active;
+function ChatHomeBody({ onExit, mode, authenticatedDisplayName, onSendChat }: ChatHomeProps) {
   const name = authenticatedDisplayName?.trim();
   const greeting = name ? `Hello, ${name}` : 'Hello';
   const insets = useSafeAreaInsets();
@@ -55,9 +51,6 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   const threadRef = useRef<LocalThread | null>(null);
   const follow = useRef<ChatFollowController>({ threadId: null, revision: 0 });
   const [pending, setPending] = useState(false);
-  const [partial, setPartial] = useState('');
-  const [stopped, setStopped] = useState(false);
-  const stoppedAttempt = useRef<{ thread: number; prompt: string; messageId: string } | null>(null);
   const [failed, setFailed] = useState(false);
   const [messageError, setMessageError] = useState('');
   const [failNext, setFailNext] = useState(false);
@@ -65,7 +58,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   const sequence = useRef(0);
   const responseAbort = useRef<AbortController | null>(null);
   const responseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const request = useRef<{ thread: number; prompt: string; messageId: string; status: 'pending' | 'failed'; retryable: boolean } | null>(null);
+  const request = useRef<{ thread: number; prompt: string; status: 'pending' | 'failed' } | null>(null);
   const [menuVisible, setMenuVisible] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(true);
   const menuPhase = useRef<'closed' | 'open' | 'closing'>('closed');
@@ -87,56 +80,33 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   const ready = fontsLoaded && loaded.size === Object.keys(preloadAssets).length && !assetError;
   const actionVersion = sequence.current;
   const retryAttempt = request.current;
-  const retryStopped = stoppedAttempt.current;
   function measureChrome(key: string, height: number) {
     setChromeHeights(previous => Math.abs((previous[key] ?? 0) - height) < .5 ? previous : { ...previous, [key]: height });
   }
 
   function cancelResponse() {
-    stoppedAttempt.current = null; setStopped(false);
-    responseAbort.current?.abort(); responseAbort.current = null; setPartial('');
+    responseAbort.current?.abort(); responseAbort.current = null;
     follow.current.threadId=null; follow.current.revision++;
     if (responseTimer.current !== null) clearTimeout(responseTimer.current);
     responseTimer.current = null; request.current = null; setPending(false); setFailed(false);
   }
-  function stopResponse() {
-    const attempt = request.current;
-    if (!attempt || attempt !== retryAttempt || attempt.status !== 'pending' || !responseAbort.current || threadRef.current?.id !== attempt.thread) return;
-    stoppedAttempt.current = { thread: attempt.thread, prompt: attempt.prompt, messageId: attempt.messageId };
-    request.current = null;
-    responseAbort.current.abort(); responseAbort.current = null;
-    setPending(false); setFailed(false); setStopped(true); setMessageError('');
-    AccessibilityInfo.announceForAccessibility('Response stopped. Any partial answer is incomplete.');
-  }
   function captureFollow() { follow.current.capture?.(); follow.current.revision++; }
-  function prepareResponse(current: LocalThread, prompt: string, messageId = randomUUID()) {
-    stoppedAttempt.current = null; setStopped(false);
+  function prepareResponse(current: LocalThread, prompt: string) {
     captureFollow();
-    const attempt = { thread: current.id, prompt, messageId, status: 'pending' as 'pending' | 'failed', retryable: true };
-    request.current = attempt; setPartial(''); setPending(true); setFailed(false);
+    const attempt = { thread: current.id, prompt, status: 'pending' as 'pending' | 'failed' };
+    request.current = attempt; setPending(true); setFailed(false);
     if (mode === 'authenticated') {
       const controller = new AbortController(); responseAbort.current = controller;
       void (async () => {
         try {
           if (!onSendChat) throw new Error('Chat configuration is unavailable.');
-          // The thread's ID is created with its first question; a retry resends the same message ID, so it is answered once
-          if (!threadRef.current?.conversationId && threadRef.current?.id === attempt.thread) {
-            const named = { ...threadRef.current, conversationId: randomUUID() };
-            threadRef.current = named; setThread(named);
-          }
-          const conversationId = threadRef.current?.conversationId;
-          const isCurrent = () => !controller.signal.aborted && !leaving.current && request.current === attempt && threadRef.current?.id === attempt.thread;
-          // A lost reply is asked again once and an answer still being made is collected; streamed text shows as it arrives
-          const reply = await askWithRetries(() => onSendChat(prompt, controller.signal, conversationId, attempt.messageId, text => {
-            if (!isCurrent()) return;
-            captureFollow(); setPartial(text);
-          }), controller.signal, () => !leaving.current && request.current === attempt);
+          // The first message of a thread has no ID; later ones reuse the backend's ID.
+          const reply = await onSendChat(prompt, controller.signal, current.conversationId);
           // A reply for a thread that New Chat or logout already dropped is ignored, ID included.
-          if (!reply || !isCurrent() || threadRef.current?.id !== attempt.thread) return;
-          if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty');
+          if (controller.signal.aborted || leaving.current || request.current !== attempt || threadRef.current?.id !== attempt.thread) return;
           captureFollow();
           const updated = { ...threadRef.current, conversationId: reply.conversationId ?? threadRef.current.conversationId, messages: [...threadRef.current.messages, { id: ++sequence.current, role: 'ai' as const, text: reply.answer, sources: reply.sources, live: true }] };
-          threadRef.current = updated; setThread(updated); request.current = null; setPartial(''); setPending(false); setMessageError('');
+          threadRef.current = updated; setThread(updated); request.current = null; setPending(false); setMessageError('');
         } catch (error) {
           if (controller.signal.aborted || leaving.current || request.current !== attempt) return;
           // A rejected session or unknown conversation must not reuse the ID; a retry starts a new one.
@@ -145,7 +115,6 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
             const cleared = { ...threadRef.current, conversationId: undefined };
             threadRef.current = cleared; setThread(cleared);
           }
-          attempt.retryable = ![400, 401, 403, 413].includes(Number(status));
           attempt.status = 'failed'; setPending(false); setFailed(true);
           setMessageError(error instanceof Error ? error.message : 'Chat is unavailable. Please try again later.');
         } finally { if (responseAbort.current === controller) responseAbort.current = null; }
@@ -165,9 +134,9 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   }
   function startConversation(prompt: string, submittedDraft = false) {
     if (!ready || leaving.current || menuPhase.current !== 'closed' || threadRef.current || sequence.current !== actionVersion) return;
-    if ([...prompt.trim()].length > MAX_MESSAGE_CHARS) { setMessageError(`Enter a question of at most ${MAX_MESSAGE_CHARS} characters.`); return; }
+    if ([...prompt.trim()].length > 4000) { setMessageError('Enter a question of at most 4000 characters.'); return; }
     if (!prompt.trim()) { setMessageError('Enter a message.'); input.current?.focus(); return; }
-    const current: LocalThread = { id: ++sequence.current, title: prompt.trim() === suggestions[0] ? 'Renew your NIC' : mode === 'authenticated' ? 'Your conversation' : 'Sample conversation',
+    const current: LocalThread = { id: ++sequence.current, title: prompt.trim() === suggestions[0] ? 'Renew your NIC' : 'Sample conversation',
       messages: [{ id: ++sequence.current, role: 'citizen', live: mode === 'authenticated', text: prompt.trim() }] };
     threadRef.current = current; setThread(current); setConversationDraft(''); setMessageError('');
     follow.current.threadId=current.id;
@@ -181,33 +150,15 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
     if (!current) { startConversation(draft, true); return; }
     if (!conversationDraft.trim()) { setMessageError('Enter a message.'); input.current?.focus(); return; }
     const prompt = conversationDraft.trim();
-    if ([...prompt].length > MAX_MESSAGE_CHARS) { setMessageError(`Enter a question of at most ${MAX_MESSAGE_CHARS} characters.`); return; }
+    if ([...prompt].length > 4000) { setMessageError('Enter a question of at most 4000 characters.'); return; }
     captureFollow();
     const updated = { ...current, messages: [...current.messages, { id: ++sequence.current, role: 'citizen' as const, live: mode === 'authenticated', text: prompt }] };
     threadRef.current = updated; setThread(updated); setConversationDraft(''); input.current?.clear(); setMessageError('');
     prepareResponse(updated, prompt);
   }
   function retryResponse() {
-    if (!leaving.current && stoppedAttempt.current && stoppedAttempt.current === retryStopped && !request.current && threadRef.current?.id === retryStopped?.thread) {
-      prepareResponse(threadRef.current, retryStopped.prompt, retryStopped.messageId); return;
-    }
-    if (leaving.current || request.current !== retryAttempt || request.current?.status !== 'failed' || !request.current.retryable || !threadRef.current || threadRef.current.id !== thread?.id) return;
-    prepareResponse(threadRef.current, request.current.prompt, request.current.messageId);
-  }
-  function editFailedResponse() {
-    const attempt = request.current, current = threadRef.current;
-    if (leaving.current || attempt !== retryAttempt || attempt?.status !== 'failed' || !current || current.id !== thread?.id) return;
-    const last = current.messages.at(-1);
-    if (last?.role !== 'citizen' || last.text !== attempt.prompt) return;
-    captureFollow(); sequence.current++;
-    const updated = { ...current, messages: current.messages.slice(0, -1) };
-    threadRef.current = updated; setThread(updated); request.current = null;
-    setPartial(''); setPending(false); setFailed(false); setMessageError(''); setConversationDraft(attempt.prompt);
-    const editVersion = sequence.current;
-    // The failed composer is disabled until React commits the restored draft.
-    requestAnimationFrame(() => {
-      if (!leaving.current && activeScreen.current && sequence.current === editVersion && threadRef.current?.id === current.id && request.current === null) input.current?.focus();
-    });
+    if (leaving.current || request.current !== retryAttempt || request.current?.status !== 'failed' || !threadRef.current || threadRef.current.id !== thread?.id) return;
+    prepareResponse(threadRef.current, request.current.prompt);
   }
   function returnToLanding(clearLanding = false) {
     if (leaving.current) return;
@@ -297,7 +248,6 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
     });
   }
   function scheduleVisibility() {
-    if (!activeScreen.current) return;
     if (frame.current !== null) cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       frame.current = requestAnimationFrame(() => { frame.current = null; adjustVisibility(); });
@@ -305,9 +255,9 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   }
   useEffect(() => {
     const mountedInput = input.current;
-    const show = Keyboard.addListener('keyboardDidShow', event => { if (!activeScreen.current) return; keyboardTop.current = event.endCoordinates.screenY; scheduleVisibility(); });
+    const show = Keyboard.addListener('keyboardDidShow', event => { keyboardTop.current = event.endCoordinates.screenY; scheduleVisibility(); });
     const change = Keyboard.addListener('keyboardDidChangeFrame', event => {
-      if (activeScreen.current && (Keyboard.isVisible() || keyboardTop.current !== null)) { keyboardTop.current = event.endCoordinates.screenY; scheduleVisibility(); }
+      if (Keyboard.isVisible() || keyboardTop.current !== null) { keyboardTop.current = event.endCoordinates.screenY; scheduleVisibility(); }
     });
     const hide = Keyboard.addListener('keyboardDidHide', () => {
       keyboardTop.current = null; setOverlap(0);
@@ -322,7 +272,6 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
   }, [ready]);
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!active) return false;
       if (menuPhase.current !== 'closed') { closeMenu(); return true; }
       if (Keyboard.isVisible()) { Keyboard.dismiss(); return true; }
       if (threadRef.current) { returnToLanding(); return true; }
@@ -332,7 +281,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
       return true;
     });
     return () => back.remove();
-  }, [onExit, reduceMotion, active]);
+  }, [onExit, reduceMotion]);
 
   return <View style={styles.root}>
     <StatusBar style="dark" />
@@ -345,7 +294,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
         showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         automaticallyAdjustKeyboardInsets={false} automaticallyAdjustContentInsets={false} contentInsetAdjustmentBehavior="never"
         onContentSizeChange={scheduleVisibility} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}>
-        <View testID="chat-header" onLayout={event => measureChrome('header',event.nativeEvent.layout.height)}><ChatHeader live={mode === 'authenticated'} title={thread?.title} onBack={() => { if(threadRef.current?.id===thread?.id)returnToLanding(); }} onNewChat={newChat} onMenu={openMenu} menuRef={menuButton}
+        <View testID="chat-header" onLayout={event => measureChrome('header',event.nativeEvent.layout.height)}><ChatHeader title={thread?.title} onBack={() => { if(threadRef.current?.id===thread?.id)returnToLanding(); }} onNewChat={newChat} onMenu={openMenu} menuRef={menuButton}
           ready={ready} menuVisible={menuVisible} menuAsset={chatHomeAssets.menu} notificationAsset={chatHomeAssets.notifications} /></View>
         <View testID="chat-notices" onLayout={event => measureChrome('notices',event.nativeEvent.layout.height)}>
         <Text style={styles.notice}>{mode === 'authenticated' ? 'Ask GovAI. Check the cited sources before acting on guidance.' : mode === 'demo' ? 'UI demo · Credentials were not verified. AI and actions are disconnected.' : 'Development preview · Local mock chat works. Authentication, AI and backend are disconnected; service actions are unavailable.'}</Text>
@@ -359,10 +308,10 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
         </View>}
         {!ready ? <View style={styles.loading}>
           <Text accessibilityRole={fontError || assetError ? 'alert' : undefined} accessibilityLiveRegion="polite" style={styles.body}>
-            {fontError || assetError ? 'Unable to load GovAI. Please reload the app.' : 'Loading GovAI…'}
+            {fontError || assetError ? 'Unable to load Chat Home preview assets. Reload the preview.' : 'Loading Chat Home preview…'}
           </Text>
         </View> : <>
-          {thread ? <ChatConversation live={mode === 'authenticated'} key={thread.id} thread={thread} partial={partial} stopped={stopped} pending={pending} failed={failed} failureMessage={messageError} canRetry={stopped || (retryAttempt?.retryable ?? false)} onRetry={retryResponse} onEdit={editFailedResponse} follow={follow} /> : <View style={styles.landing}>
+          {thread ? <ChatConversation live={mode === 'authenticated'} key={thread.id} thread={thread} pending={pending} failed={failed} onRetry={retryResponse} follow={follow} /> : <View style={styles.landing}>
             <View style={styles.greeting}>
               <View style={styles.avatar} accessible accessibilityRole="image" accessibilityLabel="GovAI assistant illustration">
                 <Image source={chatHomeAssets.avatar} accessible={false} resizeMode="stretch" style={styles.avatarImage} />
@@ -384,11 +333,11 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
           <View ref={composer} testID="chat-composer" onLayout={event => measureChrome('composer',event.nativeEvent.layout.height)}>
             <ChatComposer inputRef={input} value={thread ? conversationDraft : draft}
               onChange={text => { if(leaving.current)return; if(threadRef.current)setConversationDraft(text);else setDraft(text); setMessageError(''); }}
-              onSend={sendMessage} onStop={mode === 'authenticated' && pending ? stopResponse : undefined} blocked={menuVisible || failed} pending={pending || failed} live={mode === 'authenticated'} conversation={!!thread} error={failed ? '' : messageError} assets={chatHomeAssets}
+              onSend={sendMessage} blocked={menuVisible} pending={pending || failed} conversation={!!thread} error={messageError} assets={chatHomeAssets}
               onFocus={() => { focused.current = true; const metrics = Keyboard.metrics(); if(metrics)keyboardTop.current=metrics.screenY; scheduleVisibility(); }}
               onBlur={() => { focused.current=false; }} onLayout={scheduleVisibility} onContentSizeChange={scheduleVisibility} />
           </View>
-          <View testID="chat-navigation" onLayout={event => measureChrome('navigation',event.nativeEvent.layout.height)}><ChatBottomNavigation assets={chatHomeAssets} onProfile={mode === 'authenticated' ? onOpenProfile : undefined} onHome={thread ? () => { if(threadRef.current?.id===thread?.id)returnToLanding(); } : undefined} /></View>
+          <View testID="chat-navigation" onLayout={event => measureChrome('navigation',event.nativeEvent.layout.height)}><ChatBottomNavigation assets={chatHomeAssets} onHome={thread ? () => { if(threadRef.current?.id===thread?.id)returnToLanding(); } : undefined} /></View>
         </>}
       </ScrollView>
       </View>

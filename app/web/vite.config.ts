@@ -16,8 +16,6 @@ export default defineConfig({
     host: 'localhost',
     port: 5173,
     strictPort: true,
-    // The two clients reuse only framework-independent chat contract helpers.
-    fs: { allow: [fileURLToPath(new URL('..', import.meta.url))] },
     https: hasCert ? { cert: readFileSync(certFile), key: readFileSync(keyFile) } : undefined,
     // Docker on Windows does not pass file-change events into containers, so the
     // dev container polls for changes (VITE_WATCH_POLLING=true in docker-compose.yml)

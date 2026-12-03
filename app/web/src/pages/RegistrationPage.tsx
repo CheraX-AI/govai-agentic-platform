@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { AuthLayout } from '../components/auth/AuthLayout'
 import { InputField } from '../components/InputField'
 import { PasswordField } from '../components/PasswordField'
+import { Checkbox } from '../components/Checkbox'
 import { Button } from '../components/Button'
 import { Icon } from '../components/Icon'
 import { StatusMessage } from '../components/StatusMessage'
@@ -12,7 +13,7 @@ import { registerCitizen } from '../services/registrationApi'
 import { normalizeRegistrationPhone } from '../validation/registrationValidation'
 import '../styles/registration.css'
 
-const emptyValues: RegistrationValues = { fullName: '', nic: '', phone: '', email: '', password: '', confirmation: '' }
+const emptyValues: RegistrationValues = { fullName: '', nic: '', phone: '', email: '', password: '', confirmation: '', terms: false }
 type Field = keyof RegistrationValues
 
 export default function RegistrationPage() {
@@ -60,7 +61,8 @@ export default function RegistrationPage() {
   }
 
   return <AuthLayout headingId="registration-heading" wide formProps={{ ref: form, onSubmit: submit, noValidate: true }}
-    footerControls={<p>Verify your email before logging in.</p>}>
+    banner="University prototype. Use test details only."
+    footerControls={<p>Registration uses the GovAI backend. Email verification is required before login.</p>}>
     <div className="heading"><h1 id="registration-heading">Create your account</h1><p>Enter the details exactly as they appear on your NIC.</p></div>
     {status !== 'success' && new URLSearchParams(location.search).get('reason') === 'expired' && <StatusMessage kind="error">Registration expired. Please register again.</StatusMessage>}
     <InputField id="register-fullName" label="Full name (as on NIC)" icon="register-user" autoComplete="name" required value={values.fullName} disabled={pending} error={error('fullName')} onChange={event => change('fullName', event.target.value)} onBlur={() => blur('fullName')} />
@@ -74,9 +76,13 @@ export default function RegistrationPage() {
       <PasswordField id="register-confirmation" label="Confirm password" autoComplete="new-password" required value={values.confirmation} disabled={pending} error={error('confirmation')} onChange={event => change('confirmation', event.target.value)} onBlur={() => blur('confirmation')} />
     </div>
     <p id="registration-password-policy" className="registration-policy"><img src="/assets/figma/login/register-info.svg" alt="" />At least 8 characters. Passwords must match exactly.</p>
+    <div><Checkbox id="register-terms" required checked={values.terms} disabled={pending} aria-invalid={error('terms') ? true : undefined} aria-describedby={error('terms') ? 'registration-legal register-terms-error' : 'registration-legal'} onChange={event => change('terms', event.target.checked)}>I agree (demo only).</Checkbox>
+      <p id="registration-legal" className="registration-legal">Terms of use and Privacy notice unavailable.</p>
+      {error('terms') && <p id="register-terms-error" className="field-error">{error('terms')}</p>}
+    </div>
     <Button type="submit" pending={pending}>{pending ? 'Creating account...' : 'Create account'}{!pending && <Icon name="login-arrow-right" />}</Button>
     {status === 'pending' && <StatusMessage kind="pending">Submitting your registration...</StatusMessage>}
-    {status === 'success' && <><StatusMessage kind="success">Request received. If registration can proceed, check your email for the next step. Verify your email before logging in.</StatusMessage><a className="primary-button registration-login-action" href="/login">Go to login</a></>}
+    {status === 'success' && <><StatusMessage kind="success">Request received. If registration can proceed, check your email for the next step. Verify your email before logging in.</StatusMessage>{import.meta.env.DEV && <p className="create-account"><a href="http://localhost:8025" target="_blank" rel="noopener noreferrer">Open verification inbox (local Mailpit)</a></p>}<a className="primary-button registration-login-action" href="/login">Go to login</a></>}
     {status === 'error' && <StatusMessage kind="error">{failure}</StatusMessage>}
     <p className="create-account">Already have an account? <a href="/login">Back to login</a></p>
   </AuthLayout>

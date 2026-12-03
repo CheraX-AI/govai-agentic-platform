@@ -1,4 +1,3 @@
-# Build context: app/ (docker build -f app/web/Dockerfile app).
 # GovAI web app. One Dockerfile, two targets (see the root docker-compose.yml):
 #
 #   dev  - Vite dev server with live reload; src/, public/ and index.html are mounted
@@ -15,15 +14,14 @@ FROM node:22-alpine AS deps
 WORKDIR /app/web
 RUN chown node:node /app/web
 USER node
-COPY --chown=node:node web/package.json web/package-lock.json ./
+COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci
 
 # ---------------------------------------------------------------------------
 # dev: Vite dev server
 # ---------------------------------------------------------------------------
 FROM deps AS dev
-COPY --chown=node:node web/ ./
-COPY --chown=node:node shared/chat/ /app/shared/chat/
+COPY --chown=node:node . .
 EXPOSE 5173
 # --host overrides `host: 'localhost'` in vite.config.ts so the published port works
 CMD ["npx", "vite", "--host", "0.0.0.0"]
@@ -32,8 +30,7 @@ CMD ["npx", "vite", "--host", "0.0.0.0"]
 # build: type check and production bundle (dist/)
 # ---------------------------------------------------------------------------
 FROM deps AS build
-COPY --chown=node:node web/ ./
-COPY --chown=node:node shared/chat/ /app/shared/chat/
+COPY --chown=node:node . .
 # Auth API address for the browser; Vite writes it into the bundle at build time
 ARG VITE_AUTH_API_URL=https://localhost:5001
 ENV VITE_AUTH_API_URL=${VITE_AUTH_API_URL}
@@ -43,6 +40,6 @@ RUN npm run build
 # prod: nginx (non-root image) serving dist/ over HTTPS on 8443
 # ---------------------------------------------------------------------------
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS prod
-COPY web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/web/dist /usr/share/nginx/html
 EXPOSE 8443

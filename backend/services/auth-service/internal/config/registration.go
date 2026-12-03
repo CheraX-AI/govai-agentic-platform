@@ -17,6 +17,8 @@ import (
 )
 
 type Registration struct {
+	Enabled                         bool
+	ExpiryEnabled                   bool
 	Admin                           keycloak.RegistrationConfig
 	FingerprintKey, RateKey         []byte
 	CAFile, TLSCertFile, TLSKeyFile string
@@ -42,9 +44,25 @@ var registrationSegment = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 
 var ErrRegistrationConfig = errors.New("invalid registration runtime configuration")
 
-// LoadRegistration validates registration settings; unverified sign-ups always expire.
+// LoadRegistration validates registration settings before enabling the route.
 func LoadRegistration() (Registration, error) {
 	var c Registration
+	switch os.Getenv("REGISTRATION_ENABLED") {
+	case "", "false":
+		return c, nil
+	case "true":
+		c.Enabled = true
+	default:
+		return c, ErrRegistrationConfig
+	}
+	switch os.Getenv("REGISTRATION_EXPIRY_ENABLED") {
+	case "", "false":
+	case "true":
+		c.ExpiryEnabled = true
+	default:
+		return Registration{}, ErrRegistrationConfig
+	}
+
 	c.TLSCertFile = os.Getenv("API_TLS_CERT_FILE")
 	c.TLSKeyFile = os.Getenv("API_TLS_KEY_FILE")
 	c.CAFile = os.Getenv("REGISTRATION_CA_FILE")
@@ -64,7 +82,7 @@ func LoadRegistration() (Registration, error) {
 	}
 
 	c.Admin = keycloak.RegistrationConfig{
-		ConditionalExpiry: true,
+		ConditionalExpiry: c.ExpiryEnabled,
 		BaseURL:           os.Getenv("REGISTRATION_KEYCLOAK_URL"), Realm: os.Getenv("REGISTRATION_REALM"),
 		ClientID: os.Getenv("REGISTRATION_CLIENT_ID"), ClientSecret: os.Getenv("REGISTRATION_CLIENT_SECRET"),
 		RegistrationGroupPath: os.Getenv("REGISTRATION_GROUP_PATH"),

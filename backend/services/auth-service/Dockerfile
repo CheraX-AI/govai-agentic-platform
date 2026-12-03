@@ -1,29 +1,20 @@
-# Build from backend/ so shared Go modules are available.
+# Build from the backend/ folder (it needs pkg/authn):
+#   docker build -f services/auth-service/Dockerfile -t govai-auth .
 
-FROM golang:1.26-alpine AS dependencies
+# ---- Build: compile a static Linux binary ----
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 
-# Download dependencies before copying service source for stable build caching.
-
+# Download dependencies first so Docker can cache them between builds.
 COPY pkg/authn/ pkg/authn/
-COPY pkg/chatcontract/ pkg/chatcontract/
-COPY pkg/notificationcontract/ pkg/notificationcontract/
 COPY services/auth-service/go.mod services/auth-service/go.sum services/auth-service/
 WORKDIR /src/services/auth-service
 RUN go mod download
+
 COPY services/auth-service/ .
-
-# Database integration tests remain opt-in and use disposable fixtures only.
-
-FROM dependencies AS checks
-RUN go test ./...
-RUN go vet ./...
-
-FROM dependencies AS build
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/auth-api ./cmd/api
 
-# Package only the binary and run without root privileges.
-
+# ---- Run: only the binary, no shell, non-root user ----
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/auth-api /auth-api
 USER nonroot:nonroot

@@ -11,8 +11,9 @@ import (
 func registrationEnv(t *testing.T) {
 	t.Helper()
 	values := map[string]string{
-		"DATABASE_URL":      "postgres://app@127.0.0.1/db?sslmode=disable",
-		"API_TLS_CERT_FILE": "private-cert.pem", "API_TLS_KEY_FILE": "private-key.pem",
+		"REGISTRATION_ENABLED": "true", "DATABASE_URL": "postgres://app@127.0.0.1/db?sslmode=disable",
+		"REGISTRATION_EXPIRY_ENABLED": "false",
+		"API_TLS_CERT_FILE":           "private-cert.pem", "API_TLS_KEY_FILE": "private-key.pem",
 		"REGISTRATION_FINGERPRINT_KEY": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
 		"REGISTRATION_RATE_KEY":        base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)),
 		"REGISTRATION_KEYCLOAK_URL":    "https://identity.example.test", "REGISTRATION_REALM": "GovAI",
@@ -27,11 +28,24 @@ func registrationEnv(t *testing.T) {
 	}
 }
 
+func TestRegistrationExpiryOptIn(t *testing.T) {
+	registrationEnv(t)
+	t.Setenv("REGISTRATION_EXPIRY_ENABLED", "true")
+	c, err := LoadRegistration()
+	if err != nil || !c.ExpiryEnabled {
+		t.Fatal("expiry opt-in rejected")
+	}
+	t.Setenv("REGISTRATION_EXPIRY_ENABLED", "yes")
+	if _, err := LoadRegistration(); err == nil {
+		t.Fatal("invalid expiry flag accepted")
+	}
+}
+
 func TestRegistrationConfiguration(t *testing.T) {
 	registrationEnv(t)
 	c, e := LoadRegistration()
-	if e != nil || !c.Admin.ConditionalExpiry {
-		t.Fatal("valid configuration rejected or expiry off")
+	if e != nil || !c.Enabled {
+		t.Fatal("valid configuration rejected")
 	}
 
 	if strings.Contains(fmt.Sprintf("%+v", c), "never-print") {
@@ -39,6 +53,7 @@ func TestRegistrationConfiguration(t *testing.T) {
 	}
 
 	for key, value := range map[string]string{
+		"REGISTRATION_ENABLED":         "yes",
 		"DATABASE_URL":                 "",
 		"API_TLS_KEY_FILE":             "",
 		"REGISTRATION_KEYCLOAK_URL":    "http://localhost:8180",
@@ -53,6 +68,13 @@ func TestRegistrationConfiguration(t *testing.T) {
 		})
 	}
 
+	t.Run("disabled", func(t *testing.T) {
+		t.Setenv("REGISTRATION_ENABLED", "false")
+		t.Setenv("REGISTRATION_KEYCLOAK_URL", "bad")
+		if c, e := LoadRegistration(); e != nil || c.Enabled {
+			t.Fatal("disabled mode changed")
+		}
+	})
 	t.Run("independent-keys", func(t *testing.T) {
 		t.Setenv("REGISTRATION_RATE_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 		if _, e := LoadRegistration(); e == nil {

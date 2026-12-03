@@ -34,7 +34,7 @@ func run() error {
 	}
 
 	c, err := config.LoadWeb()
-	if err != nil {
+	if err != nil || !c.Enabled {
 		return websession.ErrUnavailable
 	}
 

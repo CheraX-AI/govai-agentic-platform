@@ -18,7 +18,7 @@ from app.llm.exceptions import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.llm.provider import CLIENT_RETRIES, LLMProvider, create_llm_provider, invoke_llm, load_llm_provider, to_llm_error
+from app.llm.provider import MAX_RETRIES, LLMProvider, create_llm_provider, invoke_llm, load_llm_provider, to_llm_error
 from helpers import TEST_API_KEY, TEST_ENDPOINT, TEST_MODEL, make_env, make_settings, write_env_file
 
 MESSAGES = [HumanMessage(content="Synthetic test question")]
@@ -90,7 +90,7 @@ def test_provider_uses_every_setting():
     assert chat_model.temperature == 0.1
     assert chat_model.max_tokens == 512
     assert chat_model.root_client.timeout == 15
-    assert chat_model.root_client.max_retries == CLIENT_RETRIES
+    assert chat_model.root_client.max_retries == MAX_RETRIES
 
 
 def test_provider_uses_chat_completions():

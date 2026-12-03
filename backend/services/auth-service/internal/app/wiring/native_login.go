@@ -18,7 +18,7 @@ func Login(c config.Login, store *postgres.Store) (*handler.LoginHandler, func()
 
 // LoginWithSessions connects native login, refresh and revocation handlers.
 func LoginWithSessions(c config.Login, store *postgres.Store, resolvers ...login.IdentifierResolver) (*handler.LoginHandler, *handler.NativeSessionHandler, func(), error) {
-	if store == nil {
+	if !c.Enabled || store == nil {
 		return nil, nil, nil, login.ErrUnavailable
 	}
 
@@ -37,18 +37,7 @@ func LoginWithSessions(c config.Login, store *postgres.Store, resolvers ...login
 		provider.Close()
 		return nil, nil, nil, login.ErrUnavailable
 	}
-	var service *login.Service
-	if c.NotificationIssuer == "" {
-		service, e = login.NewService(provider, provider, store, resolvers...)
-	} else {
-		recorder, recordError := postgres.NewLoginEventRecorder(store, c.NotificationIssuer)
-		if recordError != nil {
-			return fail()
-		}
-		service, e = login.NewServiceWithNotifications(
-			provider, provider, store, recorder, resolvers...,
-		)
-	}
+	service, e := login.NewService(provider, provider, store, resolvers...)
 	if e != nil {
 		return fail()
 	}

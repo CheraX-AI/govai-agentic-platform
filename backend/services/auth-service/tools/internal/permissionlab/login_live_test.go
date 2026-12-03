@@ -169,6 +169,7 @@ func (l *lab) loginScenarioWithSessions(ctx context.Context, caFile string, sess
 	)
 	h, closeLogin, e := wiring.Login(
 		config.Login{
+			Enabled:  true,
 			Provider: login.KeycloakConfig{Issuer: issuer, ClientID: "lab-login-mobile", ClientSecret: secret, Audience: "govai-api"},
 			RateKey:  freshKey(),
 			CAFile:   caFile,
@@ -182,6 +183,7 @@ func (l *lab) loginScenarioWithSessions(ctx context.Context, caFile string, sess
 	defer closeLogin()
 	protected, closeAuthorization, e := wiring.Authorization(
 		config.Authorization{
+			Enabled:  true,
 			Issuer:   issuer,
 			Audience: "govai-api",
 			Clients:  []string{"lab-login-mobile"},

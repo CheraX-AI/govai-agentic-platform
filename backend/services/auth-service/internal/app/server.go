@@ -10,13 +10,14 @@ import (
 
 // Run serves requests until ctx is canceled, then lets active requests finish.
 func (a *App) Run(ctx context.Context) error {
-	stopNotifications := a.startNotificationWorkers(ctx)
-	defer stopNotifications()
-
 	serverErrors := make(chan error, 1)
 	go func() {
-		slog.Info("starting HTTPS server", "port", a.port)
-		serverErrors <- a.server.ListenAndServeTLS("", "")
+		slog.Info("starting HTTP server", "port", a.port, "tls", a.tls)
+		if a.tls {
+			serverErrors <- a.server.ListenAndServeTLS("", "")
+		} else {
+			serverErrors <- a.server.ListenAndServe()
+		}
 	}()
 
 	select {
@@ -30,7 +31,12 @@ func (a *App) Run(ctx context.Context) error {
 	}
 
 	slog.Info("shutting down HTTP server")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownTimeout := 5 * time.Second
+	if a.tls {
+		shutdownTimeout = 30 * time.Second
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := a.server.Shutdown(shutdownCtx); err != nil {
 		_ = a.server.Close()

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { sendChat, ChatError, MAX_MESSAGE_CHARS } from '../services/chatApi'
+import { sendChat, ChatError } from '../services/chatApi'
 import { createConversationIdTracker } from './conversationId'
-import { askWithRetries } from './retry'
 import type { ChatService, Message } from './types'
 
 // Owns only in-memory UI state. The default uses the existing real gateway;
@@ -13,9 +12,8 @@ export function useConversation(
 ) {
   const [messages, setMessages] = useState<Message[]>([])
   const [draft, setDraft] = useState('')
-  const [partial, setPartial] = useState('')
   const [status, setStatus] = useState<
-    'idle' | 'pending' | 'success' | 'empty' | 'error' | 'cancelled'
+    'idle' | 'pending' | 'success' | 'error' | 'cancelled'
   >('idle')
   const [error, setError] = useState<ChatError | null>(null)
   const [canRetry, setCanRetry] = useState(false)
@@ -31,12 +29,12 @@ export function useConversation(
   }, [service])
 
   const cancel = useCallback(() => {
-    if (!active.current) return
-    active.current.abort()
+    active.current?.abort()
     active.current = null
+    failed.current = null
     setStatus('cancelled')
     setError(null)
-    setCanRetry(failed.current !== null)
+    setCanRetry(false)
   }, [])
 
   // New Chat, logout and a change of user all reset; the next message starts a new conversation.
@@ -48,7 +46,6 @@ export function useConversation(
     conversationId.clear()
     setMessages([])
     setDraft('')
-    setPartial('')
     setStatus('idle')
     setError(null)
     setCanRetry(false)
@@ -60,34 +57,22 @@ export function useConversation(
     // This ref also blocks duplicate submissions before React publishes pending state.
 
     active.current = controller
-    failed.current = message
-    setPartial('')
+    failed.current = null
     setStatus('pending')
     setError(null)
     setCanRetry(false)
 
     try {
 
-      // The backend accepts one message, not the local transcript. The citizen message's ID is its
-      // message ID, so a retry of it is answered once; the chat's ID is created with the first message.
+      // The backend accepts one message, not the local transcript. The first
+      // message has no conversation ID; later ones reuse the backend's ID.
 
       const snapshot = conversationId.snapshot()
-      const id = conversationId.ensure()
-      // A lost reply is asked again once and an answer still being made is collected, always with the same message ID; streamed text shows as it arrives
-      const reply = await askWithRetries(
-        () => service(message.text, controller.signal, id, message.id, text => {
-          if (!controller.signal.aborted && active.current === controller) setPartial(text)
-        }),
-        controller.signal,
-        () => active.current === controller,
-      )
-      if (reply === undefined) return
+      const reply = await service(message.text, controller.signal, conversationId.current())
 
       // Cancellation/reset may win even when a service resolves after being aborted.
 
       if (controller.signal.aborted || active.current !== controller) return
-      // Injected preview services obey the same empty-response UI rule.
-      if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty')
       if (!conversationId.save(snapshot, reply.conversationId)) return
       setMessages(previous => [
         ...previous,
@@ -99,8 +84,6 @@ export function useConversation(
           createdAt: Date.now(),
         },
       ])
-      failed.current = null
-      setPartial('')
       setStatus('success')
     } catch (caught) {
       if (controller.signal.aborted || active.current !== controller) return
@@ -115,7 +98,7 @@ export function useConversation(
 
       if (next.status === 401 || next.status === 404) conversationId.clear()
       setError(next)
-      setStatus(next.kind === 'empty' ? 'empty' : 'error')
+      setStatus('error')
       if (next.status === 401) onSessionRejected?.()
     } finally {
       if (active.current === controller) active.current = null
@@ -127,15 +110,12 @@ export function useConversation(
     const value = text.trim()
     if (
       !value ||
-      Array.from(value).length > MAX_MESSAGE_CHARS ||
+      Array.from(value).length > 4000 ||
       new TextEncoder().encode(JSON.stringify({ message: value, conversation_id: conversationId.current() })).length > 16384
     ) {
-      failed.current = null
-      setCanRetry(false)
-      setStatus('error')
       setError(new ChatError(
         400,
-        `Enter a question of at most ${MAX_MESSAGE_CHARS.toLocaleString('en')} characters.`,
+        'Enter a question of at most 4,000 Unicode characters within the 16 KiB message limit.',
       ))
       return false
     }
@@ -151,13 +131,14 @@ export function useConversation(
     return true
   }
 
-  // Retrying resends the existing turn with the same message ID, so the backend answers it once.
+  // Retrying resends the existing turn; it must not append the citizen message twice.
+  // The UI makes this explicit because the backend does not guarantee idempotency.
 
   function retry() {
     if (!active.current && failed.current) void request(failed.current)
   }
 
-  return { messages, partial, draft, setDraft, status, error, submit, retry, canRetry, cancel, reset }
+  return { messages, draft, setDraft, status, error, submit, retry, canRetry, cancel, reset }
 }
 
 export type Conversation = ReturnType<typeof useConversation>

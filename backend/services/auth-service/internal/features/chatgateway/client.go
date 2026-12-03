@@ -14,7 +14,6 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -33,21 +32,8 @@ var ErrResponse = errors.New("chat_gateway_invalid_response")
 // not the citizen's. Core owns that decision; the gateway only passes it on.
 var ErrConversationNotFound = errors.New("chat_gateway_conversation_not_found")
 
-// ErrAnswerPending means core is still answering this message; the app resends it after Retry-After.
-var ErrAnswerPending = errors.New("chat_gateway_answer_pending")
-
-type requestIDKey struct{}
-
-// WithRequestID lets Ask forward the web request's ID, so one request can be followed into core and the agent.
-func WithRequestID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, requestIDKey{}, id)
-}
-
 // maxErrorBytes bounds how much of a core error body is read.
 const maxErrorBytes = 1 << 10
-
-// requestIDPattern is the request ID rule every GovAI service shares.
-var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 type Client struct {
 	endpoint  string
@@ -118,12 +104,6 @@ func (c *Client) Close() { c.transport.CloseIdleConnections() }
 // Ask never forwards cookies, caller headers or refresh tokens. Request parsing
 // and session authorization belong to the gateway's HTTP/session adapters.
 func (c *Client) Ask(ctx context.Context, access string, body []byte) (Payload, error) {
-	return c.ask(ctx, access, body, nil)
-}
-func (c *Client) AskStream(ctx context.Context, access string, body []byte, emit func(string) error) (Payload, error) {
-	return c.ask(ctx, access, body, emit)
-}
-func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(string) error) (Payload, error) {
 	if access == "" ||
 		len(access) > 16384 ||
 		strings.ContainsAny(access, " \t\r\n") ||
@@ -140,13 +120,6 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if emit != nil {
-		req.Header.Set("Accept", chatcontract.StreamMedia)
-	}
-	if id, _ := ctx.Value(requestIDKey{}).(string); requestIDPattern.MatchString(id) {
-		req.Header.Set("X-Request-ID", id)
-	}
-
 	response, err := c.http.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -165,12 +138,8 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 		return Payload{}, ErrTimeout
 	}
 
-	if response.StatusCode == 404 && errorCode(response.Body) == "conversation_not_found" {
+	if response.StatusCode == 404 && conversationNotFound(response.Body) {
 		return Payload{}, ErrConversationNotFound
-	}
-
-	if response.StatusCode == 503 && errorCode(response.Body) == "answer_pending" {
-		return Payload{}, ErrAnswerPending
 	}
 
 	if response.StatusCode != 200 {
@@ -178,27 +147,10 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 	}
 
 	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
-	if err != nil || (media != "application/json" && !(emit != nil && media == chatcontract.StreamMedia)) || response.Header.Get("Content-Encoding") != "" {
+	if err != nil || media != "application/json" || response.Header.Get("Content-Encoding") != "" {
 		return Payload{}, ErrResponse
 	}
 
-	if media == chatcontract.StreamMedia {
-		reply, err := chatcontract.ReadStream(response.Body, emit)
-		if ctx.Err() != nil {
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return Payload{}, ErrTimeout
-			}
-			return Payload{}, ErrUnavailable
-		}
-		if err != nil {
-			return Payload{}, ErrResponse
-		}
-		b, err := chatcontract.Encode(reply)
-		if err != nil {
-			return Payload{}, ErrResponse
-		}
-		return Payload{body: b}, nil
-	}
 	b, err := io.ReadAll(io.LimitReader(response.Body, chatcontract.MaxResponseBytes+1))
 	if err != nil &&
 		(errors.Is(err, context.DeadlineExceeded) ||
@@ -213,17 +165,17 @@ func (c *Client) ask(ctx context.Context, access string, body []byte, emit func(
 	return Payload{body: b}, nil
 }
 
-// errorCode reads core's error code, so only its own 404 and 503 codes are told apart;
-// any other body (e.g. from a wrong endpoint) stays a generic failure.
-func errorCode(body io.Reader) string {
+// conversationNotFound reports whether a core 404 is its conversation_not_found
+// error, so other 404s (e.g. a wrong endpoint) stay generic failures.
+func conversationNotFound(body io.Reader) bool {
 	var failure struct {
 		Code string `json:"code"`
 	}
 
 	data, err := io.ReadAll(io.LimitReader(body, maxErrorBytes+1))
 	if err != nil || len(data) > maxErrorBytes || json.Unmarshal(data, &failure) != nil {
-		return ""
+		return false
 	}
 
-	return failure.Code
+	return failure.Code == "conversation_not_found"
 }

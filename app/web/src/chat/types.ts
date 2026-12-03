@@ -11,14 +11,12 @@ export type Message = {
 }
 
 // The UI accepts either the existing gateway service or an explicitly injected fixture.
-// conversationId is the app's ID for the chat; messageId is the same on every retry of one question.
+// conversationId is omitted for the first message of a chat.
 
 export type ChatService = (
   message: string,
   signal: AbortSignal,
   conversationId?: string,
-  messageId?: string,
-  onText?: (text: string) => void,
 ) => Promise<ChatReply>
 
 export function safeSourceUrl(value: string): string | undefined {

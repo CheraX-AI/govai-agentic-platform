@@ -33,7 +33,7 @@ func (r maintenanceRevoker) RevokeNative(ctx context.Context, raw string) error 
 }
 
 func WebRecoveryQueue(ctx context.Context, c config.Web, pool *pgxpool.Pool) (*postgres.BoundWebSessionStore, error) {
-	if postgres.WebSessionsReady(ctx, pool) != nil {
+	if !c.Enabled || postgres.WebSessionsReady(ctx, pool) != nil {
 		return nil, websession.ErrUnavailable
 	}
 

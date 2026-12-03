@@ -1,7 +1,6 @@
 """Creates the Azure OpenAI chat model and sends messages to it."""
 
 import logging
-import time
 
 import openai
 from langchain_core.language_models import BaseChatModel
@@ -21,15 +20,8 @@ from app.llm.exceptions import (
 
 logger = logging.getLogger(__name__)
 
-# One retry for a dropped connection or a 429/5xx, made by invoke_llm_in_time only when time is left
+# One retry for a dropped connection or a 429/5xx; more would keep the citizen waiting
 MAX_RETRIES = 1
-
-# The client itself never retries, so no retry can run past the request's deadline
-CLIENT_RETRIES = 0
-
-# A retry needs at least this many seconds to be worth sending, after a short pause
-RETRY_MIN_SECONDS = 6
-RETRY_DELAY_SECONDS = 0.5
 
 AUTH_STATUS_CODES = {401, 403}
 TIMEOUT_STATUS_CODES = {408, 504}
@@ -63,7 +55,7 @@ def create_llm_provider(settings):
             temperature=settings.temperature,
             max_tokens=settings.max_tokens,
             timeout=settings.timeout_seconds,
-            max_retries=CLIENT_RETRIES,
+            max_retries=MAX_RETRIES,
             # Chat Completions, which reports when the content filter cut an answer
             use_responses_api=False,
         )
@@ -89,22 +81,16 @@ def load_llm_provider(env_file=ENV_FILE):
     return provider
 
 
-def invoke_llm(provider, messages, config=None, timeout=None):
-    """Send chat messages to the model once and return the answer text.
+def invoke_llm(provider, messages, config=None):
+    """Send chat messages to the model and return the answer text.
 
     config is the LangChain run config, e.g. the LangSmith run name, tags, and
-    metadata from build_trace_config(). timeout replaces the client's timeout for
-    this call. Every failure raises an LLMError subclass.
+    metadata from build_trace_config(). Every failure raises an LLMError subclass.
     """
 
-    # A timeout of zero or less means the request has no time left
-    if timeout is not None and timeout <= 0:
-        raise LLMTimeoutError("No time left to ask Azure OpenAI")
-
     try:
-        # Send the messages to Azure OpenAI; the timeout is passed on to this one request
-        options = {"timeout": timeout} if timeout is not None else {}
-        reply = provider.chat_model.invoke(messages, config=config, **options)
+        # Send the messages to Azure OpenAI
+        reply = provider.chat_model.invoke(messages, config=config)
 
     except Exception as error:
         raise to_llm_error(error) from None
@@ -125,55 +111,6 @@ def invoke_llm(provider, messages, config=None, timeout=None):
     )
 
     return answer
-
-
-def invoke_llm_in_time(provider, messages, seconds_left, config=None):
-    """Ask the model within the time seconds_left() still allows, retrying a dropped connection, 429 or 5xx once.
-
-    seconds_left is called before each attempt, so a retry is made only when at
-    least RETRY_MIN_SECONDS are left; otherwise the first error is raised.
-    """
-
-    retries = 0
-    while True:
-        timeout = min(provider.settings.timeout_seconds, seconds_left())
-
-        try:
-            answer = invoke_llm(provider, messages, config=config, timeout=timeout)
-            return answer
-
-        except LLMUnavailableError:
-            # A timeout is not retried: a second try would have even less time
-            retries += 1
-            if retries > MAX_RETRIES or seconds_left() < RETRY_MIN_SECONDS + RETRY_DELAY_SECONDS:
-                raise
-
-        time.sleep(RETRY_DELAY_SECONDS)
-
-
-def stream_llm(provider, messages, on_text, config=None):
-    """Consume model chunks without changing the prompt or non-streaming path."""
-    iterator = None
-    text = ""
-    try:
-        iterator = provider.chat_model.stream(messages, config=config)
-        for chunk in iterator:
-            value = str(chunk.text)
-            if not value:
-                continue
-            text += value
-            if len(text.encode("utf-8")) > 32768:
-                raise LLMError("The model answer exceeded the response limit")
-            on_text(text)
-    except Exception as error:
-        raise to_llm_error(error) from None
-    finally:
-        close = getattr(iterator, "close", None)
-        if close:
-            close()
-    if not text.strip():
-        raise LLMError("The model returned an empty answer")
-    return text.strip()
 
 
 def to_llm_error(error):
@@ -224,31 +161,3 @@ def to_llm_error(error):
         llm_error = LLMRequestError(f"Azure OpenAI rejected the request ({status_code} {error_code})")
 
     return llm_error
-
-
-async def astream_llm(provider, messages, on_text, config=None):
-    """Cancellation propagates into the model HTTP await; cleanup closes the iterator."""
-    import anyio
-    iterator = None
-    text = ""
-    try:
-        iterator = provider.chat_model.astream(messages, config=config)
-        async for chunk in iterator:
-            value = str(chunk.text)
-            if not value:
-                continue
-            text += value
-            if len(text.encode("utf-8")) > 32768:
-                raise LLMError("The model answer exceeded the response limit")
-            on_text(text)
-    except Exception as error:
-        # asyncio.CancelledError is a BaseException and must never become an answer/error frame.
-        raise to_llm_error(error) from None
-    finally:
-        close = getattr(iterator, "aclose", None)
-        if close:
-            with anyio.move_on_after(2, shield=True):
-                await close()
-    if not text.strip():
-        raise LLMError("The model returned an empty answer")
-    return text.strip()

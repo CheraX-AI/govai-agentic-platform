@@ -4,10 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
-from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH
-
-# The same limit everywhere (chatcontract, the apps, the knowledge service): what the search accepts
-MAX_MESSAGE_LENGTH = MAX_QUESTION_LENGTH
+# core-service sends at most 4000 characters; longer questions are refused here
+MAX_MESSAGE_LENGTH = 4000
 
 # A canonical lowercase UUID (versions 1-8, RFC variant), the same rule as chatcontract.ValidConversationID
 CONVERSATION_ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -25,17 +23,13 @@ class ChatRequest(BaseModel):
 
     Without conversation_id the agent creates a new conversation for the citizen
     (the X-GovAI-Citizen header). With one, the agent checks that it belongs to
-    that citizen. message_id is chosen by the app for each question and sent again
-    on every retry of it; with it, an unknown conversation_id creates that
-    conversation, and a retry gets the stored answer instead of a second run. No
-    history is sent: the agent keeps it.
+    that citizen. No history is sent: the agent keeps it.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     message: StrictStr = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
     conversation_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
-    message_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
 
 
 class ChatResponse(BaseModel):

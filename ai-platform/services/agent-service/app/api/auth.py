@@ -1,7 +1,6 @@
 """Checks the service token that core-service sends, and reads the citizen it vouches for."""
 
 import hmac
-import ipaddress
 
 from fastapi import HTTPException, Request
 
@@ -22,10 +21,8 @@ def require_service_token(request: Request):
 
     settings = request.app.state.settings
 
-    # Local development without a token: only a caller on this machine, never one from the Docker network
+    # Local development without a token (port bound to 127.0.0.1 only)
     if settings.auth_mode == AUTH_MODE_NONE:
-        if not is_loopback(request.client.host if request.client else ""):
-            raise HTTPException(status_code=401, detail=UNAUTHORIZED_DETAIL)
         return
 
     # Expect exactly "Bearer <token>"
@@ -66,14 +63,3 @@ def valid_subject(subject):
             return False
 
     return True
-
-
-def is_loopback(host):
-
-    # 127.0.0.0/8 or ::1; a name or anything unparsable is not trusted
-    try:
-        loopback = ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-    return loopback

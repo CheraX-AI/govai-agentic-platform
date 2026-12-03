@@ -210,7 +210,9 @@ func (a *localAdmin) configureSessions(ctx context.Context, root string) error {
 	}
 
 	if updateEnv(envFile, "Web session (browser)", map[string]string{
-		"WEB_CLIENT_SECRET": secret,
+		"LOGIN_REFRESH_ENABLED": "true",
+		"WEB_CLIENT_SECRET":     secret,
+		"WEB_SESSION_ENABLED":   "true",
 	}) != nil {
 		return ErrSetup
 	}
