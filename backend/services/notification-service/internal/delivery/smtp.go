@@ -150,6 +150,15 @@ func failure(err error, code string, afterData bool) (Result, error) {
 	if afterData {
 		return Result{Status: "unknown", Code: "submission_unknown"}, ErrUnknown
 	}
+
+	var transportError net.Error
+	if errors.As(err, &transportError) && transportError.Timeout() {
+		return Result{
+			Status:    "failed",
+			Code:      "timeout",
+			Retryable: true,
+		}, ErrSubmission
+	}
 	return Result{Status: "failed", Code: code,
 		Retryable: code != "authentication_failed"}, ErrSubmission
 }

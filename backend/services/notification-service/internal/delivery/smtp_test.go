@@ -254,3 +254,32 @@ func TestRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestTransportTimeoutClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		afterData bool
+		status    string
+		code      string
+		retryable bool
+	}{
+		{"before DATA", false, "failed", "timeout", true},
+		{"after DATA", true, "unknown", "submission_unknown", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			timeout := &net.OpError{
+				Op:  "read",
+				Net: "tcp",
+				Err: context.DeadlineExceeded,
+			}
+
+			result, err := failure(timeout, "greeting_failed", tc.afterData)
+			if err == nil ||
+				result.Status != tc.status ||
+				result.Code != tc.code ||
+				result.Retryable != tc.retryable {
+				t.Fatal("incorrect transport timeout classification")
+			}
+		})
+	}
+}
