@@ -1,6 +1,5 @@
-"""PostgreSQL storage of conversations and every turn, with questions, answers and context sealed by the key ring."""
+"""PostgreSQL storage of conversations and every turn, with questions and answers sealed by the key ring."""
 
-import json
 import logging
 import uuid
 
@@ -47,120 +46,80 @@ class ConversationStore:
         self.pool = pool
         self.ring = ring
 
-    def start_turn(self, subject, conversation_id, question, title, in_flight_seconds, decide, message_id=None):
-        """Create or check the conversation, then save the question as decide(last turn, turn with message_id) says.
+    def start_turn(self, subject, conversation_id, question, title, in_flight_seconds, decide):
+        """Create or check the conversation, then save the question as decide(last turn) says.
 
         One transaction, with the conversation row locked, so two requests of one
-        conversation never start turns at the same time. With a message_id, an unknown
-        conversation_id is created for the citizen (the app chose it). Raises
-        ConversationNotFoundError.
+        conversation never start turns at the same time. Raises ConversationNotFoundError.
         """
 
         try:
             with self.pool.connection() as connection, connection.transaction():
-                created = False
                 if conversation_id is None:
                     # A new conversation, owned by the citizen who asked
                     conversation_id = str(uuid.uuid4())
-                    created = self.create(connection, subject, conversation_id, title)
-                elif message_id is not None:
-                    # The app chose the ID; a retry, or another citizen's ID, finds the row already there
-                    created = self.create(connection, subject, conversation_id, title)
+                    sealed_title = self.ring.seal_text(title, field_aad(conversation_id, "title")) if title else None
+                    connection.execute(
+                        "INSERT INTO conversations (id, owner_subject, title_ciphertext) VALUES (%s, %s, %s)",
+                        (conversation_id, subject, sealed_title),
+                    )
+                    created, last, answered_ids = True, None, [None, None]
+                else:
+                    self.lock_owned(connection, subject, conversation_id)
+                    self.fail_stale(connection, conversation_id, in_flight_seconds)
+                    last = self.read_last_turn(connection, conversation_id)
+                    created, answered_ids = False, self.read_last_answered_ids(connection, conversation_id)
 
-                # Another citizen's conversation is "not found", whoever created it
-                self.lock_owned(connection, subject, conversation_id)
-                self.fail_stale(connection, conversation_id, in_flight_seconds)
-                last = self.read_turn(connection, conversation_id)
-                same = self.read_turn(connection, conversation_id, message_id) if message_id is not None else None
-                answered = self.read_last_answered(connection, conversation_id)
-
-                started = self.apply(connection, conversation_id, question, created, last, same, decide(last, same), message_id)
-                started = started.model_copy(update=answered)
+                started = self.apply(connection, conversation_id, question, created, last, decide(last))
+                started = started.model_copy(update={
+                    "last_answered_turn_id": answered_ids[0],
+                    "second_last_answered_turn_id": answered_ids[1],
+                })
 
         except DatabaseError:
             raise MemoryUnavailableError(UNAVAILABLE_MESSAGE) from None
 
         return started
 
-    def complete_turn(self, conversation_id, turn_id, answer, context=None, attempt=1):
-        """Save the answer and the conversation context after it.
-
-        Only the attempt that is still pending may save, so a stale run never
-        overwrites a newer one. Raises MemoryUnavailableError otherwise.
-        """
+    def complete_turn(self, conversation_id, turn_id, answer):
+        """Save the answer. Raises MemoryUnavailableError when the turn is no longer pending."""
 
         sealed = self.ring.seal_text(answer, field_aad(conversation_id, turn_id, "answer"))
-
-        # The context is saved with its answer, so a restore always matches the newest completed turn
-        sealed_context = None
-        if context:
-            sealed_context = self.ring.seal_text(json.dumps(context, ensure_ascii=False), field_aad(conversation_id, turn_id, "context"))
 
         try:
             with self.pool.connection() as connection, connection.transaction():
                 updated = connection.execute(
-                    "UPDATE conversation_turns SET status = 'completed', answer_ciphertext = %s, context_ciphertext = %s, "
-                    "answered_at = clock_timestamp() WHERE turn_id = %s AND conversation_id = %s AND status = 'pending' "
-                    "AND attempt = %s",
-                    (sealed, sealed_context, turn_id, conversation_id, attempt),
+                    "UPDATE conversation_turns SET status = 'completed', answer_ciphertext = %s, answered_at = clock_timestamp() "
+                    "WHERE turn_id = %s AND conversation_id = %s AND status = 'pending'",
+                    (sealed, turn_id, conversation_id),
                 ).rowcount
                 if updated != 1:
-                    raise MemoryUnavailableError("The turn is no longer pending for this attempt")
+                    raise MemoryUnavailableError("The turn is no longer pending")
 
                 connection.execute("UPDATE conversations SET last_turn_at = clock_timestamp() WHERE id = %s", (conversation_id,))
 
         except DatabaseError:
             raise MemoryUnavailableError(UNAVAILABLE_MESSAGE) from None
 
-    def fail_turn(self, conversation_id, turn_id, attempt=1):
-        """Mark the question failed, so a retry reopens it; a stale attempt changes nothing."""
+    def fail_turn(self, conversation_id, turn_id):
+        """Mark the question failed, so a retry reopens it."""
 
         self.run(
-            "UPDATE conversation_turns SET status = 'failed' "
-            "WHERE turn_id = %s AND conversation_id = %s AND status = 'pending' AND attempt = %s",
-            (turn_id, conversation_id, attempt),
+            "UPDATE conversation_turns SET status = 'failed' WHERE turn_id = %s AND conversation_id = %s AND status = 'pending'",
+            (turn_id, conversation_id),
         )
 
-    def recent_turns(self, conversation_id, limit, after_turn_id=None):
-        """The newest answered turns after after_turn_id (all when None or unknown), oldest first.
+    def recent_turns(self, conversation_id, limit):
+        """The newest answered turns, oldest first. The caller has already checked ownership."""
 
-        The caller has already checked ownership.
-        """
-
-        # The newest first, so the limit keeps the latest turns; then oldest first again
-        rows = self.fetch_turns_after(conversation_id, after_turn_id, limit, newest_first=True)
+        rows = self.fetch(
+            f"SELECT {TURN_COLUMNS} FROM conversation_turns "
+            "WHERE conversation_id = %s AND status = 'completed' ORDER BY seq DESC LIMIT %s",
+            (conversation_id, limit),
+        )
         turns = self.open_turns(conversation_id, reversed(rows))
 
         return turns
-
-    def oldest_turns(self, conversation_id, limit, after_turn_id=None):
-        """The oldest answered turns after after_turn_id (all when None or unknown), oldest first; the caller has checked ownership."""
-
-        rows = self.fetch_turns_after(conversation_id, after_turn_id, limit, newest_first=False)
-        turns = self.open_turns(conversation_id, rows)
-
-        return turns
-
-    def latest_context(self, conversation_id):
-        """The context saved with the newest completed turn, as a dict; None when there is none or it is unreadable."""
-
-        rows = self.fetch(
-            "SELECT turn_id::text AS turn_id, context_ciphertext FROM conversation_turns "
-            "WHERE conversation_id = %s AND status = 'completed' ORDER BY seq DESC LIMIT 1",
-            (conversation_id,),
-        )
-        if not rows or rows[0]["context_ciphertext"] is None:
-            return None
-
-        # An unreadable context only loses the context; the turns are still restored
-        text = self.open_or_none(rows[0]["context_ciphertext"], field_aad(conversation_id, rows[0]["turn_id"], "context"))
-        if text is None:
-            logger.warning("conversation context unreadable, left out")
-            return None
-
-        context = json.loads(text)
-
-        return context
 
     def turns(self, subject, conversation_id, before, limit):
         """A page of answered turns, oldest first, and the seq to pass as before for the next page."""
@@ -274,28 +233,13 @@ class ConversationStore:
             (conversation_id, in_flight_seconds),
         )
 
-    def create(self, connection, subject, conversation_id, title):
+    def read_last_turn(self, connection, conversation_id):
 
-        # True when this request created it; an ID already taken, by anyone, is left as it is
-        sealed_title = self.ring.seal_text(title, field_aad(conversation_id, "title")) if title else None
-        row = connection.execute(
-            "INSERT INTO conversations (id, owner_subject, title_ciphertext) VALUES (%s, %s, %s) "
-            "ON CONFLICT (id) DO NOTHING RETURNING id",
-            (conversation_id, subject, sealed_title),
-        ).fetchone()
-        created = row is not None
-
-        return created
-
-    def read_turn(self, connection, conversation_id, message_id=None):
-
-        # The newest turn, or the turn the app sent with message_id
         row = connection.execute(
             "SELECT turn_id::text AS turn_id, status, question_ciphertext, answer_ciphertext, "
             "extract(epoch FROM clock_timestamp() - answered_at)::float AS answer_age_seconds "
-            "FROM conversation_turns WHERE conversation_id = %s AND (%s::uuid IS NULL OR client_message_id = %s::uuid) "
-            "ORDER BY seq DESC LIMIT 1",
-            (conversation_id, message_id, message_id),
+            "FROM conversation_turns WHERE conversation_id = %s ORDER BY seq DESC LIMIT 1",
+            (conversation_id,),
         ).fetchone()
         if row is None:
             return None
@@ -316,58 +260,38 @@ class ConversationStore:
 
         return last
 
-    def read_last_answered(self, connection, conversation_id):
+    def read_last_answered_ids(self, connection, conversation_id):
 
-        # The newest two answered turns (None when missing) and the attempt that answered the newest
+        # The newest two answered turns, newest first (None when missing)
         rows = connection.execute(
-            "SELECT turn_id::text AS turn_id, attempt FROM conversation_turns "
+            "SELECT turn_id::text AS turn_id FROM conversation_turns "
             "WHERE conversation_id = %s AND status = 'completed' ORDER BY seq DESC LIMIT 2",
             (conversation_id,),
         ).fetchall()
 
-        answered = {"last_answered_turn_id": None, "second_last_answered_turn_id": None, "last_answered_attempt": None}
-        if rows:
-            answered["last_answered_turn_id"] = rows[0]["turn_id"]
-            answered["last_answered_attempt"] = rows[0]["attempt"]
-        if len(rows) > 1:
-            answered["second_last_answered_turn_id"] = rows[1]["turn_id"]
+        turn_ids = [None, None]
+        for index, row in enumerate(rows):
+            turn_ids[index] = row["turn_id"]
 
-        return answered
+        return turn_ids
 
-    def apply(self, connection, conversation_id, question, created, last, same, kind, message_id):
-
-        # The turn a retry names by its message ID, otherwise the newest turn
-        target = same if same is not None else last
+    def apply(self, connection, conversation_id, question, created, last, kind):
 
         # A new pending turn, the failed turn reopened, a stored answer, or busy (nothing written)
         if kind == START_NEW:
-            # The message ID moves from an older turn to the new one, so the next retry finds the new one
-            if same is not None:
-                connection.execute("UPDATE conversation_turns SET client_message_id = NULL WHERE turn_id = %s", (same.turn_id,))
-
             turn_id = str(uuid.uuid4())
             connection.execute(
-                "INSERT INTO conversation_turns (turn_id, conversation_id, question_ciphertext, client_message_id) "
-                "VALUES (%s, %s, %s, %s)",
-                (
-                    turn_id,
-                    conversation_id,
-                    self.ring.seal_text(question, field_aad(conversation_id, turn_id, "question")),
-                    message_id,
-                ),
+                "INSERT INTO conversation_turns (turn_id, conversation_id, question_ciphertext) VALUES (%s, %s, %s)",
+                (turn_id, conversation_id, self.ring.seal_text(question, field_aad(conversation_id, turn_id, "question"))),
             )
             started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=turn_id, created=created)
 
         elif kind == START_REOPEN:
-            # A new attempt number, so the earlier attempt can no longer save or fail this turn
-            row = connection.execute(
-                "UPDATE conversation_turns SET status = 'pending', attempt = attempt + 1 WHERE turn_id = %s RETURNING attempt",
-                (target.turn_id,),
-            ).fetchone()
-            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=target.turn_id, attempt=row["attempt"])
+            connection.execute("UPDATE conversation_turns SET status = 'pending' WHERE turn_id = %s", (last.turn_id,))
+            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=last.turn_id)
 
         elif kind == START_REPLAY:
-            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=target.turn_id, replayed_answer=target.answer)
+            started = StartedTurn(conversation_id=conversation_id, kind=kind, turn_id=last.turn_id, replayed_answer=last.answer)
 
         else:
             started = StartedTurn(conversation_id=conversation_id, kind=kind)
@@ -396,20 +320,6 @@ class ConversationStore:
 
         return rows
 
-    def fetch_turns_after(self, conversation_id, after_turn_id, limit, newest_first):
-
-        # Turns up to after_turn_id are in the summary; an unknown ID counts as none, so nothing is lost
-        order = "DESC" if newest_first else "ASC"
-        rows = self.fetch(
-            f"SELECT {TURN_COLUMNS} FROM conversation_turns "
-            "WHERE conversation_id = %s AND status = 'completed' AND seq > COALESCE("
-            "(SELECT seq FROM conversation_turns WHERE turn_id = %s AND conversation_id = %s), 0) "
-            f"ORDER BY seq {order} LIMIT %s",
-            (conversation_id, after_turn_id, conversation_id, limit),
-        )
-
-        return rows
-
     def open_turns(self, conversation_id, rows):
 
         # Turns that cannot be decrypted (an unknown key or changed data) are left out and counted
@@ -419,7 +329,6 @@ class ConversationStore:
             try:
                 turns.append(Turn(
                     seq=row["seq"],
-                    turn_id=row["turn_id"],
                     question=self.ring.unseal_text(row["question_ciphertext"], field_aad(conversation_id, row["turn_id"], "question")),
                     answer=self.ring.unseal_text(row["answer_ciphertext"], field_aad(conversation_id, row["turn_id"], "answer")),
                     created_at=row["created_at"],
@@ -487,6 +396,3 @@ def check_tables(pool):
     with pool.connection() as connection:
         for table in TABLES:
             connection.execute(f"SELECT 1 FROM {table} LIMIT 1")
-
-        # Columns added by newer versions of memory_tables.sql; without them setup must be run again
-        connection.execute("SELECT context_ciphertext, attempt, client_message_id FROM conversation_turns LIMIT 1")

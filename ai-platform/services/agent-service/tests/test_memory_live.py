@@ -43,7 +43,7 @@ class RecordingKnowledgeAgent:
         self.histories = []
         self.lock = threading.Lock()
 
-    def answer(self, question, request_id=None, history=(), context=None, deadline=None, search_query=None):
+    def answer(self, question, request_id=None, history=()):
 
         time.sleep(self.delay_seconds)
         with self.lock:
@@ -223,44 +223,6 @@ def block_turn_reads(monkeypatch, store):
 
 # PostgreSQL: the same turn rules as the fake store
 
-def test_context_is_sealed_with_the_answer_and_read_back(conversations, citizen):
-
-    started = conversations.start(citizen, None, "Synthetic first question?")
-    conversations.complete(started, "Synthetic answer.", {"active_service": "synthetic service"})
-
-    with conversations.store.pool.connection() as connection:
-        row = connection.execute(
-            "SELECT context_ciphertext FROM conversation_turns WHERE turn_id = %s", (started.turn_id,)
-        ).fetchone()
-
-    assert conversations.store.latest_context(started.conversation_id) == {"active_service": "synthetic service"}
-    assert b"synthetic service" not in bytes(row["context_ciphertext"])
-
-
-def test_app_ids_and_attempts_hold_in_the_real_database(conversations, citizen):
-
-    conversation_id = str(uuid.uuid4())
-    message_id = str(uuid.uuid4())
-
-    # The app's conversation ID is created, and a retry of the same message reopens the turn as attempt 2
-    first = conversations.start(citizen, conversation_id, "Synthetic first question?", message_id)
-    conversations.fail(first)
-    retried = conversations.start(citizen, conversation_id, "Synthetic first question?", message_id)
-
-    # The first attempt can no longer save; the retry can, and a later retry replays it
-    with pytest.raises(MemoryUnavailableError):
-        conversations.store.complete_turn(conversation_id, first.turn_id, "Late answer.", None, first.attempt)
-    conversations.complete(retried, "Synthetic answer.")
-    replayed = conversations.start(citizen, conversation_id, "Synthetic first question?", message_id)
-
-    # Another citizen cannot take the ID over
-    with pytest.raises(ConversationNotFoundError):
-        conversations.start(f"{citizen}-other", conversation_id, "Their question?", str(uuid.uuid4()))
-
-    assert first.created and retried.attempt == 2
-    assert replayed.replayed_answer == "Synthetic answer."
-
-
 def test_turn_rules_hold_in_the_real_database(conversations, citizen):
 
     started = conversations.start(citizen, None, "Synthetic first question?")
@@ -286,53 +248,13 @@ def test_restore_and_history_are_in_order(conversations, citizen):
     for question in ("Q2?", "Q3?"):
         answered(conversations, citizen, question, conversation_id)
 
-    restored = conversations.restore(conversation_id)["messages"]
+    restored = conversations.restore(conversation_id)
     newest, before = conversations.turns(citizen, conversation_id, None, 2)
     older, _ = conversations.turns(citizen, conversation_id, before, 2)
 
     assert [message.content for message in restored][-2:] == ["Q3?", "Answer to: Q3?"]
     assert [turn.question for turn in newest] == ["Q2?", "Q3?"]
     assert [turn.question for turn in older] == ["Q1?"]
-
-
-def test_recent_turns_after_a_summarized_turn(conversations, citizen):
-
-    conversation_id = answered(conversations, citizen, "Q1?")
-    started = conversations.start(citizen, conversation_id, "Q2?")
-    conversations.complete(started, "Answer to: Q2?")
-    for question in ("Q3?", "Q4?"):
-        answered(conversations, citizen, question, conversation_id)
-
-    after = conversations.store.recent_turns(conversation_id, 10, started.turn_id)
-    unknown = conversations.store.recent_turns(conversation_id, 10, str(uuid.uuid4()))
-
-    # Only the turns after the summarized one; an unknown turn counts as none, so nothing is lost
-    assert [turn.question for turn in after] == ["Q3?", "Q4?"]
-    assert after[0].turn_id != started.turn_id
-    assert [turn.question for turn in unknown] == ["Q1?", "Q2?", "Q3?", "Q4?"]
-
-
-def test_oldest_turns_after_the_summary_are_read_oldest_first(conversations, citizen):
-
-    conversation_id = answered(conversations, citizen, "Q1?")
-    started = conversations.start(citizen, conversation_id, "Q2?")
-    conversations.complete(started, "Answer to: Q2?")
-    failed = conversations.start(citizen, conversation_id, "Failed?")
-    conversations.fail(failed)
-    for question in ("Q3?", "Q4?", "Q5?"):
-        answered(conversations, citizen, question, conversation_id)
-
-    after = conversations.store.oldest_turns(conversation_id, 2, started.turn_id)
-    from_start = conversations.store.oldest_turns(conversation_id, 3)
-    unknown = conversations.store.oldest_turns(conversation_id, 10, str(uuid.uuid4()))
-    grouped = conversations.unsummarized_turns(conversation_id, started.turn_id, 2)
-
-    # The oldest answered turns after the cursor; the limit keeps the oldest, and failed turns are skipped
-    assert [turn.question for turn in after] == ["Q3?", "Q4?"]
-    assert [turn.question for turn in from_start] == ["Q1?", "Q2?", "Q3?"]
-    assert [turn.question for turn in unknown] == ["Q1?", "Q2?", "Q3?", "Q4?", "Q5?"]
-    assert [turn[0].content for turn in grouped] == ["Q3?", "Q4?"]
-    assert grouped[0][0].id == f"{after[0].turn_id}:question"
 
 
 def test_list_shows_only_conversations_with_an_answer(conversations, citizen):

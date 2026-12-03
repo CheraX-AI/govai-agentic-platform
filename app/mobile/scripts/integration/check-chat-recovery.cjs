@@ -1,17 +1,17 @@
-const { compileFixture } = require('../../../testing/compileFixture.cjs');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-// Compile only the pure service modules through the shared test loader; imports resolve from the importing file, and native Expo modules are never loaded.
-const modules = new Map();
-function loadFile(file) {
-  if (!path.extname(file)) file += '.ts';
-  if (modules.has(file)) return modules.get(file).exports;
-  const module = { exports: {} }; modules.set(file, module);
-  compileFixture(file, ts, id => loadFile(path.resolve(path.dirname(file), id)), module);
+// Compile only the two pure helpers in memory; never import native Expo modules.
+const modules = {};
+function load(name) {
+  if (modules[name]) return modules[name].exports;
+  const file = path.resolve(__dirname, '../../services', name + '.ts');
+  const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} }; modules[name] = module;
+  new Function('require','module','exports', source)(id => load(id.replace('./','')), module, module.exports);
   return module.exports;
 }
-const load = name => loadFile(path.resolve(__dirname, '../../services', name));
 
 const {sendChat} = load('chatApi');
 const {requestRecovery,resetPassword,parseResetLink} = load('recoveryApi');

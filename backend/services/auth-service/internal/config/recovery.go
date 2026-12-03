@@ -18,11 +18,11 @@ import (
 var ErrRecoveryConfig = errors.New("invalid recovery runtime configuration")
 
 type Recovery struct {
-	NotificationIssuer string
-	Service            recovery.Config
-	SMTP               recovery.SMTPConfig
-	FenceKey, RateKey  []byte
-	Origin             string
+	Enabled           bool
+	Service           recovery.Config
+	SMTP              recovery.SMTPConfig
+	FenceKey, RateKey []byte
+	Origin            string
 }
 
 // Format hides the value when it is printed with fmt (Println, Printf, Sprintf).
@@ -43,7 +43,27 @@ func (Recovery) LogValue() slog.Value {
 // LoadRecovery validates password-reset and email settings.
 func LoadRecovery(reg Registration, web Web) (Recovery, error) {
 	var c Recovery
-	if os.Getenv("DATABASE_URL") == "" ||
+	switch os.Getenv("RECOVERY_ENABLED") {
+	case "", "false":
+		// Disabling reset routes must not disable revocation of existing cookies.
+		if value := os.Getenv("RECOVERY_FENCE_KEY"); value != "" {
+			key, err := base64.StdEncoding.DecodeString(value)
+			if err != nil || len(key) != 32 {
+				return c, ErrRecoveryConfig
+			}
+
+			c.FenceKey = key
+		}
+		return c, nil
+	case "true":
+		c.Enabled = true
+	default:
+		return c, ErrRecoveryConfig
+	}
+
+	if !reg.Enabled ||
+		!web.Enabled ||
+		os.Getenv("DATABASE_URL") == "" ||
 		os.Getenv("API_TLS_CERT_FILE") == "" ||
 		os.Getenv("API_TLS_KEY_FILE") == "" {
 		return Recovery{}, ErrRecoveryConfig
@@ -132,13 +152,23 @@ func LoadRecovery(reg Registration, web Web) (Recovery, error) {
 		return Recovery{}, ErrRecoveryConfig
 	}
 
+	dev := false
+	switch os.Getenv("RECOVERY_SMTP_DEV_PLAINTEXT") {
+	case "", "false":
+	case "true":
+		dev = true
+	default:
+		return Recovery{}, ErrRecoveryConfig
+	}
+
 	c.SMTP = recovery.SMTPConfig{
-		Host:     os.Getenv("RECOVERY_SMTP_HOST"),
-		Port:     port,
-		From:     os.Getenv("RECOVERY_SMTP_FROM"),
-		Username: os.Getenv("RECOVERY_SMTP_USERNAME"),
-		Password: os.Getenv("RECOVERY_SMTP_PASSWORD"),
-		Timeout:  5 * time.Second,
+		Host:                 os.Getenv("RECOVERY_SMTP_HOST"),
+		Port:                 port,
+		From:                 os.Getenv("RECOVERY_SMTP_FROM"),
+		Username:             os.Getenv("RECOVERY_SMTP_USERNAME"),
+		Password:             os.Getenv("RECOVERY_SMTP_PASSWORD"),
+		DevelopmentPlaintext: dev,
+		Timeout:              5 * time.Second,
 	}
 	if _, err = recovery.NewSMTPMailer(c.SMTP); err != nil {
 		return Recovery{}, ErrRecoveryConfig

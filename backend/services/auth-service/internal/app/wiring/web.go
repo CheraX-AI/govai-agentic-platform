@@ -43,7 +43,8 @@ func webWithIdentifiers(
 	resolver login.IdentifierResolver,
 	fenceKeys ...[]byte,
 ) (*handler.WebSessionHandler, func(), error) {
-	if profiles == nil ||
+	if !c.Enabled ||
+		profiles == nil ||
 		!c.Provider.EnableRefresh ||
 		postgres.WebSessionsReady(ctx, pool) != nil {
 		return nil, nil, websession.ErrUnavailable
@@ -68,14 +69,7 @@ func webWithIdentifiers(
 		return fail()
 	}
 
-	var store *postgres.WebSessionStore
-	if c.NotificationIssuer == "" {
-		store, err = postgres.NewWebSessionStore(pool, c.DataKey)
-	} else {
-		store, err = postgres.NewWebSessionStoreWithNotifications(
-			pool, c.DataKey, c.NotificationIssuer,
-		)
-	}
+	store, err := postgres.NewWebSessionStore(pool, c.DataKey)
 	if err != nil {
 		return fail()
 	}

@@ -3,6 +3,7 @@
 .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .language { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 999px; padding: 10px 16px; font-size: 14px; }
 .login-content { width: 100%; max-width: 440px; margin: auto; }
+.demo-banner { font-size: 12px; line-height: 1.5; color: #624400; background: #fff7df; padding: 10px 14px; border-radius: 12px; margin-bottom: 12px; }
 .login-card { border: 1px solid var(--border); border-radius: 20px; padding: 28px 32px; box-shadow: 0 2px 8px #00000008; display: flex; flex-direction: column; gap: 16px; }
 .heading { text-align: center; }
 .login-layout a:not(.primary-button) { color: var(--brand); text-decoration-line: underline; text-underline-offset: 0.2em; text-decoration-thickness: 0.08em; text-decoration-skip-ink: auto; }
@@ -41,6 +42,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-i
 .slide-caption { position: absolute; bottom: 120px; left: 56px; right: 32px; color: white; }
 .slide-caption h2 { font-size: 36px; line-height: 1.15; letter-spacing: -.5px; }
 .slide-caption p { font-size: 16px; line-height: 1.5; margin-top: 10px; }
+.slide-caption .slide-note { font-size: 12px; }
 .help-badge { position: absolute; bottom: 40px; right: 32px; left: 32px; width: fit-content; max-width: calc(100% - 64px); margin-left: auto; display: flex; gap: 8px; align-items: center; background: white; padding: 8px 16px 8px 10px; border-radius: 999px; font-size: 13px; }
 .help-badge small { display: block; font-size: 11px; color: #666; }
 @media (max-width: 1100px) { .login-layout { grid-template-columns: minmax(0, 560px) minmax(0, 1fr); } .form-panel { padding: 24px; } .slide-caption { left: 24px; right: 24px; } .slide-caption h2 { font-size: 30px; } }

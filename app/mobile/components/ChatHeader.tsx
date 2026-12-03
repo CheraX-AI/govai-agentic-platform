@@ -14,18 +14,18 @@ export function ChatIcon({ label, asset, size, tone, onPress, disabled = !onPres
     </View>
   </Pressable>;
 }
-export function ChatHeader({ title, onBack, onNewChat, onMenu, menuRef, ready, menuVisible, menuAsset, notificationAsset, live = false }: {
-  live?: boolean; title?: string; onBack: () => void; onNewChat: () => void; onMenu: () => void; menuRef: RefObject<View | null>;
+export function ChatHeader({ title, onBack, onNewChat, onMenu, menuRef, ready, menuVisible, menuAsset, notificationAsset }: {
+  title?: string; onBack: () => void; onNewChat: () => void; onMenu: () => void; menuRef: RefObject<View | null>;
   ready: boolean; menuVisible: boolean; menuAsset: number; notificationAsset: number;
 }) {
   return <View style={styles.header}>
     {title ? <ChatIcon label="Back to Chat Home" asset={conversationAssets.back} size={20} tone="muted" onPress={onBack} />
       : <ChatIcon label="Open menu" asset={menuAsset} size={20} tone="border" onPress={onMenu} disabled={!ready} expanded={menuVisible} controlRef={menuRef} />}
     {title ? <View style={styles.title}><Text accessibilityRole="header" style={styles.conversationTitle}>{title}</Text>
-      <View style={styles.subtitle}><Image source={conversationAssets.status} accessible={false} style={{ width: 7, height: 7 }} /><Text style={styles.caption}>{live ? 'GovAI assistant' : 'Local mock assistant'}</Text></View>
+      <View style={styles.subtitle}><Image source={conversationAssets.status} accessible={false} style={{ width: 7, height: 7 }} /><Text style={styles.caption}>Local mock assistant</Text></View>
     </View> : <Text accessibilityRole="header" style={styles.brandName}>GovAI</Text>}
     {title ? <ChatIcon label="New chat" asset={conversationAssets.newChat} size={20} tone="muted" onPress={onNewChat} />
-      : <ChatIcon label={live ? "Notifications unavailable" : "Notifications. Unavailable in this development preview."} asset={notificationAsset} size={20} tone="subtle" />}
+      : <ChatIcon label="Notifications. Unavailable in this development preview." asset={notificationAsset} size={20} tone="subtle" />}
   </View>;
 }
 export const controlStyles = StyleSheet.create({

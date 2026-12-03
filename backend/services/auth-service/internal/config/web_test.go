@@ -8,11 +8,13 @@ import (
 )
 
 func TestWebConfiguration(t *testing.T) {
-	if _, e := LoadWeb(); e == nil {
-		t.Fatal("missing web configuration accepted")
+	t.Setenv("WEB_SESSION_ENABLED", "")
+	if c, e := LoadWeb(); e != nil || c.Enabled {
+		t.Fatal("web enabled by default")
 	}
 
 	for k, v := range map[string]string{
+		"WEB_SESSION_ENABLED":    "true",
 		"DATABASE_URL":           "synthetic",
 		"API_TLS_CERT_FILE":      "synthetic",
 		"API_TLS_KEY_FILE":       "synthetic",

@@ -76,6 +76,7 @@ export default function LoginPage({ onSuccess, expired = false }: {
     <AuthLayout
       headingId="login-heading"
       formProps={{ ref: form, onSubmit: submit, noValidate: true }}
+      banner="University prototype. Use test details only."
       footerControls={<p>Log in with your email or NIC number.</p>}
     >
       <div className="heading">

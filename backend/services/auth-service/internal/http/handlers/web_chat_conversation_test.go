@@ -194,38 +194,3 @@ func TestWebChatConversationIDDoesNotBypassChecks(t *testing.T) {
 		t.Fatal("rejected request reached core")
 	}
 }
-
-const resentChat = `{"message":"Synthetic question","conversation_id":"` + knownConversation + `","message_id":"8d0c5a8e-2f4b-4c1a-9e3d-7b6a5f4e3d2c"}`
-
-func TestWebChatTimeoutIs504AndTheResendKeepsTheMessageID(t *testing.T) {
-	core := &fakeCore{status: 504, reply: `{"error":"Chat request timed out.","code":"chat_timeout"}`}
-
-	w := sendWebChat(t, core, resentChat, false)
-	if w.Code != 504 || errorCodeOf(t, w) != "chat_timeout" || core.calls != 1 {
-		t.Fatalf("timeout: status=%d calls=%d", w.Code, core.calls)
-	}
-
-	// The browser resends the same question; the gateway forwards it unchanged, once
-	first := core.sent
-	core.status = 200
-	core.reply = `{"answer":"Synthetic answer","sources":[],"conversation_id":"` + knownConversation + `"}`
-	w = sendWebChat(t, core, resentChat, false)
-	if replyConversation(t, w) != knownConversation || core.calls != 2 {
-		t.Fatalf("resend: calls=%d", core.calls)
-	}
-
-	if !strings.Contains(first, `"message_id":"8d0c5a8e-2f4b-4c1a-9e3d-7b6a5f4e3d2c"`) || core.sent != first {
-		t.Fatalf("resend changed the question: %s then %s", first, core.sent)
-	}
-}
-
-func TestWebChatAnswerPendingIs503WithRetryAfter(t *testing.T) {
-	core := &fakeCore{status: 503, reply: `{"error":"Still answering.","code":"answer_pending"}`}
-
-	w := sendWebChat(t, core, resentChat, false)
-
-	// Not an outage: the app waits Retry-After and resends the same message_id
-	if w.Code != 503 || errorCodeOf(t, w) != "answer_pending" || w.Header().Get("Retry-After") != "2" || core.calls != 1 {
-		t.Fatalf("status=%d retry-after=%q calls=%d", w.Code, w.Header().Get("Retry-After"), core.calls)
-	}
-}

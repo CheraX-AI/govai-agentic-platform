@@ -19,9 +19,6 @@ from fake_checkpointer import FakeCheckpointer, make_serializer
 from fake_conversations import FakeConversationStore
 
 CITIZEN = "citizen-a"
-CONVERSATION_ID = "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"
-MESSAGE_ID = "8d0c5a8e-2f4b-4c1a-9e3d-7b6a5f4e3d2c"
-OTHER_MESSAGE_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 OTHER_CITIZEN = "citizen-b"
 MAX_TURNS = 2
 IN_FLIGHT = 90
@@ -138,7 +135,7 @@ def test_restore_gives_the_last_answered_turns_oldest_first(service):
     failed = service.start(CITIZEN, started.conversation_id, "Four?")
     service.fail(failed)
 
-    messages = service.restore(started.conversation_id)["messages"]
+    messages = service.restore(started.conversation_id)
 
     assert [type(message) for message in messages] == [HumanMessage, AIMessage, HumanMessage, AIMessage]
     assert [message.content for message in messages] == ["Two?", "Answer to: Two?", "Three?", "Answer to: Three?"]
@@ -151,7 +148,7 @@ def test_new_conversation_needs_no_earlier_messages(service):
     started = service.start(CITIZEN, None, "Synthetic question?")
     service.checkpointer.errors["get_tuple"] = AssertionError("a new conversation has no checkpoint to read")
 
-    assert service.earlier_state(started)["messages"] == []
+    assert service.earlier_messages(started) == []
 
 
 def test_current_checkpoint_is_used_without_reading_the_turns(service):
@@ -162,7 +159,7 @@ def test_current_checkpoint_is_used_without_reading_the_turns(service):
 
     started = service.start(CITIZEN, first.conversation_id, "Two?")
 
-    assert service.earlier_state(started)["messages"] == []
+    assert service.earlier_messages(started) == []
     assert is_remembered(service, first.conversation_id)
 
 
@@ -171,7 +168,7 @@ def test_missing_checkpoint_is_restored_from_the_turns(service):
     first = answered_turn(service, "One?")
     started = service.start(CITIZEN, first.conversation_id, "Two?")
 
-    messages = service.earlier_state(started)["messages"]
+    messages = service.earlier_messages(started)
 
     assert [message.content for message in messages] == ["One?", "Answer to: One?"]
 
@@ -184,151 +181,30 @@ def test_checkpoint_of_another_turn_is_deleted_and_restored(service):
     service.fail(failed)
     started = service.start(CITIZEN, first.conversation_id, "Three?")
 
-    messages = service.earlier_state(started)["messages"]
+    messages = service.earlier_messages(started)
 
     assert [message.content for message in messages] == ["One?", "Answer to: One?"]
     assert not is_remembered(service, first.conversation_id)
 
 
-def test_different_question_while_one_runs_is_busy(service):
-
-    first = service.start(CITIZEN, None, "One?")
-
-    with pytest.raises(ConversationBusyError):
-        service.start(CITIZEN, first.conversation_id, "Two?")
-
-
-def test_run_that_outlived_the_in_flight_window_cannot_save_and_its_memory_is_rebuilt(service):
+def test_checkpoint_of_an_overlapping_run_is_rebuilt(service):
 
     first = answered_turn(service, "One?")
     conversation_id = first.conversation_id
 
-    # The second run hangs past the window, so the third question marks it failed and runs alone
+    # Two different questions at once: both runs start from the same memory
     second = service.start(CITIZEN, conversation_id, "Two?")
-    service.store.advance(IN_FLIGHT + 1)
     third = service.start(CITIZEN, conversation_id, "Three?")
+    remember(service, conversation_id, second)
+    service.complete(second, "Answer to: Two?")
     remember(service, conversation_id, third)
     service.complete(third, "Answer to: Three?")
 
-    # The late run cannot save, and its checkpoint is not trusted
-    remember(service, conversation_id, second)
-    with pytest.raises(MemoryUnavailableError):
-        service.complete(second, "Answer to: Two?")
-
     started = service.start(CITIZEN, conversation_id, "Four?")
-    messages = service.earlier_state(started)["messages"]
+    messages = service.earlier_messages(started)
 
-    assert service.store.statuses(conversation_id) == [COMPLETED, FAILED, COMPLETED, PENDING]
-    assert [message.content for message in messages] == ["One?", "Answer to: One?", "Three?", "Answer to: Three?"]
-
-
-def test_stale_attempt_of_a_reopened_turn_cannot_save_or_fail_it(service):
-
-    first = service.start(CITIZEN, None, "One?", message_id=MESSAGE_ID)
-    service.fail(first)
-    retried = service.start(CITIZEN, first.conversation_id, "One?", message_id=MESSAGE_ID)
-
-    # The first attempt finishes late: it changes nothing, and the retry still saves
-    service.fail(first)
-    with pytest.raises(MemoryUnavailableError):
-        service.complete(first, "Late answer.")
-    service.complete(retried, "Answer to: One?")
-
-    assert retried.attempt == 2
-    assert service.store.statuses(first.conversation_id) == [COMPLETED]
-
-
-def test_checkpoint_of_an_older_attempt_is_not_current(service):
-
-    first = service.start(CITIZEN, None, "One?", message_id=MESSAGE_ID)
-    service.fail(first)
-    retried = service.start(CITIZEN, first.conversation_id, "One?", message_id=MESSAGE_ID)
-    service.complete(retried, "Answer to: One?")
-
-    # Only the first attempt's memory was saved, so it is rebuilt from the stored answer
-    remember(service, first.conversation_id, first)
-    started = service.start(CITIZEN, first.conversation_id, "Two?")
-    messages = service.earlier_state(started)["messages"]
-
-    assert [message.content for message in messages] == ["One?", "Answer to: One?"]
-
-
-# Message IDs chosen by the app
-
-def test_app_chosen_conversation_id_is_created_for_the_citizen(service):
-
-    started = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-
-    assert started.created
-    assert started.conversation_id == CONVERSATION_ID
-    assert service.store.owns(CITIZEN, CONVERSATION_ID)
-
-
-def test_unknown_conversation_id_without_a_message_id_is_not_found(service):
-
-    with pytest.raises(ConversationNotFoundError):
-        service.start(CITIZEN, CONVERSATION_ID, "One?")
-
-
-def test_another_citizens_id_is_not_found_even_with_a_message_id(service):
-
-    service.start(OTHER_CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-
-    with pytest.raises(ConversationNotFoundError):
-        service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=OTHER_MESSAGE_ID)
-
-    assert service.store.owns(OTHER_CITIZEN, CONVERSATION_ID)
-
-
-def test_first_message_retry_gets_the_stored_answer_and_no_second_conversation(service):
-
-    first = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-    service.complete(first, "Answer to: One?")
-    service.store.advance(REPLAY * 10)
-
-    retried = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-
-    assert retried.replayed_answer == "Answer to: One?"
-    assert not retried.created
-    assert service.store.conversation_ids(CITIZEN) == [CONVERSATION_ID]
-    assert service.store.statuses(CONVERSATION_ID) == [COMPLETED]
-
-
-def test_retry_while_the_first_attempt_runs_is_busy(service):
-
-    service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-
-    with pytest.raises(ConversationBusyError):
-        service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-
-
-def test_retry_of_an_older_failed_message_is_asked_at_the_end_and_then_replayed(service):
-
-    first = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-    service.fail(first)
-    second = service.start(CITIZEN, CONVERSATION_ID, "Two?", message_id=OTHER_MESSAGE_ID)
-    service.complete(second, "Answer to: Two?")
-
-    # The old turn stays failed; its question is a new turn after "Two?", which keeps its message ID
-    retried = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-    assert retried.turn_id not in (first.turn_id, second.turn_id)
-    service.complete(retried, "Answer to: One?")
-
-    again = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-    assert again.replayed_answer == "Answer to: One?"
-    questions = [message.content for message in service.restore(CONVERSATION_ID)["messages"] if message.type == "human"]
-    assert questions == ["Two?", "One?"]
-
-
-def test_same_text_with_a_new_message_id_is_a_new_question(service):
-
-    first = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=MESSAGE_ID)
-    service.complete(first, "Answer to: One?")
-
-    again = service.start(CITIZEN, CONVERSATION_ID, "One?", message_id=OTHER_MESSAGE_ID)
-
-    assert again.replayed_answer is None
-    assert again.turn_id != first.turn_id
+    # The newest checkpoint misses "Two?", so every answered turn comes from the store
+    assert [message.content for message in messages] == ["Two?", "Answer to: Two?", "Three?", "Answer to: Three?"]
 
 
 def test_checkpoint_after_a_sequential_run_is_current(service):
@@ -340,7 +216,7 @@ def test_checkpoint_after_a_sequential_run_is_current(service):
 
     started = service.start(CITIZEN, first.conversation_id, "Three?")
 
-    assert service.earlier_state(started)["messages"] == []
+    assert service.earlier_messages(started) == []
 
 
 def test_untagged_checkpoint_is_never_current(service):
@@ -350,7 +226,7 @@ def test_untagged_checkpoint_is_never_current(service):
     remember(service, started.conversation_id)
     retried = service.start(CITIZEN, started.conversation_id, "One?")
 
-    assert service.earlier_state(retried)["messages"] == []
+    assert service.earlier_messages(retried) == []
     assert not is_remembered(service, started.conversation_id)
 
 
@@ -362,7 +238,7 @@ def test_unreadable_checkpoint_is_deleted_and_restored(service):
     service.checkpointer.serde = make_serializer()
     started = service.start(CITIZEN, first.conversation_id, "Two?")
 
-    messages = service.earlier_state(started)["messages"]
+    messages = service.earlier_messages(started)
 
     assert [message.content for message in messages] == ["One?", "Answer to: One?"]
     assert not is_remembered(service, first.conversation_id)
@@ -375,61 +251,14 @@ def test_checkpoint_read_failure_is_raised(service):
     service.checkpointer.errors["get_tuple"] = RuntimeError("down")
 
     with pytest.raises(RuntimeError):
-        service.earlier_state(started)["messages"]
-
-
-def test_current_checkpoint_sends_no_context(service):
-
-    first = answered_turn(service, "One?")
-    remember(service, first.conversation_id, first)
-    started = service.start(CITIZEN, first.conversation_id, "Two?")
-
-    # The checkpoint already holds the context, so none is sent to overwrite it
-    assert service.earlier_state(started) == {"messages": []}
-
-
-def test_restore_gives_the_context_of_the_newest_answered_turn(service):
-
-    first = service.start(CITIZEN, None, "One?")
-    service.complete(first, "Answer to: One?", {"active_service": "passport renewal"})
-    second = service.start(CITIZEN, first.conversation_id, "Two?")
-    service.complete(second, "Answer to: Two?", {"active_service": "passport renewal", "user_intent": "fees"})
-    started = service.start(CITIZEN, first.conversation_id, "Three?")
-
-    state = service.earlier_state(started)
-
-    assert state["context"] == {"active_service": "passport renewal", "user_intent": "fees"}
-
-
-def test_failed_turn_does_not_change_the_restored_context(service):
-
-    first = service.start(CITIZEN, None, "One?")
-    service.complete(first, "Answer to: One?", {"active_service": "passport renewal"})
-    failed = service.start(CITIZEN, first.conversation_id, "Two?")
-    remember(service, first.conversation_id, failed)
-    service.fail(failed)
-    started = service.start(CITIZEN, first.conversation_id, "Three?")
-
-    state = service.earlier_state(started)
-
-    # The failed run's checkpoint is dropped, and the context comes from the last completed turn
-    assert state["context"] == {"active_service": "passport renewal"}
-    assert not is_remembered(service, first.conversation_id)
-
-
-def test_turns_without_a_context_restore_none(service):
-
-    first = answered_turn(service, "One?")
-    started = service.start(CITIZEN, first.conversation_id, "Two?")
-
-    assert service.earlier_state(started)["context"] is None
+        service.earlier_messages(started)
 
 
 def test_run_metadata_tags_the_checkpoint_with_its_turn(service):
 
     started = service.start(CITIZEN, None, "One?")
 
-    assert service.run_metadata(started) == {"turn_id": started.turn_id, "attempt": 1}
+    assert service.run_metadata(started) == {"turn_id": started.turn_id}
 
 
 # Finishing turns
@@ -572,148 +401,3 @@ def test_close_closes_the_store(service):
     service.close()
 
     assert service.store.closed
-
-
-# Restoring after a summary
-
-def summarized_conversation(service, count, through_index):
-
-    # count answered turns; the newest one's context says the summary covers turns up to through_index
-    started = service.start(CITIZEN, None, "Q0?")
-    turns = [started]
-    service.complete(started, "Answer to: Q0?")
-    for number in range(1, count):
-        started = service.start(CITIZEN, turns[0].conversation_id, f"Q{number}?")
-        turns.append(started)
-        context = None
-        if number == count - 1:
-            context = {"conversation_summary": "Synthetic summary.", "summarized_through_turn_id": turns[through_index].turn_id}
-        service.complete(started, f"Answer to: Q{number}?", context)
-
-    return turns
-
-
-def test_restore_gives_only_the_turns_after_the_summary_and_the_summary():
-
-    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=10)
-    turns = summarized_conversation(service, 9, through_index=4)
-
-    state = service.restore(turns[0].conversation_id)
-
-    assert [message.content for message in state["messages"]][::2] == ["Q5?", "Q6?", "Q7?", "Q8?"]
-    assert state["context"]["conversation_summary"] == "Synthetic summary."
-
-
-def test_restored_questions_carry_their_turn_ids():
-
-    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=10)
-    turns = summarized_conversation(service, 7, through_index=4)
-
-    messages = service.restore(turns[0].conversation_id)["messages"]
-
-    assert messages[0].id == f"{turns[5].turn_id}:question"
-    assert messages[2].id == f"{turns[6].turn_id}:question"
-
-
-def test_restore_is_bounded_by_the_window_and_the_pending_turns():
-
-    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=3)
-    turns = summarized_conversation(service, 12, through_index=1)
-
-    messages = service.restore(turns[0].conversation_id)["messages"]
-
-    assert [message.content for message in messages][::2] == ["Q7?", "Q8?", "Q9?", "Q10?", "Q11?"]
-
-
-def test_unknown_summarized_turn_restores_the_newest_turns():
-
-    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY)
-    started = service.start(CITIZEN, None, "Q0?")
-    service.complete(started, "Answer to: Q0?")
-    second = service.start(CITIZEN, started.conversation_id, "Q1?")
-    context = {"conversation_summary": "Synthetic summary.", "summarized_through_turn_id": "11111111-2222-4333-8444-555555555555"}
-    service.complete(second, "Answer to: Q1?", context)
-
-    messages = service.restore(started.conversation_id)["messages"]
-
-    assert [message.content for message in messages][::2] == ["Q0?", "Q1?"]
-
-
-def test_overlapping_run_with_an_older_context_is_a_safe_restore_point():
-
-    # Two questions answered at once: the one saved last started before the summary was made
-    service = ConversationService(FakeConversationStore(), FakeCheckpointer(), MAX_TURNS, IN_FLIGHT, REPLAY, pending_turns=10)
-    turns = summarized_conversation(service, 8, through_index=4)
-    conversation_id = turns[0].conversation_id
-    late = service.start(CITIZEN, conversation_id, "Q8?")
-    service.complete(late, "Answer to: Q8?", {"active_service": "passport renewal"})
-
-    state = service.restore(conversation_id)
-
-    # The summary is lost, but every turn it covered comes back, so nothing is missing or summarized twice
-    assert state["context"] == {"active_service": "passport renewal"}
-    assert [message.content for message in state["messages"]][::2] == [f"Q{number}?" for number in range(9)]
-
-
-# Turns waiting for the summary
-
-def questions_of(grouped):
-
-    # The question of each turn, oldest first
-    questions = []
-    for turn in grouped:
-        questions.append(turn[0].content)
-
-    return questions
-
-
-def test_unsummarized_turns_are_the_oldest_after_the_summary(service):
-
-    turns = summarized_conversation(service, 12, through_index=4)
-
-    grouped = service.unsummarized_turns(turns[0].conversation_id, turns[4].turn_id, 5)
-
-    assert questions_of(grouped) == ["Q5?", "Q6?", "Q7?", "Q8?", "Q9?"]
-
-
-def test_unsummarized_turns_from_the_start_when_nothing_is_summarized(service):
-
-    turns = summarized_conversation(service, 8, through_index=0)
-
-    grouped = service.unsummarized_turns(turns[0].conversation_id, None, 5)
-
-    assert questions_of(grouped) == ["Q0?", "Q1?", "Q2?", "Q3?", "Q4?"]
-
-
-def test_unsummarized_turns_carry_their_turn_ids(service):
-
-    turns = summarized_conversation(service, 3, through_index=0)
-
-    grouped = service.unsummarized_turns(turns[0].conversation_id, None, 5)
-
-    # Each turn is its question, named after the turn, and its answer, as memory holds them
-    assert len(grouped) == 3
-    assert grouped[1][0].id == f"{turns[1].turn_id}:question"
-    assert [message.content for message in grouped[1]] == ["Q1?", "Answer to: Q1?"]
-
-
-def test_unsummarized_turns_skip_failed_turns(service):
-
-    first = answered_turn(service, "Q0?")
-    conversation_id = first.conversation_id
-    failed = service.start(CITIZEN, conversation_id, "Failed?")
-    service.fail(failed)
-    answered_turn(service, "Q1?", conversation_id)
-
-    grouped = service.unsummarized_turns(conversation_id, None, 5)
-
-    assert questions_of(grouped) == ["Q0?", "Q1?"]
-
-
-def test_unsummarized_turns_raise_when_the_store_is_down(service):
-
-    turns = summarized_conversation(service, 3, through_index=0)
-    service.store.errors["oldest_turns"] = MemoryUnavailableError("down")
-
-    with pytest.raises(MemoryUnavailableError):
-        service.unsummarized_turns(turns[0].conversation_id, None, 5)

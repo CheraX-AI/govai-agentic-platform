@@ -1,5 +1,5 @@
 import type { Message } from '../../chat/types'
-import { MessageTemplates } from './MessageTemplates'
+import { SourceReferences } from './SourceReferences'
 
 export function ChatMessage({ message }: { message: Message }) {
   return (
@@ -17,9 +17,12 @@ export function ChatMessage({ message }: { message: Message }) {
         </time>
       </div>
 
-      {message.sender === 'ai' ? (
-        <MessageTemplates answer={message.text} sources={message.sources} />
-      ) : <div className="message-bubble">{message.text}</div>}
+      {/* Service and fixture content stay plain React text, never trusted HTML. */}
+
+      <div className="message-bubble">{message.text}</div>
+      {message.sender === 'ai' && message.sources && (
+        <SourceReferences sources={message.sources} />
+      )}
     </article>
   )
 }

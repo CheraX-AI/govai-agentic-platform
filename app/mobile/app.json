@@ -10,8 +10,7 @@
       "ios"
     ],
     "android": {
-      "package": "lk.govai.mobile",
-      "softwareKeyboardLayoutMode": "resize"
+      "package": "lk.govai.mobile"
     },
     "extra": {
       "eas": {
@@ -19,15 +18,7 @@
       }
     },
     "plugins": [
-      "expo-secure-store",
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Allow GovAI to select a profile photo.",
-          "cameraPermission": false,
-          "microphonePermission": false
-        }
-      ]
+      "expo-secure-store"
     ],
     "scheme": "govai"
   }

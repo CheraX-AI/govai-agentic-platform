@@ -354,6 +354,10 @@ func Run(ctx context.Context, root, mode string, out io.Writer) (err error) {
 		return ErrSetup
 	}
 
+	if updateEnv(runtimeFile, "Registration", map[string]string{"REGISTRATION_ENABLED": "true"}) != nil {
+		return ErrSetup
+	}
+
 	fmt.Fprintln(out, "DEV_AUTH_REGISTRATION_ACTIVATION_CONFIG PASS")
 	return nil
 }
@@ -586,6 +590,7 @@ func (a *localAdmin) configure(ctx context.Context, root string, realm, profile 
 	}
 
 	values := map[string]string{
+		"REGISTRATION_ENABLED":                "true",
 		"PORT":                                "5001",
 		"REGISTRATION_KEYCLOAK_URL":           base,
 		"REGISTRATION_REALM":                  "GovAI",
@@ -606,6 +611,7 @@ func (a *localAdmin) configure(ctx context.Context, root string, realm, profile 
 		}
 	}
 
+	values["REGISTRATION_ENABLED"] = "false" // Activate only after the final checks pass.
 	if updateEnv(runtimeFile, "Registration", values) != nil {
 		return ErrSetup
 	}

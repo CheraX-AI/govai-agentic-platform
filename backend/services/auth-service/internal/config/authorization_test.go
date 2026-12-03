@@ -3,11 +3,13 @@ package config
 import "testing"
 
 func TestAuthorizationConfiguration(t *testing.T) {
-	if _, e := LoadAuthorization(); e == nil {
-		t.Fatal("missing authorization configuration accepted")
+	t.Setenv("API_AUTH_ENABLED", "")
+	if c, e := LoadAuthorization(); e != nil || c.Enabled {
+		t.Fatal("authorization enabled by default")
 	}
 
 	for k, v := range map[string]string{
+		"API_AUTH_ENABLED":    "true",
 		"DATABASE_URL":        "local",
 		"API_TLS_CERT_FILE":   "cert",
 		"API_TLS_KEY_FILE":    "key",

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,21 +13,18 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract"
 )
 
-// budgetMargin is kept back from the time core waits, for the network and core's own reply.
-const budgetMargin = 1500 * time.Millisecond
-
 // HTTPConfig is server-owned. URL is the exact POST endpoint, not client input.
 // Authentication is provisional pending the Python owner's contract agreement.
 type HTTPConfig struct {
 	URL, AuthMode, BearerToken string
 	Timeout                    time.Duration
+	AllowLoopbackHTTP          bool
 	MaxConns                   int // open connections to the agent (default 8, 1-64)
 }
 
@@ -78,7 +74,13 @@ func ValidateHTTPConfig(c HTTPConfig) error {
 
 	ip := net.ParseIP(u.Hostname())
 	loopback := ip != nil && ip.IsLoopback()
-	if u.Scheme != "https" {
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !c.AllowLoopbackHTTP || !loopback || c.AuthMode != "none" {
+			return ErrUnavailable
+		}
+	default:
 		return ErrUnavailable
 	}
 
@@ -180,12 +182,6 @@ func (*HTTPAgent) LogValue() slog.Value {
 func (a *HTTPAgent) Close() { a.transport.CloseIdleConnections() }
 
 func (a *HTTPAgent) Ask(ctx context.Context, q chatcontract.Question) (chatcontract.Reply, error) {
-	return a.ask(ctx, q, nil)
-}
-func (a *HTTPAgent) AskStream(ctx context.Context, q chatcontract.Question, emit func(string) error) (chatcontract.Reply, error) {
-	return a.ask(ctx, q, emit)
-}
-func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(string) error) (chatcontract.Reply, error) {
 	// agent-service owns conversations: it needs the verified citizen to create one or check its owner.
 	citizen := citizenFrom(ctx)
 	if citizen == "" {
@@ -193,16 +189,11 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	// The injected port can be called independently of HTTP validation. Only the
-	// question and the conversation and message IDs the citizen sent are in the body.
+	// question and the conversation ID the citizen sent are in the body.
 	request := map[string]string{"message": q.Text()}
 	conversationID := q.ConversationID()
 	if conversationID != "" {
 		request["conversation_id"] = conversationID
-	}
-
-	messageID := q.MessageID()
-	if messageID != "" {
-		request["message_id"] = messageID
 	}
 
 	encoded, err := json.Marshal(request)
@@ -211,7 +202,7 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	canonical, err := chatcontract.Parse(bytes.NewReader(encoded))
-	if err != nil || canonical.Text() != q.Text() || canonical.ConversationID() != conversationID || canonical.MessageID() != messageID {
+	if err != nil || canonical.Text() != q.Text() || canonical.ConversationID() != conversationID {
 		return chatcontract.Reply{}, chatcontract.ErrInvalid
 	}
 
@@ -225,9 +216,6 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	req.GetBody = nil
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if emit != nil {
-		req.Header.Set("Accept", chatcontract.StreamMedia)
-	}
 	if a.cfg.AuthMode == "bearer" {
 		req.Header.Set("Authorization", "Bearer "+a.cfg.BearerToken)
 	}
@@ -238,16 +226,13 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 		req.Header.Set("X-Request-ID", id)
 	}
 
-	// The time core will still wait, minus a margin, so the agent replies before core gives up
-	if deadline, ok := ctx.Deadline(); ok {
-		if budget := time.Until(deadline) - budgetMargin; budget > 0 {
-			req.Header.Set("X-GovAI-Budget-Ms", strconv.FormatInt(budget.Milliseconds(), 10))
-		}
-	}
-
 	response, err := a.client.Do(req)
 	if err != nil {
-		return chatcontract.Reply{}, transportFailure(ctx, err)
+		if ctx.Err() != nil {
+			return chatcontract.Reply{}, ctx.Err()
+		}
+
+		return chatcontract.Reply{}, ErrUnavailable
 	}
 
 	defer response.Body.Close()
@@ -266,10 +251,10 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 
 	media, params, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil ||
-		(media != "application/json" && !(emit != nil && media == chatcontract.StreamMedia)) ||
+		media != "application/json" ||
 		len(response.Header.Values("Content-Type")) != 1 ||
 		response.Header.Get("Content-Encoding") != "" ||
-		response.ContentLength > chatcontract.MaxStreamBytes {
+		response.ContentLength > chatcontract.MaxResponseBytes {
 		return chatcontract.Reply{}, ErrResponse
 	}
 
@@ -279,16 +264,13 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 		}
 	}
 
-	if media == chatcontract.StreamMedia {
-		reply, err := chatcontract.ReadStream(response.Body, emit)
+	body, err := io.ReadAll(io.LimitReader(response.Body, chatcontract.MaxResponseBytes+1))
+	if err != nil {
 		if ctx.Err() != nil {
 			return chatcontract.Reply{}, ctx.Err()
 		}
-		return reply, err
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, chatcontract.MaxResponseBytes+1))
-	if err != nil {
-		return chatcontract.Reply{}, transportFailure(ctx, err)
+
+		return chatcontract.Reply{}, ErrUnavailable
 	}
 
 	if len(body) > chatcontract.MaxResponseBytes {
@@ -301,18 +283,4 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	return reply, nil
-}
-
-// transportFailure keeps a timeout a timeout: the client's own timers share the request's duration and may fire first
-func transportFailure(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-
-	var netErr net.Error
-	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
-		return context.DeadlineExceeded
-	}
-
-	return ErrUnavailable
 }

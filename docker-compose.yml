@@ -1,6 +1,3 @@
-include:
-  - ./infrastructure/rabbitmq/compose.yaml
-
 services:
   postgres:
     image: postgres:16
@@ -18,6 +15,23 @@ services:
       - govai-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    container_name: govai-redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    ports:
+      - "${REDIS_PORT}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - govai-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -110,6 +124,22 @@ services:
     networks:
       - govai-network
 
+  redisinsight:
+    image: redis/redisinsight:latest
+    container_name: govai-redisinsight
+    restart: unless-stopped
+    profiles:
+      - tools
+    ports:
+      - "${REDIS_INSIGHT_PORT}:5540"
+    volumes:
+      - redisinsight_data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - govai-network
+
   # ---------------------------------------------------------------------------
   # Web app on https://localhost:5173 (the origin auth-service accepts).
   # The browser calls the auth API on the host (https://localhost:5001).
@@ -119,8 +149,7 @@ services:
   # Development: Vite dev server with live reload (starts with `docker compose up -d`)
   web:
     build:
-      context: ./app
-      dockerfile: web/Dockerfile
+      context: ./app/web
       target: dev
     image: govai-web-dev
     container_name: govai-web
@@ -130,7 +159,6 @@ services:
     volumes:
       # Source for live reload (read-only); dependencies stay inside the image
       - ./app/web/src:/app/web/src:ro
-      - ./app/shared/chat:/app/shared/chat:ro
       - ./app/web/public:/app/web/public:ro
       - ./app/web/index.html:/app/web/index.html:ro
       # vite.config.ts reads ../../infrastructure/keycloak/tls from /app/web
@@ -146,8 +174,7 @@ services:
   #   docker compose --profile prod up -d --build web-prod
   web-prod:
     build:
-      context: ./app
-      dockerfile: web/Dockerfile
+      context: ./app/web
       target: prod
       args:
         VITE_AUTH_API_URL: ${VITE_AUTH_API_URL:-https://localhost:5001}
@@ -165,11 +192,14 @@ services:
       - govai-network
 
 volumes:
+  redis_data:
   seaweedfs_data:
   seaweedfs_admin_data:
   chroma_data:
   pgadmin_data:
+  redisinsight_data:
 
 networks:
   govai-network:
     driver: bridge
+    

@@ -11,6 +11,10 @@ import (
 
 // WebChat attaches the core chat client to browser sessions.
 func WebChat(c config.WebChat, h *handler.WebSessionHandler) (func(), error) {
+	if !c.Enabled {
+		return func() {}, nil
+	}
+
 	if h == nil {
 		return nil, chatgateway.ErrUnavailable
 	}

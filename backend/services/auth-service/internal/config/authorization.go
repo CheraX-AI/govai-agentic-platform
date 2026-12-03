@@ -7,6 +7,7 @@ import (
 )
 
 type Authorization struct {
+	Enabled                  bool
 	Issuer, Audience, CAFile string
 	Clients                  []string
 }
@@ -16,6 +17,15 @@ var ErrAuthorizationConfig = errors.New("invalid authorization runtime configura
 // LoadAuthorization validates the trusted issuer, audience and clients.
 func LoadAuthorization() (Authorization, error) {
 	var c Authorization
+	switch os.Getenv("API_AUTH_ENABLED") {
+	case "", "false":
+		return c, nil
+	case "true":
+		c.Enabled = true
+	default:
+		return c, ErrAuthorizationConfig
+	}
+
 	if os.Getenv("DATABASE_URL") == "" ||
 		os.Getenv("API_TLS_CERT_FILE") == "" ||
 		os.Getenv("API_TLS_KEY_FILE") == "" {

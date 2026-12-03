@@ -68,7 +68,7 @@ try {
   const values={fullName:'Synthetic UI Test',nic:String(crypto.randomInt(100000000,999999999))+'V',phone:'+94771234567',email,password:'Test!'+crypto.randomBytes(12).toString('hex')}
   values.confirmation=values.password
   for(const [field,value] of Object.entries(values)) await evaluate(`(()=>{const input=document.getElementById(${JSON.stringify('register-'+field)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
-  await evaluate('document.querySelector("button[type=submit]").click()')
+  await evaluate('document.querySelector("#register-terms").click();document.querySelector("button[type=submit]").click()')
   for(let i=0;i<40;i++){if(await evaluate('document.querySelector(".status-message")?.textContent?.includes("Request received") || document.body.innerText.includes("Request received")'))break;await delay(250)}
   assert.match(await evaluate('document.body.innerText'),/Request received/)
   assert.equal(await evaluate('document.querySelector("#register-password").value'),'')

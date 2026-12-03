@@ -1,4 +1,4 @@
-"""Re-seal stored questions, answers, contexts and titles that still use an old key, so that key can be removed.
+"""Re-seal stored questions, answers and titles that still use an old key, so that key can be removed.
 
 Usage (from the agent-service folder), after AGENT_MEMORY_DATA_KEY / _KEY_ID in .env name the
 new key and AGENT_MEMORY_OLD_DATA_KEYS still holds the old one:
@@ -80,42 +80,32 @@ def main():
 
 def reseal_turns(connection, ring):
 
-    # Turns where the question, the answer or the context still starts with another key ID
+    # Turns where the question or the answer still starts with another key ID
     total = 0
     while True:
         rows = connection.execute(
-            "SELECT turn_id::text AS turn_id, conversation_id::text AS conversation_id, question_ciphertext, "
-            "answer_ciphertext, context_ciphertext FROM conversation_turns WHERE get_byte(question_ciphertext, 0) <> %s "
-            "OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> %s) "
-            "OR (context_ciphertext IS NOT NULL AND get_byte(context_ciphertext, 0) <> %s) LIMIT %s",
-            (ring.current_id, ring.current_id, ring.current_id, BATCH_SIZE),
+            "SELECT turn_id::text AS turn_id, conversation_id::text AS conversation_id, question_ciphertext, answer_ciphertext "
+            "FROM conversation_turns WHERE get_byte(question_ciphertext, 0) <> %s "
+            "OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> %s) LIMIT %s",
+            (ring.current_id, ring.current_id, BATCH_SIZE),
         ).fetchall()
         if not rows:
             return total
 
         for row in rows:
-            question = reseal(ring, row["question_ciphertext"], field_aad(row["conversation_id"], row["turn_id"], "question"))
-            answer = reseal(ring, row["answer_ciphertext"], field_aad(row["conversation_id"], row["turn_id"], "answer"))
-            context = reseal(ring, row["context_ciphertext"], field_aad(row["conversation_id"], row["turn_id"], "context"))
+            question_aad = field_aad(row["conversation_id"], row["turn_id"], "question")
+            answer_aad = field_aad(row["conversation_id"], row["turn_id"], "answer")
+            question = ring.seal(ring.unseal(row["question_ciphertext"], question_aad), question_aad)
+            answer = row["answer_ciphertext"]
+            if answer is not None:
+                answer = ring.seal(ring.unseal(answer, answer_aad), answer_aad)
 
             connection.execute(
-                "UPDATE conversation_turns SET question_ciphertext = %s, answer_ciphertext = %s, context_ciphertext = %s "
-                "WHERE turn_id = %s",
-                (question, answer, context, row["turn_id"]),
+                "UPDATE conversation_turns SET question_ciphertext = %s, answer_ciphertext = %s WHERE turn_id = %s",
+                (question, answer, row["turn_id"]),
             )
 
         total += len(rows)
-
-
-def reseal(ring, sealed, aad):
-
-    # A missing value stays missing
-    if sealed is None:
-        return None
-
-    resealed = ring.seal(ring.unseal(sealed, aad), aad)
-
-    return resealed
 
 
 def reseal_titles(connection, ring):
@@ -164,10 +154,9 @@ def count_old(connection, current_id):
 
     row = connection.execute(
         "SELECT (SELECT count(*) FROM conversation_turns WHERE get_byte(question_ciphertext, 0) <> %s "
-        "OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> %s) "
-        "OR (context_ciphertext IS NOT NULL AND get_byte(context_ciphertext, 0) <> %s)) "
+        "OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> %s)) "
         "+ (SELECT count(*) FROM conversations WHERE title_ciphertext IS NOT NULL AND get_byte(title_ciphertext, 0) <> %s) AS left",
-        (current_id, current_id, current_id, current_id),
+        (current_id, current_id, current_id),
     ).fetchone()
 
     return row["left"]

@@ -35,7 +35,7 @@ export default function ResetPasswordPage({ token, onComplete }: { token: string
       inFlight.current = false
     }
   }
-  return <AuthLayout headingId="reset-heading" formProps={{ noValidate: true, onSubmit: submit, 'aria-busy': pending }} footerControls={<p>Use your new password the next time you log in.</p>}>
+  return <AuthLayout headingId="reset-heading" formProps={{ noValidate: true, onSubmit: submit, 'aria-busy': pending }} banner="University prototype. Use test details only." footerControls={<p>Your password is sent securely to the GovAI backend and managed by Keycloak. It is not stored in this browser.</p>}>
     <div className="heading"><h1 id="reset-heading" tabIndex={-1} ref={heading}>Choose a new password</h1><p>Enter your new password.</p></div>
     <p className="status-message">Use the newest reset link from your email.</p>
     <PasswordField id="reset-password" label="New password" required autoComplete="new-password" aria-describedby="reset-policy" value={password} disabled={pending || complete} error={touched.password ? errors.password : undefined} onChange={event => { setPassword(event.target.value); setStatus('idle') }} onBlur={() => setTouched(previous => ({ ...previous, password: true }))} />

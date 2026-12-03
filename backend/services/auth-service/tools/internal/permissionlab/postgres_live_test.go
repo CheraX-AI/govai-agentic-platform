@@ -658,6 +658,7 @@ func (l *lab) postgresScenario(ctx context.Context, caFile string) error {
 	// this listener remains private to the disposable integration test.
 	runtimeHandler, closeRuntime, e := wiring.Registration(
 		config.Registration{
+			Enabled:        true,
 			Admin:          cfg,
 			FingerprintKey: d.fingerprintKey,
 			RateKey:        freshKey(),

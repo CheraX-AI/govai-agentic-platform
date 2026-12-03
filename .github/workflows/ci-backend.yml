@@ -33,12 +33,6 @@ jobs:
           - name: Core Service
             module: backend/services/core-service
 
-          - name: Notification Contract
-            module: backend/pkg/notificationcontract
-
-          - name: Notification Service
-            module: backend/services/notification-service
-
     defaults:
       run:
         working-directory: ${{ matrix.module }}
@@ -53,7 +47,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: ${{ matrix.module }}/go.mod
-          cache-dependency-path: ${{ matrix.module }}/go.*
+          cache-dependency-path: ${{ matrix.module }}/go.sum
 
       - name: Download dependencies
         run: go mod download

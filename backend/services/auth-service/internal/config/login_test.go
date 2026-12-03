@@ -6,11 +6,14 @@ import (
 )
 
 func TestLoginConfiguration(t *testing.T) {
-	if _, e := LoadLogin(); e == nil {
-		t.Fatal("missing login configuration accepted")
+	t.Setenv("LOGIN_REFRESH_ENABLED", "")
+	t.Setenv("LOGIN_ENABLED", "")
+	if c, e := LoadLogin(); e != nil || c.Enabled {
+		t.Fatal("default enabled")
 	}
 
 	for k, v := range map[string]string{
+		"LOGIN_ENABLED":          "true",
 		"DATABASE_URL":           "local",
 		"API_TLS_CERT_FILE":      "cert",
 		"API_TLS_KEY_FILE":       "key",
@@ -25,16 +28,22 @@ func TestLoginConfiguration(t *testing.T) {
 		t.Setenv(k, v)
 	}
 
-	c, e := LoadLogin()
-	if e != nil {
+	if _, e := LoadLogin(); e != nil {
 		t.Fatal(e)
-	}
-	if !c.Provider.EnableRefresh {
-		t.Fatal("native refresh tokens are not enabled")
 	}
 
 	t.Setenv("LOGIN_CLIENT_ID", "registration")
 	if _, e := LoadLogin(); e == nil {
 		t.Fatal("administrative client reused")
+	}
+}
+
+func TestRefreshRequiresLogin(t *testing.T) {
+	t.Setenv("LOGIN_ENABLED", "false")
+	for _, value := range []string{"true", "yes", "1"} {
+		t.Setenv("LOGIN_REFRESH_ENABLED", value)
+		if _, err := LoadLogin(); err == nil {
+			t.Fatal("invalid refresh configuration accepted")
+		}
 	}
 }

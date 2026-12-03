@@ -5,7 +5,7 @@
 - `auth/`: isolated application authentication PostgreSQL setup (project `govai-auth-db`).
 - `keycloak/`: isolated Keycloak PostgreSQL setup (project `govai-keycloak-db`).
 - `../keycloak/`: Keycloak server, HTTPS and local recovery-mail configuration.
-- Root `docker-compose.yml`: existing shared PostgreSQL, storage and ChromaDB setup,
+- Root `docker-compose.yml`: existing shared PostgreSQL/Redis/storage/ChromaDB setup,
   unchanged by this folder move. Do not substitute it for either authentication database.
 
 Data lives in `${DATA_DIR:-/srv/govai/data}/<service>` on the VM, outside the repo. Create it once before the first start:

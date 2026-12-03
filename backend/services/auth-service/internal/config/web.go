@@ -15,7 +15,7 @@ import (
 )
 
 type Web struct {
-	NotificationIssuer    string // set by the app notification configuration, never caller input
+	Enabled               bool
 	Provider              login.KeycloakConfig
 	Origin, CAFile        string
 	DataKey, RateKey      []byte
@@ -24,27 +24,32 @@ type Web struct {
 }
 
 // Format hides the value when it is printed with fmt (Println, Printf, Sprintf).
-
 func (Web) Format(output fmt.State, _ rune) {
 	_, _ = io.WriteString(output, "[REDACTED]")
 }
 
 // MarshalJSON hides the value when it is converted to JSON.
-
 func (Web) MarshalJSON() ([]byte, error) {
 	return []byte(`"[REDACTED]"`), nil
 }
 
 // LogValue hides the value when it is written to a slog log.
-
 func (Web) LogValue() slog.Value {
 	return slog.StringValue("[REDACTED]")
 }
 
 // LoadWeb validates browser sessions, cookie settings and trusted origin.
-
 func LoadWeb() (Web, error) {
 	var c Web
+	switch os.Getenv("WEB_SESSION_ENABLED") {
+	case "", "false":
+		return c, nil
+	case "true":
+		c.Enabled = true
+	default:
+		return c, websession.ErrUnavailable
+	}
+
 	if os.Getenv("DATABASE_URL") == "" ||
 		os.Getenv("API_TLS_CERT_FILE") == "" ||
 		os.Getenv("API_TLS_KEY_FILE") == "" {
@@ -90,12 +95,7 @@ func LoadWeb() (Web, error) {
 		return Web{}, websession.ErrUnavailable
 	}
 
-	for _, name := range []string{
-		"PROFILE_DATA_KEY",
-		"NIC_INDEX_KEY",
-		"REGISTRATION_RATE_KEY",
-		"LOGIN_RATE_KEY",
-	} {
+	for _, name := range []string{"PROFILE_DATA_KEY", "NIC_INDEX_KEY", "REGISTRATION_RATE_KEY", "LOGIN_RATE_KEY"} {
 		other, _ := base64.StdEncoding.DecodeString(os.Getenv(name))
 		if hmac.Equal(c.DataKey, other) || hmac.Equal(c.RateKey, other) {
 			return Web{}, websession.ErrUnavailable
