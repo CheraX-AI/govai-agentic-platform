@@ -64,5 +64,5 @@ Add this service under `services:` in the root `docker-compose.yml`:
 
 Then open http://localhost:8501.
 
-To start it only on request, like pgAdmin and RedisInsight, add `profiles: [tools]`
+To start it only on request, like pgAdmin, add `profiles: [tools]`
 and start it with `docker compose --profile tools up`.

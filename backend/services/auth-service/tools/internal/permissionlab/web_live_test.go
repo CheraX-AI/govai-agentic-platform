@@ -84,7 +84,6 @@ func (l *lab) webScenario(
 	}
 
 	cfg := config.Web{
-		Enabled: true,
 		Provider: login.KeycloakConfig{
 			Issuer:        issuer,
 			ClientID:      "lab-login-web",

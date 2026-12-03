@@ -54,7 +54,6 @@ func (l *lab) refreshScenario(
 	l.must(ctx, "PUT", p+"/clients/"+clientID, client, 204)
 	h, sessions, closeLogin, err := wiring.LoginWithSessions(
 		config.Login{
-			Enabled: true,
 			Provider: login.KeycloakConfig{
 				Issuer:        issuer,
 				ClientID:      "lab-login-mobile",

@@ -14,8 +14,7 @@ $taskRate = New-RegistrationKey
 $taskContent = @"
 
 # -- Registration
-# Complete the HTTPS/client settings (go run ./tools/dev-auth configure) before enabling.
-REGISTRATION_ENABLED=false
+# Complete the HTTPS/client settings with go run ./tools/dev-auth configure.
 REGISTRATION_KEYCLOAK_URL=
 REGISTRATION_REALM=GovAI
 REGISTRATION_CLIENT_ID=
@@ -30,4 +29,4 @@ REGISTRATION_RATE_KEY=$taskRate
 "@
 $taskText = (($taskExisting -replace "`r`n", "`n").TrimEnd() + "`n" + ($taskContent -replace "`r`n", "`n")).TrimStart()
 [IO.File]::WriteAllText($taskTarget, $taskText)
-Write-Host 'Added private registration settings with independent keys to .env. Registration remains disabled until HTTPS/client configuration is completed.'
+Write-Host 'Added private registration settings with independent keys to .env. Complete the HTTPS/client settings before starting the service.'

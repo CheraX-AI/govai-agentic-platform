@@ -18,8 +18,7 @@ import (
 
 // Registration connects the handler, registration service and persistent stores.
 func Registration(c config.Registration, store *postgres.Store, contexts ...context.Context) (*handler.RegistrationHandler, func(), error) {
-	if !c.Enabled ||
-		store == nil ||
+	if store == nil ||
 		len(c.FingerprintKey) != 32 ||
 		len(c.RateKey) != 32 ||
 		hmac.Equal(c.FingerprintKey, c.RateKey) {
@@ -81,9 +80,6 @@ func Registration(c config.Registration, store *postgres.Store, contexts ...cont
 		return fail()
 	}
 
-	if !c.ExpiryEnabled {
-		return h, admin.Close, nil
-	}
 	if !admin.SupportsSafeExpiry() {
 		slog.Error("registration expiry unavailable: atomic verified-account protection required")
 		return fail()

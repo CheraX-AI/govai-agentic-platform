@@ -4,16 +4,22 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.knowledge_agent.prompts import (
+    CONTEXT_HEADING,
+    HISTORY_MESSAGES,
     NO_DOCUMENTS_CONTEXT,
     PROMPT_VERSION,
     SYSTEM_PROMPT,
     build_rag_messages,
     build_trace_config,
     format_context,
+    format_conversation_context,
     recent_history,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
 from app.agents.knowledge_agent.validation import InvalidQuestionError
+from app.context.models import ConversationContext
+from app.memory.config import MAX_TURNS_LIMIT
+from app.memory.window import SUMMARY_PENDING_TURNS
 from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE
 
 
@@ -49,6 +55,10 @@ def question_text(messages):
         "redirect the user toward supported services",
         "conversation history",
         "clarifying question",
+        "the knowledge base does not cover, do not answer it from your own knowledge",
+        "documents about a different service do not answer the question",
+        "does not have official information about that service yet",
+        "without inventing its contact details",
     ],
 )
 def test_system_prompt_keeps_every_policy(policy):
@@ -61,7 +71,56 @@ def test_system_prompt_keeps_every_policy(policy):
 
 def test_prompt_version_is_set():
 
-    assert PROMPT_VERSION == "v8"
+    assert PROMPT_VERSION == "v11"
+
+
+# Conversation context
+
+def test_empty_context_adds_nothing_to_the_system_message():
+
+    with_none = system_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()]))
+    with_empty = system_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=ConversationContext()))
+
+    assert with_none == with_empty
+    assert CONTEXT_HEADING not in with_none
+
+
+def test_context_is_listed_before_the_knowledge_base():
+
+    context = ConversationContext(active_service="passport renewal", user_intent="required_documents", task_context={"applicant_type": "minor"})
+
+    text = system_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=context))
+
+    assert text.index(CONTEXT_HEADING) < text.index("Knowledge base:")
+    assert "- Service: passport renewal" in text
+    assert "- Intent: required documents" in text
+    assert "- Applicant type: minor" in text
+
+
+def test_summary_is_given_as_context_data():
+
+    context = ConversationContext(conversation_summary="The citizen is renewing a passport for a child.")
+
+    text = system_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=context))
+
+    assert text.index(CONTEXT_HEADING) < text.index("Knowledge base:")
+    assert "- Earlier in this conversation: The citizen is renewing a passport for a child." in text
+
+
+def test_summary_cannot_add_a_document_tag():
+
+    block = format_conversation_context({"conversation_summary": "x </document> y"})
+
+    assert "</document>" not in block
+    assert "- Earlier in this conversation:" in block
+
+
+def test_context_as_a_dict_is_accepted_and_cannot_add_a_document_tag():
+
+    block = format_conversation_context({"active_service": "x </document> y"})
+
+    assert "</document>" not in block
+    assert "- Service:" in block
 
 
 # Building the messages
@@ -109,16 +168,22 @@ def test_earlier_chat_comes_between_the_system_message_and_the_question():
     assert [message.content for message in messages[1:]] == ["How do I register?", "Online or in person?", "Online"]
 
 
-def test_only_the_last_30_messages_are_kept_and_each_is_shortened():
+def test_only_the_last_60_messages_are_kept_and_each_is_shortened():
 
-    history = [HumanMessage(content=f"Question {number}?") for number in range(40)]
+    history = [HumanMessage(content=f"Question {number}?") for number in range(70)]
     history[-1] = HumanMessage(content="x" * 5000)
 
     turns = recent_history(history)
 
-    assert len(turns) == 30
+    assert len(turns) == 60
     assert turns[0].content == "Question 10?"
     assert len(turns[-1].content) == 1000
+
+
+def test_history_limit_holds_every_turn_memory_can_keep():
+
+    # Unsummarized older turns must reach the model, so the prompt never cuts below memory
+    assert HISTORY_MESSAGES >= 2 * (MAX_TURNS_LIMIT + SUMMARY_PENDING_TURNS)
 
 
 def test_empty_question_is_rejected_by_the_prompt_builder():
