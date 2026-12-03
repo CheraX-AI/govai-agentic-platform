@@ -1,7 +1,8 @@
-"""Citizens' conversations: start and finish turns, keep short-term memory in step, serve and delete history."""
+"""Citizens' conversations: start and finish turns, keep short-term memory and context in step, serve and delete history."""
 
 import logging
 
+from app.context.models import load_context
 from app.conversations.models import START_BUSY, ConversationBusyError, ConversationNotFoundError
 from app.conversations.rules import decide_start, title_of
 from app.memory.errors import MemoryDataError, MemoryUnavailableError
@@ -12,6 +13,7 @@ logger = logging.getLogger(__name__)
 # Checkpoint metadata: the turn a run answered, and the newest answered turn its memory started from
 TURN_ID_KEY = "turn_id"
 AFTER_TURN_ID_KEY = "after_turn_id"
+ATTEMPT_KEY = "attempt"
 
 
 # Service
@@ -24,70 +26,103 @@ class ConversationService:
     the answered turns the store has; anything else is deleted and rebuilt from the store.
     """
 
-    def __init__(self, store, checkpointer, max_turns, in_flight_seconds, replay_seconds):
+    def __init__(self, store, checkpointer, max_turns, in_flight_seconds, replay_seconds, pending_turns=0):
 
         self.store = store
         self.checkpointer = checkpointer
         self.max_turns = max_turns
+
+        # Older turns memory may hold while they wait for their summary (0 without a summarizer)
+        self.pending_turns = pending_turns
         self.in_flight_seconds = in_flight_seconds
         self.replay_seconds = replay_seconds
 
-    def start(self, subject, conversation_id, question):
-        """Save the question as pending (creating the conversation when conversation_id is None).
+    def start(self, subject, conversation_id, question, message_id=None):
+        """Save the question as pending (creating the conversation when conversation_id is None or, with a message_id, unknown).
 
         Raises ConversationNotFoundError, ConversationBusyError or MemoryUnavailableError.
         """
 
-        def decide(last):
-            return decide_start(last, question, self.replay_seconds)
+        def decide(last, same):
+            return decide_start(last, question, self.replay_seconds, same, named=message_id is not None)
 
-        started = self.store.start_turn(subject, conversation_id, question, title_of(question), self.in_flight_seconds, decide)
+        started = self.store.start_turn(
+            subject,
+            conversation_id,
+            question,
+            title_of(question),
+            self.in_flight_seconds,
+            decide,
+            message_id,
+        )
         if started.kind == START_BUSY:
             raise ConversationBusyError()
 
         return started
 
-    def earlier_messages(self, started):
-        """The messages to send before the question: none when the checkpoint is current, else the stored turns.
+    def earlier_state(self, started):
+        """The state to send with the question: no messages when the checkpoint is current, else the stored turns and context.
 
         Raises when the checkpointer cannot be read or a stale checkpoint cannot be deleted.
         """
 
-        # A new conversation has no checkpoint yet
+        # A new conversation has no checkpoint yet; a current one already holds the turns and context
         if started.created or self.is_current(started):
-            return []
+            return {"messages": []}
 
         # Nothing answered yet: nothing to restore
         if started.last_answered_turn_id is None:
-            return []
+            return {"messages": []}
 
-        messages = self.restore(started.conversation_id)
+        state = self.restore(started.conversation_id)
 
-        return messages
+        return state
 
     def run_metadata(self, started):
         """Run metadata that tags the run's checkpoint with its turn and the answered turn before it."""
 
         # The run's memory holds the answered turns up to last_answered_turn_id, from the checkpoint or a restore
-        metadata = {TURN_ID_KEY: started.turn_id}
+        metadata = {TURN_ID_KEY: started.turn_id, ATTEMPT_KEY: started.attempt}
         if started.last_answered_turn_id is not None:
             metadata[AFTER_TURN_ID_KEY] = started.last_answered_turn_id
 
         return metadata
 
     def restore(self, conversation_id):
-        """The last answered turns from PostgreSQL, as chat messages."""
+        """The answered turns the summary does not cover, as chat messages, and the context saved with the newest one.
 
-        turns = self.store.recent_turns(conversation_id, self.max_turns)
-        messages = turns_to_messages(turns)
+        The context holds the summary and the last turn it covers, so the rebuilt memory
+        is the same as the checkpoint would be and no turn is summarized twice.
+        """
 
-        return messages
+        context = self.store.latest_context(conversation_id)
+        through_turn_id = load_context(context).summarized_through_turn_id
 
-    def complete(self, started, answer):
-        """Save the answer. On failure the run's checkpoint is deleted, so memory is never ahead of PostgreSQL."""
+        turns = self.store.recent_turns(conversation_id, self.max_turns + self.pending_turns, through_turn_id)
+        state = {
+            "messages": turns_to_messages(turns),
+            "context": context,
+        }
+
+        return state
+
+    def unsummarized_turns(self, conversation_id, after_turn_id, limit):
+        """The oldest answered turns the summary does not cover, each as its chat messages, oldest first."""
+
+        # Each turn as its question (named after the turn) and answer, as memory holds them
+        turns = self.store.oldest_turns(conversation_id, limit, after_turn_id)
+        grouped = []
+        for turn in turns:
+            grouped.append(turns_to_messages([turn]))
+
+        return grouped
+
+    def complete(self, started, answer, context=None):
+        """Save the answer and its context. On failure the run's checkpoint is deleted, so memory is never ahead of PostgreSQL."""
 
         try:
-            self.store.complete_turn(started.conversation_id, started.turn_id, answer)
+            # The summary is saved with the answer in one transaction, so it only advances when the answer is saved
+            self.store.complete_turn(started.conversation_id, started.turn_id, answer, context, started.attempt)
 
         except Exception:
             # The checkpoint already holds this answer; is_current() also catches it if this delete fails
@@ -101,7 +136,7 @@ class ConversationService:
         """Mark the question failed so a retry reopens it; a failure here is only logged."""
 
         try:
-            self.store.fail_turn(started.conversation_id, started.turn_id)
+            self.store.fail_turn(started.conversation_id, started.turn_id, started.attempt)
         except MemoryUnavailableError:
             logger.warning("conversation turn not marked failed")
 
@@ -171,10 +206,14 @@ class ConversationService:
         if saved is None:
             return False
 
-        # Current only when its run answered the newest answered turn and started from the one before it
+        # Current only when the attempt that answered the newest answered turn made it, starting from the turn before
         remembered = saved.metadata.get(TURN_ID_KEY)
         after = saved.metadata.get(AFTER_TURN_ID_KEY)
-        if remembered is not None and remembered == started.last_answered_turn_id and after == started.second_last_answered_turn_id:
+        same_turns = remembered is not None and remembered == started.last_answered_turn_id and after == started.second_last_answered_turn_id
+
+        # Checkpoints from before attempts were counted were made by attempt 1
+        same_attempt = saved.metadata.get(ATTEMPT_KEY, 1) == (started.last_answered_attempt or 1)
+        if same_turns and same_attempt:
             return True
 
         # A failed or overlapping run, or one whose answer was not saved: delete it, so the restore is not added on top

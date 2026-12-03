@@ -5,7 +5,9 @@
 
 INPUT_VALIDATION_NODE = "input_validation"
 INPUT_SAFETY_NODE = "input_safety"
+CONTEXT_UPDATE_NODE = "context_update"
 KNOWLEDGE_AGENT_NODE = "knowledge_agent"
+SUMMARIZE_NODE = "summarize"
 REMEMBER_NODE = "remember"
 RESPONSE_VALIDATION_NODE = "response_validation"
 FALLBACK_NODE = "fallback"

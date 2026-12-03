@@ -3,6 +3,7 @@ Run: python tests/test_streaming_stdlib.py
 The FastAPI/LangGraph integration suite remains tests/test_streaming.py.
 """
 import ast
+import contextlib
 import json
 import logging
 from pathlib import Path
@@ -33,6 +34,10 @@ class StreamingAlgorithms(unittest.TestCase):
                     "KnowledgeAnswer":lambda **kwargs:SimpleNamespace(**kwargs), "clean_question":lambda s:s,
                     "build_rag_messages":lambda *args:[],"build_trace_config":lambda *args:None,
                     "stream_llm":stream,"LLMError":Failure,
+                    # The merged answer() also takes a deadline and a rewritten search query; neither changes streaming
+                    "unlimited":lambda:SimpleNamespace(step=lambda name:contextlib.nullcontext(),remaining=lambda:float("inf")),
+                    "build_search_query":lambda question,search_query=None,context=None:question,
+                    "SAVE_RESERVE_SECONDS":2,"ANSWER_MIN_SECONDS":6,
                 })
                 rag=SimpleNamespace(retrieve=lambda *args,**kwargs:[object()])
                 output=[];answer=ns["KnowledgeAgent"](None,rag,scope).answer("Synthetic question",on_text=output.append)

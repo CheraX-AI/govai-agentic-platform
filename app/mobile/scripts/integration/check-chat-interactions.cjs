@@ -17,7 +17,7 @@ const native = Object.fromEntries(['Text','View','Image','Pressable','ScrollView
 Object.assign(native, { AccessibilityInfo: { announceForAccessibility() {} }, StyleSheet: { create: value => value }, Keyboard: { dismiss() {} }, Animated: { Value: class { setValue() {} stopAnimation() {} } } });
 const stubs = {
   react: hooks, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': native,
-  'expo-font': { useFonts: () => [true] }, 'expo-status-bar': { StatusBar: 'StatusBar' },
+  'expo-font': { useFonts: () => [true] }, 'expo-status-bar': { StatusBar: 'StatusBar' }, 'expo-crypto': { randomUUID: require('node:crypto').randomUUID },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
   './ChatHeader': { ChatHeader: 'ChatHeader', ChatIcon: 'ChatIcon' },
   './ChatHomeMenu': { ChatHomeMenu: 'ChatHomeMenu', chatHomeMenuAssets: {} },
@@ -48,7 +48,7 @@ function flatten(node, result = []) {
 const { ChatHomeContent } = load('components/ChatHomeContent');
 const { ChatError } = load('services/chatApi');
 const calls = [];
-const props = { mode: 'authenticated', onExit() {}, onSendChat: (text,signal,conversationId,progress) => new Promise((resolve,reject) => calls.push({ text, signal, conversationId, progress, resolve, reject })) };
+const props = { mode: 'authenticated', onExit() {}, onSendChat: (text,signal,conversationId,messageId,progress) => new Promise((resolve,reject) => calls.push({ text, signal, conversationId, messageId, progress, resolve, reject })) };
 const render = () => { cursor = 0; return flatten(ChatHomeContent(props)); };
 const find = (tree,type) => tree.find(node => node.type === type);
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -66,7 +66,7 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   conversation.props.onRetry(); assert.equal(calls.length,1,'cannot retry a successful turn');
   sendQuestion('Retry native question'); calls[1].reject(new ChatError(503,'Synthetic failure')); await settle();
   conversation = find(render(),'ChatConversation'); assert.equal(conversation.props.canRetry,true);
-  conversation.props.onRetry(); conversation.props.onRetry(); assert.equal(calls.length,3);
+  conversation.props.onRetry(); conversation.props.onRetry(); assert.equal(calls.length,3); assert.equal(calls[2].messageId,calls[1].messageId,'a retry resends the same message ID');
   assert.equal(find(render(),'ChatConversation').props.thread.messages.length,3,'retry does not append citizen again');
   calls[2].resolve({ answer: 'Recovered answer', sources: [] }); await settle();
   sendQuestion('Invalid native question'); calls[3].reject(new ChatError(400,'Correct this question')); await settle();
@@ -83,7 +83,7 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   assert.equal(calls[5].signal.aborted,true);
   calls[5].resolve({ answer: 'Stale answer', sources: [] }); await settle();
   assert.equal(find(render(),'ChatConversation'),undefined);
-  sendQuestion('Fresh native question'); assert.equal(calls[6].conversationId,undefined);
+  sendQuestion('Fresh native question'); assert.match(calls[6].conversationId,/^[0-9a-f-]{36}$/); assert.notEqual(calls[6].conversationId,calls[5].conversationId);
   calls[6].resolve({answer:'New answer',sources:[]}); await settle();
 
   // GA-264 partial text stays outside completed messages and is fenced by the active attempt.

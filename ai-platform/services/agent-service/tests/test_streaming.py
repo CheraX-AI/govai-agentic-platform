@@ -48,7 +48,7 @@ def test_disconnect_is_never_complete():
 
 def test_real_graph_custom_stream_mode():
     class Agent:
-        def answer(self, question, request_id=None, history=(), on_text=None):
+        def answer(self, question, request_id=None, history=(), context=None, deadline=None, search_query=None, on_text=None):
             on_text("Synthetic "); on_text("answer")
             return KnowledgeAnswer(answer="Synthetic answer", scope="govai_documents", prompt_version="v2")
     frames = [json.loads(line) for line in stream_answer(build_graph(Agent()), ChatRequest(message="Synthetic question"), {})]
@@ -83,7 +83,7 @@ def test_provider_stream_closes_and_bounds():
 def test_invalid_question_retains_existing_advice_response():
     from app.agents.knowledge_agent.validation import InvalidQuestionError
     class Agent:
-        def answer(self, question, request_id=None, history=(), on_text=None):
+        def answer(self, question, request_id=None, history=(), context=None, deadline=None, search_query=None, on_text=None):
             raise InvalidQuestionError("Synthetic advice on how to ask")
     frames = [json.loads(line) for line in stream_answer(build_graph(Agent()), ChatRequest(message="x"), {})]
     assert frames[-1]["type"] == "complete"

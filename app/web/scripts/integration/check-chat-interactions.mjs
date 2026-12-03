@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { resolve, dirname, extname } from 'node:path'
-import { ChatError, sendChat } from '../../src/services/chatApi.ts'
+import { ChatError, MAX_MESSAGE_CHARS, sendChat } from '../../src/services/chatApi.ts'
 import { responseCopyText } from '../../src/services/messageTemplates.ts'
 
 const require = createRequire(import.meta.url)
@@ -25,7 +25,7 @@ function hookHarness(service) {
     if (cache.has(file)) return cache.get(file).exports
     const module = { exports: {} }; cache.set(file, module)
 
-    compileFixture(file, ts, name => name === 'react' ? react : name.endsWith('/chatApi') ? { ChatError, sendChat: service } : load(resolve(dirname(file), name)), module, false)
+    compileFixture(file, ts, name => name === 'react' ? react : name.endsWith('/chatApi') ? { ChatError, MAX_MESSAGE_CHARS, sendChat: service } : load(resolve(dirname(file), name)), module, false)
     return module.exports
   }
   const { useConversation } = load(resolve(root, 'src/chat/useConversation.ts'))
@@ -64,7 +64,7 @@ chat.submit('Pending before New chat'); chat = render(); chat.reset()
 assert.equal(calls[4].signal.aborted, true)
 calls[4].resolve({ answer: 'Late answer', sources: [], conversationId: id }); await settle()
 chat = render(); assert.equal(chat.status, 'idle'); assert.equal(chat.messages.length, 0)
-chat.submit('New conversation'); assert.equal(calls[5].conversationId, undefined)
+chat.submit('New conversation'); assert.notEqual(calls[5].conversationId, id); assert.match(calls[5].conversationId, /^[0-9a-f-]{36}$/)
 calls[5].reject(new ChatError(403, 'Not permitted')); await settle()
 chat = render(); assert.equal(chat.canRetry, false)
 

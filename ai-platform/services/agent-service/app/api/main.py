@@ -15,14 +15,18 @@ from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
 from app.api.responses import busy, json_response, not_found, read_request_id, unavailable
 from app.api.schemas import ChatRequest, ChatResponse, to_chat_response
+from app.context.extractor import create_context_extractor
+from app.context.summarizer import create_summarizer
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
+from app.deadline import BUDGET_HEADER, Deadline, budget_seconds
 from app.graph.constants import FAILURE_UNAVAILABLE
 from app.graph.workflow import build_graph
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import load_memory_settings
 from app.memory.encryption import build_key_ring, create_serializer
+from app.memory.window import SUMMARY_PENDING_TURNS, question_message
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +35,8 @@ HEALTH_PATH = "/health"
 
 # Error bodies: short, fixed, and never holding the question
 INVALID_REQUEST_DETAIL = (
-    'The body must be {"message": "<question>"} with 1-4000 characters, '
-    'and an optional "conversation_id" (a lowercase UUID).'
+    'The body must be {"message": "<question>"} with 1-1000 characters, '
+    'and an optional "conversation_id" and "message_id" (lowercase UUIDs).'
 )
 INVALID_QUERY_DETAIL = "The request is invalid."
 
@@ -91,6 +95,10 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
         request_id = read_request_id(request)
         metadata = {"request_id": request_id}
 
+        # The time core-service will still wait, never more than the agent's own deadline
+        settings = request.app.state.settings
+        deadline = Deadline(budget_seconds(request.headers.get(BUDGET_HEADER), settings.request_deadline_seconds))
+
         # Memory off: answer the question alone; nothing is stored and no ID is returned
         if request.app.state.conversations is None:
             if request.headers.get("accept") == STREAM_MEDIA:
@@ -100,9 +108,9 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
                     astream_answer(request.app.state.graph, stateless, metadata), media_type=STREAM_MEDIA,
                     headers={"X-Request-ID": request_id, "Cache-Control": "no-store", "X-Accel-Buffering": "no"},
                 )
-            response = answer_without_memory(request.app.state, body, metadata)
+            response = answer_without_memory(request.app.state, body, metadata, deadline)
         else:
-            response = answer_in_conversation(request.app.state, body, subject, metadata)
+            response = answer_in_conversation(request.app.state, body, subject, metadata, deadline)
 
         return response
 
@@ -132,25 +140,41 @@ def build_graphs():
         store.close()
         raise
 
-    memory_graph = build_graph(knowledge_agent, checkpointer, settings.max_turns)
     conversations = ConversationService(
         store,
         checkpointer,
         settings.max_turns,
         settings.in_flight_seconds,
         settings.replay_seconds,
+        SUMMARY_PENDING_TURNS,
+    )
+
+    # The context and summary nodes need memory, so their LLM clients are made only here
+    memory_graph = build_graph(
+        knowledge_agent,
+        checkpointer,
+        settings.max_turns,
+        create_context_extractor(),
+        create_summarizer(settings.summary_max_tokens),
+        # The summary reads older turns from PostgreSQL through the conversation service
+        turn_source=conversations,
     )
     logger.info("conversation memory is on", extra={"max_turns": settings.max_turns})
 
     return graph, memory_graph, conversations, checkpointer
 
 
-def answer_without_memory(state, body, metadata):
+def answer_without_memory(state, body, metadata, deadline):
 
     request_id = metadata["request_id"]
 
+    # Without memory there is no conversation to continue; a 404 makes the app start a new chat
+    if body.conversation_id is not None:
+        return not_found(request_id)
+
     try:
-        result = state.graph.invoke({"messages": [HumanMessage(content=body.message)]}, config={"metadata": metadata})
+        config = {"metadata": metadata, "configurable": {"deadline": deadline}}
+        result = state.graph.invoke({"messages": [HumanMessage(content=body.message)]}, config=config)
     except Exception as error:
         log_graph_failure(request_id, error)
         return unavailable(request_id)
@@ -159,20 +183,21 @@ def answer_without_memory(state, body, metadata):
     if reply is None:
         return unavailable(request_id)
 
-    log_finished(request_id, result)
+    log_finished(request_id, result, deadline)
     response = json_response(reply.model_dump(exclude_none=True), request_id)
 
     return response
 
 
-def answer_in_conversation(state, body, subject, metadata):
+def answer_in_conversation(state, body, subject, metadata, deadline):
 
     request_id = metadata["request_id"]
     conversations = state.conversations
 
     try:
         # Save the question as pending before the model is asked (a new conversation when no ID was sent)
-        started = conversations.start(subject, body.conversation_id, body.message)
+        with deadline.step("start"):
+            started = conversations.start(subject, body.conversation_id, body.message, body.message_id)
 
     except ConversationNotFoundError:
         return not_found(request_id)
@@ -193,7 +218,7 @@ def answer_in_conversation(state, body, subject, metadata):
     metadata["conversation_id"] = started.conversation_id
 
     try:
-        result = run_in_conversation(state, started, body.message, metadata)
+        result = run_in_conversation(state, started, body.message, metadata, deadline)
     except Exception as error:
         log_graph_failure(request_id, error)
         conversations.fail(started)
@@ -209,30 +234,33 @@ def answer_in_conversation(state, body, subject, metadata):
         conversations.fail(started)
     else:
         try:
-            # No answer is returned before it is saved
-            conversations.complete(started, reply.answer)
+            # No answer is returned before it is saved; it is saved even when core-service stopped waiting, so a retry replays it
+            with deadline.step("save"):
+                conversations.complete(started, reply.answer, result.get("context"))
         except Exception as error:
             logger.warning("conversation answer not saved", extra={"request_id": request_id, "error_type": type(error).__name__})
             return unavailable(request_id)
 
-    log_finished(request_id, result)
+    log_finished(request_id, result, deadline)
     response = json_response(reply.model_dump(exclude_none=True), request_id)
 
     return response
 
 
-def run_in_conversation(state, started, question, metadata):
+def run_in_conversation(state, started, question, metadata, deadline):
 
-    # The checkpoint holds the earlier turns; when it is missing or out of date PostgreSQL restores them
+    # The checkpoint holds the earlier turns and context; when it is missing or out of date PostgreSQL restores them
     conversations = state.conversations
-    messages = conversations.earlier_messages(started) + [HumanMessage(content=question)]
+    with deadline.step("restore"):
+        graph_input = conversations.earlier_state(started)
+    graph_input["messages"] = graph_input["messages"] + [question_message(question, started.turn_id)]
 
-    # One thread per conversation; the checkpoint is saved once, when the run ends, tagged with its turn
+    # One thread per conversation; the checkpoint is saved once, when the run ends, tagged with its turn and attempt
     config = {
         "metadata": {**metadata, **conversations.run_metadata(started)},
-        "configurable": {"thread_id": started.conversation_id},
+        "configurable": {"thread_id": started.conversation_id, "deadline": deadline},
     }
-    result = state.memory_graph.invoke({"messages": messages}, config=config, durability="exit")
+    result = state.memory_graph.invoke(graph_input, config=config, durability="exit")
 
     return result
 
@@ -271,9 +299,18 @@ def log_graph_failure(request_id, error):
     logger.error("chat graph failed", extra={"request_id": request_id, "error_type": type(error).__name__})
 
 
-def log_finished(request_id, result):
+def log_finished(request_id, result, deadline):
 
-    logger.info("chat request finished", extra={"request_id": request_id, "failure": result.get("failure")})
+    # Step durations in milliseconds, for p50/p95/p99; never any question or answer text
+    logger.info(
+        "chat request finished",
+        extra={
+            "request_id": request_id,
+            "failure": result.get("failure"),
+            "total_ms": deadline.total_ms(),
+            "steps_ms": dict(deadline.timings),
+        },
+    )
 
 
 def handle_invalid_request(request, error):
