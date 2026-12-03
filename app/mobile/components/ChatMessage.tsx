@@ -10,7 +10,7 @@ export function AiResponse({ message }: { message: Message }) {
   return <View style={styles.answer}>
     <View style={styles.from}><View style={styles.avatar}><Image source={conversationAssets.avatar} accessible={false} resizeMode="stretch" style={styles.avatarImage} /></View>
       <Text style={styles.name}>GovAI</Text><Text style={styles.caption}>{message.live ? 'AI response' : 'Local demo \u00b7 Mock response'}</Text></View>
-    <MessageTemplateRenderer answer={message.text} presentation={message.presentation} sources={message.sources} />
+    <MessageTemplateRenderer answer={message.text} sources={message.sources} />
     {message.nicSample && <>
       <View>{[1,2,3,4,5].map(number => <View key={number} style={styles.step}>
         <View style={styles.rail}><View style={styles.number}><Text style={styles.numberText}>{number}</Text></View>{number < 5 && <View style={styles.line} />}</View>

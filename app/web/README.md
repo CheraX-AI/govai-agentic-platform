@@ -220,17 +220,7 @@ useProfile -> profileApi -> auth-service. UI components call the hook's actions;
 they do not issue requests or store credentials. No new registration/login
 architecture is introduced.
 
-## GA-260 web message templates
-
-`/preview/templates` is a development-only T01–T08 gallery matching the desktop
-samples reviewed on 30 November 2026. Review one template at a time with the
-selector or Previous/Next arrows. Supported GA-302 blocks also render through the existing protected chat,
-with legacy text fallback. Source panels, safe Markdown and copy/fallback controls
-are included; map/contact/link/document actions remain disconnected GA-289 previews.
-No prompts or agent generation behavior were changed.
-
-
-### Normal UI and developer tools (1 December 2026)
+## Normal UI and developer tools (1 December 2026)
 
 Normal users enter through `/login`, `/app/home`, `/app/chat` and `/app/profile`.
 In development, `/preview/chat` without `?tools=1` redirects to the real protected
@@ -281,7 +271,7 @@ Run node scripts/check-notifications.mjs for the standalone contract checks.
 ## Shared chat helpers and Docker build context
 
 The platform service paths re-export pure helpers from `app/shared/chat` so web
-and mobile validate the same template and streaming contract. Vite allows that
+and mobile validate the same Markdown, copy and streaming contract. Vite allows that
 directory; Expo watches it through `app/mobile/metro.config.cjs`. Keep both
 `web`/`mobile` and `shared` in their repository positions.
 

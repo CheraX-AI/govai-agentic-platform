@@ -96,7 +96,6 @@ export function useConversation(
           sender: 'ai',
           text: reply.answer,
           sources: reply.sources,
-          presentation: reply.presentation,
           createdAt: Date.now(),
         },
       ])

@@ -1,6 +1,5 @@
 import type { ChatSource } from './services/chatApi';
-import type { MessagePresentation } from './services/messageTemplates';
-export type ChatMessage = { id: number; role: 'citizen' | 'ai'; text: string; nicSample?: boolean; live?: boolean; sources?: ChatSource[]; presentation?: MessagePresentation };
+export type ChatMessage = { id: number; role: 'citizen' | 'ai'; text: string; nicSample?: boolean; live?: boolean; sources?: ChatSource[] };
 // conversationId: the hidden ID for this thread, created by the app with its first live question.
 export type LocalThread = { id: number; title: string; messages: ChatMessage[]; conversationId?: string };
 export const conversationAssets = {

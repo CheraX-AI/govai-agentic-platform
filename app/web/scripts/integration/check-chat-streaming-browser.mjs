@@ -14,7 +14,7 @@ try{
  await choose('stream');const started=Date.now();await submit()
  await until('Boolean(document.querySelector(".chat-partial"))','first partial')
  const firstVisibleMs=Date.now()-started
- assert.equal(await evaluate('document.querySelectorAll(".chat-message.ai,.template-card,.template-inline-citation,.chat-partial a[href]").length'),0)
+ assert.equal(await evaluate('document.querySelectorAll(".chat-message.ai,.template-inline-citation,.chat-partial a[href]").length'),0)
  assert.equal(await evaluate('document.querySelector(".chat-partial").textContent.includes("not yet complete")'),true)
  await screenshot('web-partial')
  await until('document.querySelectorAll(".chat-message.ai").length===1','final response')

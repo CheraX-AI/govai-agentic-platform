@@ -119,8 +119,7 @@ function Startup() {
   const loginVisit = navigation.current.loginVisit;
   const connectedDemo = __DEV__ && process.env.EXPO_PUBLIC_CONNECTED_UI_DEMO === '1';
   const [profilePreviewOpen, setProfilePreviewOpen] = useState(() => __DEV__ && process.env.EXPO_PUBLIC_PROFILE_PREVIEW === '1');
-  const [templatesPreviewOpen, setTemplatesPreviewOpen] = useState(() => __DEV__ && process.env.EXPO_PUBLIC_MESSAGE_TEMPLATES_PREVIEW === '1');
-  const nativeAuth = useNativeSession(!connectedDemo && !profilePreviewOpen && !templatesPreviewOpen);
+  const nativeAuth = useNativeSession(!connectedDemo && !profilePreviewOpen);
   const [nativePage, setNativePage] = useState<'chat' | 'profile'>('chat');
   const wasAuthenticated = useRef(false);
   useEffect(() => {
@@ -217,10 +216,6 @@ function Startup() {
   const [assetError, setAssetError] = useState(false);
   const ready = fontsLoaded && loadedAssets.size === startupAssets.length && !assetError;
   // Replacement, not a pushed route: Android Back cannot revisit loading.
-  if (__DEV__ && ready && templatesPreviewOpen && process.env.EXPO_PUBLIC_MESSAGE_TEMPLATES_PREVIEW === '1') {
-    const MessageTemplatesPreview = require('./pages/MessageTemplatesPreviewScreen').default as typeof import('./pages/MessageTemplatesPreviewScreen').default;
-    return <MessageTemplatesPreview onExit={() => setTemplatesPreviewOpen(false)} />;
-  }
   if (ready && resetToken) return <ResetPasswordForm key={resetVisit} token={resetToken} onComplete={nativeAuth.logout} onExit={() => { setResetToken(null); setScreen('login'); }} />;
   if (ready && recoveryReceipt) return <CheckEmailContent mode="live" receipt={recoveryReceipt}
     onBack={() => { setRecoveryReceipt(null); setScreen('forgot'); }} onDifferentNic={() => { setRecoveryReceipt(null); setScreen('forgot'); }}

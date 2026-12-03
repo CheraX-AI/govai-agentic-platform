@@ -18,7 +18,7 @@ export function ChatMessage({ message }: { message: Message }) {
       </div>
 
       {message.sender === 'ai' ? (
-        <MessageTemplates answer={message.text} presentation={message.presentation} sources={message.sources} />
+        <MessageTemplates answer={message.text} sources={message.sources} />
       ) : <div className="message-bubble">{message.text}</div>}
     </article>
   )

@@ -60,12 +60,12 @@ try{
  const nativeProgress=[]
  assert.equal((await nativeApi.sendChat('https://core.example.test','synthetic-token','Synthetic question',signal(),async(url,options)=>{assert.equal(options.headers.Accept,STREAM_MEDIA);assert.equal(options.credentials,'omit');return response(wire,true)},undefined,undefined,s=>nativeProgress.push(s))).answer,answer)
  assert.deepEqual(nativeProgress,[answer]);cases+=2
- for(const api of ['web','native'])for(const kind of ['json','bad source','bad presentation','disconnect']){
-  const body=kind==='bad source'?{...reply,sources:[{number:1,title:'x',url:'javascript:bad'}]}:kind==='bad presentation'?{...reply,presentation:{version:99}}:reply
+ for(const api of ['web','native'])for(const kind of ['json','bad source','disconnect']){
+  const body=kind==='bad source'?{...reply,sources:[{number:1,title:'x',url:'javascript:bad'}]}:reply
   const transport=async(url)=>new URL(url).pathname.endsWith('/csrf')?Response.json({csrf_token:'A'.repeat(43)}):kind==='json'?Response.json(body):response(line({v:1,type:'text',text:answer})+(kind==='disconnect'?'':line({v:1,type:'complete',reply:body})))
   globalThis.fetch=transport
   const run=()=>api==='web'?sendChat('Synthetic question',signal(),undefined,undefined,()=>{}):nativeApi.sendChat('https://core.example.test','token','Synthetic question',signal(),transport,undefined,undefined,()=>{})
-  if(kind==='bad source'||kind==='disconnect')await assert.rejects(run());else{const r=await run();assert.equal(r.answer,answer);assert.equal(r.presentation,undefined)}
+  if(kind==='bad source'||kind==='disconnect')await assert.rejects(run());else{const r=await run();assert.equal(r.answer,answer)}
   cases++
  }
 }finally{globalThis.fetch=oldFetch}

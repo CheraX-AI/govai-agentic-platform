@@ -24,19 +24,19 @@ Each UTF-8 JSON object occupies one newline-terminated line. Version 1 permits:
 {"v":1,"type":"complete","reply":{"answer":"Provisional plain text","sources":[]}}
 ```
 
-`text` carries a nonempty delta. No HTML, sources, presentation or action objects
+`text` carries a nonempty delta. No HTML, sources or action objects
 are accepted in text frames. Clients show accumulated content as literal text with
 an incomplete label. It is not a completed assistant message and has no source,
 copy or action controls. It is never persisted by this change.
 
-`complete` carries the existing reply, validated using the existing source and
-optional presentation rules. If text frames were emitted, their concatenation must
+`complete` carries the existing reply, validated using the existing answer and
+source rules. If text frames were emitted, their concatenation must
 equal the final answer exactly. A final-only response is allowed (e.g. a legacy
-upstream or no-retrieval-result answer). Invalid presentation retains the existing
-whole-extension fallback; invalid base answer/sources fail the response. Core assigns
+upstream or no-retrieval-result answer). An invalid answer or sources fail the
+response. Core assigns
 the verified conversation ID; web and clients check continued IDs as before.
 The final reply is published only after the stream closes normally. No later frame
-is accepted. UI cards and citation controls are created only from that final reply.
+is accepted. Citation controls are created only from that final reply.
 
 Once output has started, failure is a terminal fixed frame:
 

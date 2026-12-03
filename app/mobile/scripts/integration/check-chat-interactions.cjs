@@ -142,10 +142,8 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   const { sendChat }=load('services/chatApi');
   await assert.rejects(sendChat('https://api.example.test','synthetic-access','Question',new AbortController().signal,async()=>Response.json({answer:'  ',sources:[]})),error=>error.status===502&&error.kind==='empty');
   const { responseCopyText }=load('services/messageTemplates');
-  const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'template-contract.fixture.json'),'utf8'));
-  const copied=responseCopyText('Summary',fixture.presentation,fixture.sources);
-  assert.ok(copied.includes(fixture.presentation.blocks.find(block=>block.type==='procedure').steps[0].detail));
-  assert.ok(copied.includes('| --- |')); assert.ok(copied.includes(fixture.sources[0].title));
-  assert.equal(responseCopyText('Legacy',{version:99,blocks:[{html:'UNTRUSTED'}]},[]),'Legacy');
+  const sources=[{number:1,title:'Synthetic guide',page:2,url:'https://example.test/guide'}];
+  assert.equal(responseCopyText('Summary [1]',sources),'Summary [1]\n\nSources\n[1] Synthetic guide — Page 2\nhttps://example.test/guide');
+  assert.equal(responseCopyText('Plain',[]),'Plain');
   console.log('PASS: native duplicate-send/retry prevention, success/empty/error states, edit failed question, New chat stale replies/ID reset, manual-read scrolling, latest control and authenticated labels. Hook/geometry simulation; no device claim.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

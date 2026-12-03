@@ -15,8 +15,7 @@
     "preview:reset-password:dev": "node scripts/preview-reset-password.cjs",
     "preview:password-updated:dev": "node scripts/preview-password-updated.cjs",
     "preview:chat-home:dev": "node scripts/preview-chat-home.cjs",
-    "preview:profile:dev": "node scripts/preview-profile.cjs",
-    "preview:templates:dev": "node scripts/preview-message-templates.cjs"
+    "preview:profile:dev": "node scripts/preview-profile.cjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",

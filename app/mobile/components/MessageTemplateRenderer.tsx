@@ -2,21 +2,16 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { ChatSource } from '../services/chatApi';
-import { parsePresentation, parseSafeMarkdown, readableMarkdownLinks, responseCopyText } from '../services/messageTemplates';
-import type { MessageBlock } from '../services/messageTemplates';
+import { parseSafeMarkdown, readableMarkdownLinks, responseCopyText } from '../services/messageTemplates';
 import { layout } from '../layout';
 import { SourceEvidence } from './SourceEvidence';
 
 function Label({ value, strong = false }: { value: string; strong?: boolean }) {
   return <Text selectable style={[s.body, strong && s.strong]}>{value}</Text>;
 }
-export function MessageTemplateRenderer({ answer, presentation, sources = [], children }: { answer: string; presentation?: unknown; sources?: ChatSource[]; children?: ReactNode }) {
+export function MessageTemplateRenderer({ answer, sources = [], children }: { answer: string; sources?: ChatSource[]; children?: ReactNode }) {
   const [sourceNumber, setSourceNumber] = useState<number | null>(null);
   const [copyOpen, setCopyOpen] = useState(false);
-  const validated = parsePresentation(presentation, sources);
-  function refs(numbers?: number[]) {
-    return numbers?.length ? <View style={s.references}>{numbers.map(number => <Pressable key={number} accessibilityRole="button" accessibilityLabel={`Open source ${number}`} style={s.reference} onPress={() => setSourceNumber(number)}><Text style={s.referenceText}>[{number}]</Text></Pressable>)}</View> : null;
-  }
   function markers(value: string, strong: boolean, prefix: number) {
     const parts = value.split(/(\[\d{1,3}\])/g);
     if (parts.length > 300) return [<Label key={prefix} value={value} strong={strong} />];
@@ -42,21 +37,9 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
   function markdown(value: string) {
     return parseSafeMarkdown(value).map((part, i) => part.kind === 'table' ? <View key={i}>{table(part.columns, part.rows)}</View> : <View key={i} style={s.markdownLine}>{part.kind === 'heading' ? <Text accessibilityRole="header" style={[s.heading]}>{part.text}</Text> : inline(part.text)}</View>);
   }
-  function block(value: MessageBlock) {
-    return <View key={value.id} style={value.type === 'text' ? s.textBlock : s.card}>
-      {value.title && <Text accessibilityRole="header" style={[s.heading]}>{value.title}</Text>}
-      {value.type === 'text' && markdown(value.markdown)}
-      {value.type === 'procedure' && value.steps.map((step, index) => <View key={step.id} style={s.step}><View style={s.rail}><View style={s.number}><Text style={s.numberText}>{index + 1}</Text></View>{index < value.steps.length - 1 && <View style={s.line} />}</View><View style={s.stepContent}><Label value={step.title} strong />{markdown(step.detail)}{refs(step.source_numbers)}</View></View>)}
-      {value.type === 'checklist' && value.items.map(item => <View key={item.id} style={s.check}><Text accessible={false} style={s.body}>□</Text><View style={s.flex}><Label value={item.text} />{refs(item.source_numbers)}</View></View>)}
-      {value.type === 'table' && <>{table(value.columns.map(c => c.label), value.rows)}{value.caption && <Label value={value.caption} />}</>}
-      {value.type === 'notice' && <View style={[s.notice, value.severity === 'warning' && s.warning]}><Text style={s.caption}>{value.severity === 'warning' ? 'Warning' : 'Information'}</Text><Label value={value.text} />{value.date && <Text style={s.caption}>{value.date_label}: {value.date}</Text>}</View>}
-      {value.type === 'faq' && value.items.map(item => <View key={item.id} style={s.faq}><Label value={item.question} strong />{markdown(item.answer)}{refs(item.source_numbers)}</View>)}
-      {refs(value.source_numbers)}
-    </View>;
-  }
-  const copyText = responseCopyText(answer, validated, sources);
+  const copyText = responseCopyText(answer, sources);
   return <View style={s.root}>
-    <View style={s.bubble}>{validated ? validated.blocks.map(block) : markdown(answer)}{children}
+    <View style={s.bubble}>{markdown(answer)}{children}
       {sources.length > 0 && <View style={s.sourceList}><Text style={s.caption}>Source references</Text>{sources.map(source => <Pressable key={source.number} accessibilityRole="button" accessibilityLabel={`Open source ${source.number}: ${source.title}${source.page ? `, page ${source.page}` : ''}`} style={s.sourceButton} onPress={() => setSourceNumber(source.number)}><Text style={[s.caption]}>[{source.number}] {source.title}{source.page ? ` · p. ${source.page}` : ''}</Text></Pressable>)}</View>}
       {!sources.length && <Text style={s.caption}>No source information was returned with this answer.</Text>}
     </View>
@@ -70,12 +53,11 @@ export function MessageTemplateRenderer({ answer, presentation, sources = [], ch
   </View>;
 }
 const s = StyleSheet.create({
-  root: { gap: 6 }, flex: { flex: 1, minWidth: 0 }, bubble: { backgroundColor: '#f5f5f5', borderWidth: 1, borderColor: '#ececec', borderRadius: 20, borderTopLeftRadius: 6, padding: 14, gap: 12 },
+  root: { gap: 6 }, bubble: { backgroundColor: '#f5f5f5', borderWidth: 1, borderColor: '#ececec', borderRadius: 20, borderTopLeftRadius: 6, padding: 14, gap: 12 },
   body: { fontFamily: 'Inter_400Regular', color: '#142033', fontSize: 15, lineHeight: 24 }, strong: { fontFamily: 'Inter_600SemiBold' }, heading: { fontFamily: 'Inter_600SemiBold', color: '#142033', fontSize: 16, lineHeight: 25 },
-  caption: { fontFamily: 'Inter_400Regular', color: '#666', fontSize: 12, lineHeight: 19 }, textBlock: { gap: 5 }, markdownLine: { marginBottom: 3 }, card: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 16, padding: 14, gap: 12 },
-  step: { flexDirection: 'row', gap: 12 }, rail: { width: 28, alignItems: 'center' }, number: { minWidth: 28, minHeight: 28, borderRadius: 16, backgroundColor: '#a30f2d', alignItems: 'center', justifyContent: 'center', padding: 3 }, numberText: { color: '#fff', fontFamily: 'Inter_600SemiBold', fontSize: 13 }, line: { flex: 1, width: 2, backgroundColor: '#fecdd3', marginTop: 5, minHeight: 12 }, stepContent: { flex: 1, minWidth: 0, gap: 5, paddingBottom: 8 }, check: { flexDirection: 'row', gap: 10 },
-  notice: { backgroundColor: '#f8fafc', borderRadius: 10, padding: 12, gap: 8 }, warning: { backgroundColor: '#fff8ea' }, faq: { gap: 6 }, tableWrap: { gap: 7 }, tableRow: { flexDirection: 'row' }, tableHead: { backgroundColor: '#f8fafc' }, cell: { width: 160, padding: 10, borderWidth: .5, borderColor: '#d9dee5' },
-  references: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }, reference: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, justifyContent: 'center', alignItems: 'center' }, referenceText: { color: '#891b30', fontFamily: 'Inter_500Medium', fontSize: 13, lineHeight: 20 }, inlineReference: { color: '#891b30', textDecorationLine: 'underline' },
+  caption: { fontFamily: 'Inter_400Regular', color: '#666', fontSize: 12, lineHeight: 19 }, markdownLine: { marginBottom: 3 },
+  tableWrap: { gap: 7 }, tableRow: { flexDirection: 'row' }, tableHead: { backgroundColor: '#f8fafc' }, cell: { width: 160, padding: 10, borderWidth: .5, borderColor: '#d9dee5' },
+  reference: { minWidth: layout.touchTarget, minHeight: layout.touchTarget, justifyContent: 'center', alignItems: 'center' }, referenceText: { color: '#891b30', fontFamily: 'Inter_500Medium', fontSize: 13, lineHeight: 20 },
   missingReference: { color: '#666', textDecorationLine: 'underline', textDecorationStyle: 'dotted' },
   inlineRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   sourceList: { gap: 3 }, sourceButton: { minHeight: layout.touchTarget, justifyContent: 'center', paddingVertical: 5 }, copy: { minHeight: layout.touchTarget, alignSelf: 'flex-start', justifyContent: 'center', paddingHorizontal: 6 },

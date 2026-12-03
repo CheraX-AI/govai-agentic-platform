@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { compileFixture } from '../../../testing/compileFixture.cjs'
 import './testTabSession.mjs'
 import assert from 'node:assert/strict'
@@ -81,15 +80,12 @@ calls[8].resolve({answer:'Subsequent answer',sources:[],conversationId:id}); awa
 chat = render(); assert.equal(chat.status,'success'); assert.equal(chat.canRetry,false)
 chat.cancel(); assert.equal(render().status,'success','Stop after completion is a no-op')
 
-const fixture = JSON.parse(readFileSync(new URL('./template-contract.fixture.json', import.meta.url), 'utf8'))
-const copied = responseCopyText('Summary', fixture.presentation, fixture.sources)
-assert.ok(copied.includes(fixture.presentation.blocks.find(b => b.type === 'procedure').steps[0].detail))
-assert.ok(copied.includes('| --- |'))
-assert.ok(copied.includes(fixture.sources[0].title))
-assert.equal(responseCopyText('Legacy', { version: 99, blocks: [{ html: 'UNTRUSTED' }] }, []), 'Legacy')
+const sources = [{ number: 1, title: 'Synthetic guide', page: 2, url: 'https://example.test/guide' }]
+assert.equal(responseCopyText('Summary [1]', sources), 'Summary [1]\n\nSources\n[1] Synthetic guide — Page 2\nhttps://example.test/guide')
+assert.equal(responseCopyText('Plain', []), 'Plain')
 const originalFetch = globalThis.fetch
 try {
   globalThis.fetch = async url => Response.json(String(url).endsWith('/csrf') ? { csrf_token: 'A'.repeat(43) } : { answer: '  ', sources: [] })
   await assert.rejects(sendChat('Synthetic question', new AbortController().signal), error => error.status === 502 && error.kind === 'empty')
 } finally { globalThis.fetch = originalFetch }
-console.log('PASS: pending/empty/error/success states, single-flight submit/retry, no duplicate turns, no retry after success, invalid-draft retry clearing, New chat abort/late-reply isolation, conversation IDs and structured copy. Hook-state simulation; browser behavior checked separately.')
+console.log('PASS: pending/empty/error/success states, single-flight submit/retry, no duplicate turns, no retry after success, invalid-draft retry clearing, New chat abort/late-reply isolation, conversation IDs and response copy. Hook-state simulation; browser behavior checked separately.')

@@ -3,11 +3,9 @@ import { ownedWebCSRF, WebAuthError, withWebSession } from './browserAuthAdapter
 // A document cited in the answer: number matches the [n] marker in the answer text.
 // page and url are optional (the documents have no public address yet).
 import { readChatStream, STREAM_MEDIA } from './chatStream.ts'
-import { parsePresentation } from './messageTemplates.ts'
-import type { MessagePresentation } from './messageTemplates'
 export type ChatSource = { number: number; title: string; page?: number; url?: string }
 // conversationId is the backend's ID for the open chat. It is never shown in the UI.
-export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string; presentation?: MessagePresentation }
+export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string }
 // code is the backend's error code when it sent one (e.g. answer_pending), unconfirmed for a lost reply, or empty for a blank answer; retryAfterMs is its Retry-After.
 export class ChatError extends Error {
  status: number
@@ -23,7 +21,7 @@ export const MAX_MESSAGE_CHARS = 1000
 // The backend's conversation ID format: a lowercase UUID (backend/pkg/chatcontract).
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export function isConversationId(value: unknown): value is string { return typeof value === 'string' && CONVERSATION_ID.test(value) }
-// The additive presentation still shares the existing 64 KiB reply budget.
+// Replies are capped at 64 KiB, the backend's reply limit.
 async function boundedReply(response: Response) {
  if (!response.body || Number(response.headers.get('Content-Length')) > 65536) return null
  const reader = response.body.getReader()
@@ -98,6 +96,5 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
  const returned = reply.conversation_id
  if((returned !== undefined && !isConversationId(returned)) || (conversationId && returned !== conversationId)) throw new ChatError(502,'Unable to retrieve a valid answer.')
  if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty')
- const presentation = parsePresentation(reply.presentation, sources)
- return {answer:reply.answer,sources,...(presentation ? {presentation} : {}),...(returned !== undefined ? {conversationId:returned} : {})}
+ return {answer:reply.answer,sources,...(returned !== undefined ? {conversationId:returned} : {})}
 }

@@ -135,7 +135,7 @@ function ChatHomeBody({ onExit, onOpenProfile, active = true, mode, authenticate
           if (!reply || !isCurrent() || threadRef.current?.id !== attempt.thread) return;
           if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty');
           captureFollow();
-          const updated = { ...threadRef.current, conversationId: reply.conversationId ?? threadRef.current.conversationId, messages: [...threadRef.current.messages, { id: ++sequence.current, role: 'ai' as const, text: reply.answer, sources: reply.sources, presentation: reply.presentation, live: true }] };
+          const updated = { ...threadRef.current, conversationId: reply.conversationId ?? threadRef.current.conversationId, messages: [...threadRef.current.messages, { id: ++sequence.current, role: 'ai' as const, text: reply.answer, sources: reply.sources, live: true }] };
           threadRef.current = updated; setThread(updated); request.current = null; setPartial(''); setPending(false); setMessageError('');
         } catch (error) {
           if (controller.signal.aborted || leaving.current || request.current !== attempt) return;

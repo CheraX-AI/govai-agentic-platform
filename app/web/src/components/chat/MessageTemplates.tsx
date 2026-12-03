@@ -2,15 +2,13 @@ import { ScrollableRegion } from '../ScrollableRegion'
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { ChatSource } from '../../services/chatApi'
-import { parsePresentation, parseSafeMarkdown, readableMarkdownLinks, responseCopyText } from '../../services/messageTemplates'
-import type { MessageBlock } from '../../services/messageTemplates'
+import { parseSafeMarkdown, readableMarkdownLinks, responseCopyText } from '../../services/messageTemplates'
 import { SourceEvidence } from './SourceEvidence'
 import '../../styles/messageTemplates.css'
 
-export function MessageTemplates({ answer, presentation, sources = [], children }: {
-  answer: string; presentation?: unknown; sources?: ChatSource[]; children?: ReactNode
+export function MessageTemplates({ answer, sources = [], children }: {
+  answer: string; sources?: ChatSource[]; children?: ReactNode
 }) {
-  const validated = parsePresentation(presentation, sources)
   const [panel, setPanel] = useState<number | 'copy' | null>(null)
   const [notice, setNotice] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -24,9 +22,6 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
   function open(event: MouseEvent<HTMLElement>, value: number | 'copy') {
     returnFocus.current = event.currentTarget
     setPanel(value)
-  }
-  function refs(numbers?: number[]) {
-    return numbers?.length ? <div className="template-citations">{numbers.map(number => <button type="button" key={number} onClick={event => open(event, number)} aria-label={`Open source ${number}`}>[{number}]</button>)}</div> : null
   }
   function markers(value: string): ReactNode {
     const parts = value.split(/(\[\d{1,3}\])/g)
@@ -75,26 +70,14 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
     }
     return nodes
   }
-  function block(value: MessageBlock) {
-    return <section key={value.id} className={value.type === 'text' ? 'template-text' : 'template-card'}>
-      {value.title && <h3>{inline(value.title)}</h3>}
-      {value.type === 'text' && markdown(value.markdown)}
-      {value.type === 'procedure' && <ol className="template-steps">{value.steps.map((step, index) => <li key={step.id}><span className="template-step-number" aria-hidden="true">{index + 1}</span><div><h4>{inline(step.title)}</h4>{markdown(step.detail)}{refs(step.source_numbers)}</div></li>)}</ol>}
-      {value.type === 'checklist' && <ul className="template-checklist">{value.items.map(item => <li key={item.id}><span aria-hidden="true">□</span><div>{inline(item.text)}{refs(item.source_numbers)}</div></li>)}</ul>}
-      {value.type === 'table' && table(value.columns.map(column => column.label), value.rows, value.caption)}
-      {value.type === 'notice' && <div className={`template-notice ${value.severity}`}><strong>{value.severity === 'warning' ? 'Warning' : 'Information'}</strong><p>{inline(value.text)}</p>{value.date && <p>{value.date_label}: <time dateTime={value.date}>{value.date}</time></p>}</div>}
-      {value.type === 'faq' && value.items.map(item => <div key={item.id} className="template-faq"><h4>{inline(item.question)}</h4>{markdown(item.answer)}{refs(item.source_numbers)}</div>)}
-      {refs(value.source_numbers)}
-    </section>
-  }
-  const copyText = responseCopyText(answer, validated, sources)
+  const copyText = responseCopyText(answer, sources)
   async function copy(event: MouseEvent<HTMLButtonElement>) {
     returnFocus.current = event.currentTarget
     try { await navigator.clipboard.writeText(copyText); setNotice('Response copied.') }
     catch { setPanel('copy'); setNotice('Select and copy the response text below.') }
   }
   return <div className="message-templates">
-    <div className="template-bubble">{validated ? validated.blocks.map(block) : markdown(answer)}{children}
+    <div className="template-bubble">{markdown(answer)}{children}
       {sources.length > 0 && <section className="template-sources" aria-label="Source references"><h3>Source references</h3>{sources.map(source => <button key={source.number} type="button" onClick={event => open(event, source.number)} aria-label={`Open source ${source.number}: ${source.title}`}><span>[{source.number}]</span> {source.title}{source.page ? ` · p. ${source.page}` : ''}</button>)}</section>}
       {!sources.length && <p className="template-evidence-unavailable">No source information was returned with this answer.</p>}
     </div>

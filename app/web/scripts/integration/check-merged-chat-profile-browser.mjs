@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFile, mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { openBrowser, origin, frontendFixturePatterns, webRoot } from './browserHarness.mjs'
 
 // Synthetic HTTP fixtures. Exercise the real login/tab ownership and SPA routes.
-const fixture=JSON.parse(await readFile(new URL('./template-contract.fixture.json',import.meta.url),'utf8'))
+const columns=['Step','Office','Document','Fee','Time','Contact','Notes','Source']
+const answer=`Summary [1]\n\n| ${columns.join(' | ')} |\n| ${columns.map(()=>'---').join(' | ')} |\n| ${columns.map(c=>'Synthetic '+c.toLowerCase()).join(' | ')} |`
+const chatReply={answer,sources:[{number:1,title:'Synthetic guide',page:2}]}
 const b=await openBrowser(),{send,evaluate,until,go,fill}=b
 const errors=[],calls=[]
 let authenticated=false,saves=0
@@ -29,7 +31,7 @@ b.socket.addEventListener('message',({data})=>{
    }
    body=profile
   }
-  else if(path.endsWith('/chat'))body=fixture
+  else if(path.endsWith('/chat'))body=chatReply
   else status=404
   await send('Fetch.fulfillRequest',{requestId,responseCode:status,responseHeaders:[{name:'Content-Type',value:'application/json'},{name:'Access-Control-Allow-Origin',value:origin},{name:'Access-Control-Allow-Credentials',value:'true'},{name:'Access-Control-Allow-Headers',value:'Content-Type, X-GovAI-Web, X-CSRF-Token'},{name:'Access-Control-Allow-Methods',value:'GET, POST, PUT, OPTIONS'}],body:status===204?'':Buffer.from(JSON.stringify(body)).toString('base64')})
  })().catch(e=>errors.push(e.message))
@@ -50,7 +52,7 @@ try{
  await route('/app/chat');await until('Boolean(document.getElementById("chat-message"))','chat')
  await fill('chat-message','Synthetic question');await evaluate('document.querySelector(".chat-composer").requestSubmit()')
  await until('document.querySelectorAll(".chat-message.ai").length===1','JSON fallback answer')
- assert.ok(await evaluate('document.querySelectorAll(".template-card").length')>0)
+ assert.ok(await evaluate('document.querySelectorAll(".template-bubble table").length')>0)
  assert.equal(await evaluate('document.querySelectorAll(".demo-banner,#preview-result").length'),0)
  for(const width of [1440,390]){
   await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false})
@@ -63,11 +65,6 @@ try{
   await evaluate('document.activeElement.blur()')
   await shot(`merged-chat-${width}`)
  }
- await go('/preview/templates');await until('Boolean(document.querySelector(".template-gallery-count"))','gallery')
- for(let i=0;i<8;i++){
-  await evaluate(`(()=>{const s=document.querySelector('select');s.value='${i}';s.dispatchEvent(new Event('change',{bubbles:true}))})()`)
-  await until(`document.querySelector('.template-gallery-count')?.textContent==='${i+1}/8'`,'gallery variant')
- }
  assert.equal(b.exceptions.length,0);assert.deepEqual(errors,[])
- console.log('PASS: real login/tab ownership, profile read-only fields and CSRF save, notification routes, structured JSON fallback, desktop/390px chat, all eight gallery variants without context crashes. Synthetic APIs only.')
+ console.log('PASS: real login/tab ownership, profile read-only fields and CSRF save, notification routes, Markdown table JSON fallback, desktop/390px chat without context crashes. Synthetic APIs only.')
 }finally{await b.close()}

@@ -16,7 +16,7 @@ const MaxStreamBytes = 256 << 10
 const MaxStreamEvents = 2048
 
 // ReadStream accepts provisional plain text and exactly one validated final reply.
-// No presentation or source metadata is accepted from intermediate events.
+// No source metadata is accepted from intermediate events.
 func ReadStream(r io.Reader, emit func(string) error) (Reply, error) {
 	scanner := bufio.NewScanner(io.LimitReader(r, MaxStreamBytes+1))
 	scanner.Buffer(make([]byte, 4096), MaxResponseBytes+1024)
