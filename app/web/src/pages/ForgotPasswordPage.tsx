@@ -44,7 +44,7 @@ export default function ForgotPasswordPage({ onReceived }: { onReceived: (receip
     } catch (error) { if (mounted.current) { setFailure(error instanceof Error ? error.message : 'Recovery is unavailable.'); setStatus('error') } }
     finally { submitting.current = false }
   }
-  return <AuthLayout banner="University prototype. Use test details only." headingId="recovery-heading" formProps={{ ref: form, noValidate: true, onSubmit: submit, 'aria-busy': pending }}>
+  return <AuthLayout headingId="recovery-heading" formProps={{ ref: form, noValidate: true, onSubmit: submit, 'aria-busy': pending }}>
     <div className="heading"><h1 id="recovery-heading" tabIndex={-1} ref={heading}>Reset your password</h1><p>Enter your NIC number to request a reset link at your registered verified email.</p></div>
     <p className="recovery-warning">Email recovery is available. Phone recovery is unavailable.</p>
     <fieldset className="recovery-methods" disabled={pending} aria-describedby={methodError ? 'recovery-method-note recovery-method-error' : 'recovery-method-note'}><legend>Choose a recovery method</legend>

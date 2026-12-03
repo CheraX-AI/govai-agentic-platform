@@ -16,11 +16,15 @@ var (
 	// ErrInvalidConversationID is also ErrInvalid (errors.Is), so callers that
 	// only check ErrInvalid keep treating it as a bad request.
 	ErrInvalidConversationID = fmt.Errorf("%w: malformed conversation_id", ErrInvalid)
+
+	// ErrInvalidMessageID is also ErrInvalid, like ErrInvalidConversationID.
+	ErrInvalidMessageID = fmt.Errorf("%w: malformed message_id", ErrInvalid)
 )
 
 const MaxRequestBytes = 16 << 10
 
-const MaxMessageRunes = 4000
+// MaxMessageRunes is what the knowledge search accepts; agent-service and the apps use the same limit.
+const MaxMessageRunes = 1000
 
 const MaxResponseBytes = 64 << 10
 
@@ -33,19 +37,25 @@ const MaxSourcePage = 100000
 // conversationIDField is the JSON name of the optional conversation ID.
 const conversationIDField = "conversation_id"
 
+// messageIDField is the JSON name of the optional ID the app gives each question and resends on every retry of it.
+const messageIDField = "message_id"
+
 // conversationIDLength is the length of a canonical UUID: 32 hex digits and 4 hyphens.
 const conversationIDLength = 36
 
-// Question is a validated chat request. The conversation ID is optional and
-// "" when the request had none.
+// Question is a validated chat request. The conversation and message IDs are
+// optional and "" when the request had none.
 type Question struct {
 	message        string
 	conversationID string
+	messageID      string
 }
 
 func (q Question) Text() string { return q.message }
 
 func (q Question) ConversationID() string { return q.conversationID }
+
+func (q Question) MessageID() string { return q.messageID }
 
 // Format hides the value when it is printed with fmt (Println, Printf, Sprintf).
 func (Question) Format(output fmt.State, _ rune) {

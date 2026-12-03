@@ -45,6 +45,8 @@ jobs:
 
       - name: Web regression tests
         run: |
+          node scripts/check-notifications.mjs
+          node scripts/integration/check-notification-api.mjs
           node scripts/check-registration.mjs
           node scripts/check-session-activity.mjs
           node scripts/integration/check-chat-api.mjs
@@ -52,7 +54,6 @@ jobs:
           node scripts/integration/check-web-auth-api.mjs
           node scripts/integration/check-recovery-api.mjs
           node scripts/integration/check-reset-api.mjs
-          
       - name: Production build
         env:
           VITE_AUTH_API_URL: https://localhost:5001

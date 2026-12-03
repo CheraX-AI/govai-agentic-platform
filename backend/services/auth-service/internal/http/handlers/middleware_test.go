@@ -72,3 +72,33 @@ func TestMiddleware(t *testing.T) {
 		})
 	}
 }
+
+// The apps read Retry-After on answer_pending, so a cross-origin browser must be allowed to see it.
+func TestCORSExposesRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		origin  string
+		exposed bool
+	}{
+		{"http://localhost:5173", true},
+		{"http://localhost:5173.evil", false},
+	} {
+		router := NewRouter(RouterOptions{CORSOrigins: []string{"http://localhost:5173"}})
+		req := httptest.NewRequest("GET", "/health", nil)
+		req.Header.Set("Origin", tc.origin)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, req)
+
+		exposed := map[string]bool{}
+		for _, name := range strings.Split(response.Header().Get("Access-Control-Expose-Headers"), ",") {
+			exposed[strings.ToLower(strings.TrimSpace(name))] = true
+		}
+
+		if tc.exposed && (!exposed["retry-after"] || !exposed["x-request-id"]) {
+			t.Fatalf("headers not exposed: %q", response.Header().Get("Access-Control-Expose-Headers"))
+		}
+
+		if !tc.exposed && response.Header().Get("Access-Control-Expose-Headers") != "" {
+			t.Fatal("headers exposed to a refused origin")
+		}
+	}
+}

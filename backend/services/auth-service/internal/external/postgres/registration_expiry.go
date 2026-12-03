@@ -46,6 +46,9 @@ func MigrateRegistrationExpiry(ctx context.Context, p *pgxpool.Pool) error {
 	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(71480261031)"); err != nil {
 		return ErrStore
 	}
+	if reconcileLegacyMigrationSlots(ctx, tx) != nil {
+		return ErrStore
+	}
 	baseline, _ := migrations.ReadFile("migrations/001_registration.sql")
 	sum := sha256.Sum256(baseline)
 	var old string
@@ -58,7 +61,7 @@ func MigrateRegistrationExpiry(ctx context.Context, p *pgxpool.Pool) error {
 	}
 	sum = sha256.Sum256(sql)
 	checksum := hex.EncodeToString(sum[:])
-	err = tx.QueryRow(ctx, "SELECT checksum FROM public.govai_auth_migrations WHERE version=7").Scan(&old)
+	err = tx.QueryRow(ctx, "SELECT checksum FROM public.govai_auth_migrations WHERE version=10").Scan(&old)
 	switch {
 	case err == nil:
 		if old != checksum {
@@ -68,7 +71,7 @@ func MigrateRegistrationExpiry(ctx context.Context, p *pgxpool.Pool) error {
 		if _, err = tx.Exec(ctx, string(sql)); err != nil {
 			return ErrStore
 		}
-		if _, err = tx.Exec(ctx, "INSERT INTO public.govai_auth_migrations(version,checksum) VALUES(7,$1)", checksum); err != nil {
+		if _, err = tx.Exec(ctx, "INSERT INTO public.govai_auth_migrations(version,checksum) VALUES(10,$1)", checksum); err != nil {
 			return ErrStore
 		}
 	default:
@@ -87,7 +90,7 @@ func RegistrationExpiryReady(ctx context.Context, p *pgxpool.Pool) error {
 	sql, _ := migrations.ReadFile("migrations/007_registration_expiry.sql")
 	sum := sha256.Sum256(sql)
 	var checksum string
-	if p.QueryRow(ctx, "SELECT checksum FROM public.govai_auth_migrations WHERE version=7").Scan(&checksum) != nil || checksum != hex.EncodeToString(sum[:]) {
+	if p.QueryRow(ctx, "SELECT checksum FROM public.govai_auth_migrations WHERE version=10").Scan(&checksum) != nil || checksum != hex.EncodeToString(sum[:]) {
 		return ErrStore
 	}
 	var allowed bool

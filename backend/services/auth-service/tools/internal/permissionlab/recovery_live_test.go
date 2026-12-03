@@ -277,7 +277,6 @@ func (l *lab) recoveryScenario(ctx context.Context, caFile string) error {
 	}
 
 	webConfig := config.Web{
-		Enabled: true,
 		Provider: login.KeycloakConfig{
 			Issuer:        issuer,
 			ClientID:      "recovery-web-test",
@@ -292,7 +291,6 @@ func (l *lab) recoveryScenario(ctx context.Context, caFile string) error {
 		Lifetime: 30 * time.Minute,
 	}
 	recoveryRuntime := config.Recovery{
-		Enabled:  true,
 		Service:  recoveryConfig,
 		SMTP:     smtpConfig,
 		FenceKey: fenceKey,
@@ -302,7 +300,7 @@ func (l *lab) recoveryScenario(ctx context.Context, caFile string) error {
 	h, closeRecovery, err := wiring.Recovery(
 		ctx,
 		recoveryRuntime,
-		config.Registration{Enabled: true, Admin: cfg, CAFile: caFile},
+		config.Registration{Admin: cfg, CAFile: caFile},
 		webConfig,
 		d.pool,
 		d.store,
