@@ -283,7 +283,10 @@ FROM auth.notification_outbox WHERE event_id=$1`, normal.ID).Scan(&pending)
 	})
 	t.Run("owned email verification observations", func(t *testing.T) {
 		verifyNotificationEmailObservations(t, ctx, owner, app)
+		verifyRecipientEventBinding(t, ctx, app)
 	})
+	verifyNotificationMigrationCoexistence(t, ctx, owner, app)
+	verifyOptionalMigrationOrders(t, ctx, owner)
 	var priority int
 	if app.QueryRow(ctx, "SELECT priority FROM auth.notification_outbox WHERE event_id=$1",
 		event.ID).Scan(&priority) != nil || priority != 10 {

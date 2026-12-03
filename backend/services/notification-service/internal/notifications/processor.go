@@ -24,7 +24,7 @@ func New(issuer string, store Store, renderer Renderer) (*Processor, error) {
 }
 
 // Handle validates and saves one event before acknowledging that delivery.
-// On any error it leaves broker disposition to the future bounded-retry consumer.
+// On any error it leaves broker disposition to the supervising consumer.
 
 func (p *Processor) Handle(ctx context.Context, delivery Delivery) (SaveResult, error) {
 	if err := ctx.Err(); err != nil {

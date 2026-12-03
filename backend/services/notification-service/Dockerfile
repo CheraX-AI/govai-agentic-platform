@@ -21,6 +21,12 @@ RUN go vet ./...
 
 FROM dependencies AS build
 RUN CGO_ENABLED=0 go build -trimpath -o /out/notification-api ./cmd/api
+RUN CGO_ENABLED=0 go build -trimpath -o /out/notification-migrate ./cmd/migrate
+
+FROM gcr.io/distroless/static-debian12:nonroot AS migration
+COPY --from=build /out/notification-migrate /notification-migrate
+USER nonroot:nonroot
+ENTRYPOINT ["/notification-migrate"]
 
 # Run as a non-root user with only the application binary.
 

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -143,4 +144,12 @@ func (database *Database) Ping(ctx context.Context) error {
 
 func (database *Database) Close() {
 	database.pool.Close()
+}
+
+// rollbackTx has its own short deadline after the request has been cancelled.
+
+func rollbackTx(ctx context.Context, tx pgx.Tx) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	_ = tx.Rollback(cleanup)
 }
