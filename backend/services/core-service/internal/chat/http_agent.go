@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,11 +14,15 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract"
 )
+
+// budgetMargin is kept back from the time core waits, for the network and core's own reply.
+const budgetMargin = 1500 * time.Millisecond
 
 // HTTPConfig is server-owned. URL is the exact POST endpoint, not client input.
 // Authentication is provisional pending the Python owner's contract agreement.
@@ -195,11 +200,16 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	// The injected port can be called independently of HTTP validation. Only the
-	// question and the conversation ID the citizen sent are in the body.
+	// question and the conversation and message IDs the citizen sent are in the body.
 	request := map[string]string{"message": q.Text()}
 	conversationID := q.ConversationID()
 	if conversationID != "" {
 		request["conversation_id"] = conversationID
+	}
+
+	messageID := q.MessageID()
+	if messageID != "" {
+		request["message_id"] = messageID
 	}
 
 	encoded, err := json.Marshal(request)
@@ -208,7 +218,7 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	canonical, err := chatcontract.Parse(bytes.NewReader(encoded))
-	if err != nil || canonical.Text() != q.Text() || canonical.ConversationID() != conversationID {
+	if err != nil || canonical.Text() != q.Text() || canonical.ConversationID() != conversationID || canonical.MessageID() != messageID {
 		return chatcontract.Reply{}, chatcontract.ErrInvalid
 	}
 
@@ -235,13 +245,16 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 		req.Header.Set("X-Request-ID", id)
 	}
 
+	// The time core will still wait, minus a margin, so the agent replies before core gives up
+	if deadline, ok := ctx.Deadline(); ok {
+		if budget := time.Until(deadline) - budgetMargin; budget > 0 {
+			req.Header.Set("X-GovAI-Budget-Ms", strconv.FormatInt(budget.Milliseconds(), 10))
+		}
+	}
+
 	response, err := a.client.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return chatcontract.Reply{}, ctx.Err()
-		}
-
-		return chatcontract.Reply{}, ErrUnavailable
+		return chatcontract.Reply{}, transportFailure(ctx, err)
 	}
 
 	defer response.Body.Close()
@@ -282,11 +295,7 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, chatcontract.MaxResponseBytes+1))
 	if err != nil {
-		if ctx.Err() != nil {
-			return chatcontract.Reply{}, ctx.Err()
-		}
-
-		return chatcontract.Reply{}, ErrUnavailable
+		return chatcontract.Reply{}, transportFailure(ctx, err)
 	}
 
 	if len(body) > chatcontract.MaxResponseBytes {
@@ -299,4 +308,18 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	return reply, nil
+}
+
+// transportFailure keeps a timeout a timeout: the client's own timers share the request's duration and may fire first
+func transportFailure(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return context.DeadlineExceeded
+	}
+
+	return ErrUnavailable
 }
