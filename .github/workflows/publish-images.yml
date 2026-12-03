@@ -1,0 +1,184 @@
+name: Publish Container Images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-images-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  verify-ci:
+    name: Verify CI for this commit
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Wait for required main CI checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.parse
+          import urllib.request
+
+          workflows = [
+              "ci-backend.yml",
+              "ci-frontend.yml",
+              "ci-python.yml",
+              "security.yml",
+          ]
+          repository = os.environ["GITHUB_REPOSITORY"]
+          target = os.environ["TARGET_SHA"]
+          api = os.environ["GITHUB_API_URL"]
+
+          for attempt in range(40):
+              pending = []
+
+              for workflow in workflows:
+                  query = urllib.parse.urlencode({
+                      "head_sha": target,
+                      "branch": "main",
+                      "event": "push",
+                      "per_page": 100,
+                  })
+                  url = (
+                      f"{api}/repos/{repository}/actions/workflows/"
+                      f"{workflow}/runs?{query}"
+                  )
+                  request = urllib.request.Request(url, headers={
+                      "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                      "Accept": "application/vnd.github+json",
+                  })
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      runs = json.load(response)["workflow_runs"]
+
+                  run = max(
+                      runs,
+                      key=lambda item: (
+                          item["run_number"],
+                          item.get("run_attempt", 1),
+                      ),
+                      default=None,
+                  )
+
+                  if run is None or run["status"] != "completed":
+                      pending.append(workflow)
+                  elif run["conclusion"] != "success":
+                      raise SystemExit(
+                          f"{workflow} did not pass: {run['conclusion']}"
+                      )
+
+              if not pending:
+                  print("All required CI checks passed for", target)
+                  break
+
+              print("Waiting for:", ", ".join(pending), flush=True)
+              time.sleep(15)
+          else:
+              raise SystemExit("Required CI checks did not finish in time")
+          PY
+
+  publish:
+    name: Publish - ${{ matrix.service }}
+    needs: verify-ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: auth
+            image: govai-auth
+            context: ./backend
+            dockerfile: backend/services/auth-service/Dockerfile
+
+          - service: core
+            image: govai-core
+            context: ./backend
+            dockerfile: backend/services/core-service/Dockerfile
+
+          - service: notification
+            image: govai-notification-service
+            context: ./backend
+            dockerfile: backend/services/notification-service/Dockerfile
+
+          - service: agent
+            image: govai-agent-service
+            context: ./ai-platform/services/agent-service
+            dockerfile: ai-platform/services/agent-service/Dockerfile
+
+          - service: knowledge
+            image: govai-knowledge-service
+            context: ./ai-platform/services/knowledge-service/rag
+            dockerfile: ai-platform/services/knowledge-service/rag/Dockerfile
+
+          - service: web
+            image: govai-web-prod
+            context: ./app
+            dockerfile: app/web/Dockerfile
+            target: prod
+            build_args: VITE_AUTH_API_URL=https://api.govailk.tech
+
+    steps:
+      - name: Checkout exact source commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set lowercase registry namespace
+        id: registry
+        run: echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish versioned image
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target || '' }}
+          build-args: ${{ matrix.build_args || '' }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ steps.registry.outputs.owner }}/${{ matrix.image }}:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=ga241-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=ga241-${{ matrix.service }}
+
+      - name: Record published image
+        env:
+          IMAGE_REFERENCE: ghcr.io/${{ steps.registry.outputs.owner }}/${{ matrix.image }}:${{ github.sha }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          printf 'Image: `%s`\n\nDigest: `%s`\n' \
+            "$IMAGE_REFERENCE" "$IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
