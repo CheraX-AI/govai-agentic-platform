@@ -1,0 +1,70 @@
+name: Container Images
+
+on:
+  pull_request:
+    branches: [main, Dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-images-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build - ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: auth
+            context: ./backend
+            dockerfile: backend/services/auth-service/Dockerfile
+
+          - service: core
+            context: ./backend
+            dockerfile: backend/services/core-service/Dockerfile
+
+          - service: notification
+            context: ./backend
+            dockerfile: backend/services/notification-service/Dockerfile
+
+          - service: agent
+            context: ./ai-platform/services/agent-service
+            dockerfile: ai-platform/services/agent-service/Dockerfile
+
+          - service: knowledge
+            context: ./ai-platform/services/knowledge-service/rag
+            dockerfile: ai-platform/services/knowledge-service/rag/Dockerfile
+
+          - service: web
+            context: ./app
+            dockerfile: app/web/Dockerfile
+            target: prod
+            build_args: VITE_AUTH_API_URL=https://api.govailk.tech
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build image without publishing
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target || '' }}
+          build-args: ${{ matrix.build_args || '' }}
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=ga241-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=ga241-${{ matrix.service }}
