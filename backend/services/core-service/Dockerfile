@@ -7,6 +7,7 @@ WORKDIR /src
 
 # Download dependencies first so Docker can cache them between builds.
 COPY pkg/authn/ pkg/authn/
+COPY pkg/chatcontract/ pkg/chatcontract/
 COPY services/core-service/go.mod services/core-service/go.sum services/core-service/
 WORKDIR /src/services/core-service
 RUN go mod download
