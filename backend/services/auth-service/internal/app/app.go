@@ -87,7 +87,7 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	a.onClose(closeEndpoint)
 	router.POST("/internal/notifications/recipient", gin.WrapH(endpoint))
-	router.GET("/api/ready", readyHandler(pool))
+	router.GET("/api/ready", readyHandler(pool, cfg.Registration.ExpiryEnabled))
 
 	a.server = &http.Server{
 		Addr:              ":" + cfg.Base.Port,
@@ -147,14 +147,14 @@ func (a *App) openDatabase(
 	return pool, store, nil
 }
 
-// readyHandler reports whether the database and every feature's schema are ready.
+// readyHandler reports whether the database and every enabled feature's schema are ready.
 
-func readyHandler(pool *pgxpool.Pool) gin.HandlerFunc {
+func readyHandler(pool *pgxpool.Pool, expiry bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		ctx := c.Request.Context()
 		if postgres.Ready(ctx, pool) != nil ||
-			postgres.RegistrationExpiryReady(ctx, pool) != nil ||
+			(expiry && postgres.RegistrationExpiryReady(ctx, pool) != nil) ||
 			postgres.WebSessionsReady(ctx, pool) != nil ||
 			postgres.RecoveryReady(ctx, pool) != nil ||
 			postgres.CitizenDetailsReady(ctx, pool) != nil ||
