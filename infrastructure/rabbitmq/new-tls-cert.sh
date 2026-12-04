@@ -9,7 +9,7 @@ OUT="${3:-$(cd "$(dirname "$0")" && pwd)/tls}"
 mkdir -p "$OUT"
 umask 077
 
-openssl req -quiet -new -newkey rsa:3072 -nodes \
+openssl req -new -newkey rsa:3072 -nodes \
     -keyout "$OUT/rabbitmq-key.pem" \
     -subj "/CN=govai-rabbitmq" \
     -out "$OUT/rabbitmq.csr"
