@@ -9,6 +9,8 @@
 - setup.ps1: generate independent local passwords and salted password hashes.
 - smoke-test.ps1: verify routing, retry isolation and restart persistence.
 - .env.example: configuration names only; no working credentials.
+- compose.tls.yaml, rabbitmq.tls.conf: production override (AMQPS only on 5671).
+- setup.sh, new-tls-cert.sh: Linux setup and broker certificate for that override.
 
 The root docker-compose.yml includes this service. Use the standalone commands
 below to start only RabbitMQ without configuring unrelated services.
@@ -113,13 +115,39 @@ Never use down -v for ordinary stops: it deletes persistent volumes.
 If using the root Compose file, keep the project name govai-agentic-platform
 (the standalone default) so both entry points use the same volume and service.
 
-## Deployment boundary
+## Production (TLS)
 
-This is a local development configuration with plaintext AMQP/HTTP bound to
-loopback. Before production, configure TLS/AMQPS, restricted management access,
-external secret provisioning, separate service identities, disk monitoring and
-a multi-node broker/recovery plan. Do not expose these development ports publicly.
-RabbitMQ persistence does not replace GA-208 PostgreSQL or GA-210 backups.
+compose.yaml alone is the local development setup: plaintext AMQP on loopback.
+Any shared or deployed broker adds compose.tls.yaml, which turns off plaintext
+AMQP and listens only for AMQPS on 127.0.0.1:5671 (TLS 1.2/1.3). Clients verify
+the broker certificate; client certificates are not required.
+
+Run it from a private copy of this folder on the server, never from a Git
+workspace that deploys reset. Use a separate project name so it shares nothing
+with the application stack:
+
+    git archive <main commit> infrastructure/rabbitmq | tar -x --strip-components=2 -C ~/govai-rabbitmq
+    cd ~/govai-rabbitmq
+    ./setup.sh
+    ./new-tls-cert.sh /path/to/ca.pem /path/to/ca-key.pem
+    sudo chown -R 999:999 tls
+    docker compose -p govai-rabbitmq -f compose.yaml -f compose.tls.yaml up -d --wait rabbitmq
+
+- setup.sh needs python3. Like setup.ps1, it keeps existing passwords in .env
+  (mode 600) and writes salted hashes to .env.definitions.json.
+- new-tls-cert.sh signs a certificate for 127.0.0.1, localhost, rabbitmq and
+  govai-rabbitmq with the given CA. Clients trust that CA, e.g. auth-service
+  AUTH_NOTIFICATION_RABBITMQ_CA_FILE. The broker runs as uid 999 and must read tls/.
+- RABBITMQ_TLS_DIR (default ./tls) and RABBITMQ_MANAGEMENT_PORT (default 15672)
+  can be set in .env. The dashboard stays plain HTTP on loopback: reach it
+  through an SSH tunnel only.
+- Publisher settings: scheme amqps, host 127.0.0.1, port 5671, vhost govai,
+  user govai_auth with RABBITMQ_PUBLISHER_PASSWORD from .env.
+- Compose needs v2.24 or later (the !override tag).
+
+Still open before wider production use: external secret provisioning, disk
+monitoring and a multi-node broker/recovery plan. Do not expose these ports
+publicly. RabbitMQ persistence does not replace GA-208 PostgreSQL or GA-210 backups.
 
 ## References
 
