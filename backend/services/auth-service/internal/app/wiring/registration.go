@@ -80,6 +80,10 @@ func Registration(c config.Registration, store *postgres.Store, contexts ...cont
 		return fail()
 	}
 
+	// Without the Keycloak expiry extension, unverified sign-ups are kept.
+	if !c.ExpiryEnabled {
+		return h, admin.Close, nil
+	}
 	if !admin.SupportsSafeExpiry() {
 		slog.Error("registration expiry unavailable: atomic verified-account protection required")
 		return fail()

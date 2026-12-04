@@ -30,8 +30,8 @@ func registrationEnv(t *testing.T) {
 func TestRegistrationConfiguration(t *testing.T) {
 	registrationEnv(t)
 	c, e := LoadRegistration()
-	if e != nil || !c.Admin.ConditionalExpiry {
-		t.Fatal("valid configuration rejected or expiry off")
+	if e != nil || !c.ExpiryEnabled || !c.Admin.ConditionalExpiry {
+		t.Fatal("valid configuration rejected or expiry not on by default")
 	}
 
 	if strings.Contains(fmt.Sprintf("%+v", c), "never-print") {
@@ -53,6 +53,18 @@ func TestRegistrationConfiguration(t *testing.T) {
 		})
 	}
 
+	t.Run("expiry-off", func(t *testing.T) {
+		t.Setenv("REGISTRATION_EXPIRY_ENABLED", "false")
+		if c, e := LoadRegistration(); e != nil || c.ExpiryEnabled || c.Admin.ConditionalExpiry {
+			t.Fatal("expiry setting ignored")
+		}
+	})
+	t.Run("expiry-invalid", func(t *testing.T) {
+		t.Setenv("REGISTRATION_EXPIRY_ENABLED", "yes")
+		if _, e := LoadRegistration(); e == nil {
+			t.Fatal("invalid expiry setting accepted")
+		}
+	})
 	t.Run("independent-keys", func(t *testing.T) {
 		t.Setenv("REGISTRATION_RATE_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)))
 		if _, e := LoadRegistration(); e == nil {
