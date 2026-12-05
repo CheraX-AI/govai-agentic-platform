@@ -127,7 +127,10 @@ its owner; these files do not alter cluster-wide restrictions.
 2. Confirm namespace, connection endpoints, CA/SANs, database roles/backups and
    referenced resources with the deployment owner. Review resource requests/limits
    against cluster capacity; the values here are initial sizing, not measured load
-   results. Do not start a second consumer against an existing deployment until
+   results. Each container requests 64Mi and limits 256Mi of ephemeral storage
+   for container logs and writable-layer accounting. These are initial budgets
+   to tune against observed use and node log rotation, not database storage.
+   Do not start a second consumer against an existing deployment until
    the handover and shared database are agreed.
 
 3. Back up the auth and notification databases. The auth owner must run
