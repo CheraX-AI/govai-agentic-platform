@@ -6,15 +6,22 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from app.api.streaming import STREAM_MEDIA, astream_answer, CancellableStreamingResponse
+from govai_observability import CitizenPrivacyMiddleware, configure_privacy
 from langchain_core.messages import HumanMessage
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.api.auth import require_citizen
 from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
-from app.api.responses import busy, json_response, not_found, read_request_id, unavailable
+from app.api.responses import (
+    busy,
+    json_response,
+    not_found,
+    read_request_id,
+    unavailable,
+)
 from app.api.schemas import ChatRequest, ChatResponse, to_chat_response
+from app.api.streaming import STREAM_MEDIA, CancellableStreamingResponse, astream_answer
 from app.context.extractor import create_context_extractor
 from app.context.summarizer import create_summarizer
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
@@ -52,6 +59,8 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
     nothing is stored and no conversation ID is returned).
     """
 
+    configure_privacy()
+
     @asynccontextmanager
     async def lifespan(app):
 
@@ -82,6 +91,7 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
         openapi_url=None,
     )
     app.add_exception_handler(RequestValidationError, handle_invalid_request)
+    app.add_middleware(CitizenPrivacyMiddleware)
     app.include_router(conversations_router)
 
     @app.get(HEALTH_PATH)
@@ -178,7 +188,8 @@ def answer_without_memory(state, body, metadata, deadline):
     try:
         config = {"metadata": metadata, "configurable": {"deadline": deadline}}
         result = state.graph.invoke({"messages": [HumanMessage(content=body.message)]}, config=config)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         log_graph_failure(request_id, error)
         return unavailable(request_id)
 
@@ -208,7 +219,8 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
     except ConversationBusyError:
         return busy(request_id)
 
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         logger.warning("conversation storage unavailable", extra={"request_id": request_id, "error_type": type(error).__name__})
         return unavailable(request_id)
 
@@ -222,7 +234,8 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
 
     try:
         result = run_in_conversation(state, started, body.message, metadata, deadline)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         log_graph_failure(request_id, error)
         conversations.fail(started)
         return unavailable(request_id)
@@ -240,7 +253,8 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
             # No answer is returned before it is saved; it is saved even when core-service stopped waiting, so a retry replays it
             with deadline.step("save"):
                 conversations.complete(started, reply.answer, result.get("context"))
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Public boundary: return only the fixed service error.
             logger.warning("conversation answer not saved", extra={"request_id": request_id, "error_type": type(error).__name__})
             return unavailable(request_id)
 

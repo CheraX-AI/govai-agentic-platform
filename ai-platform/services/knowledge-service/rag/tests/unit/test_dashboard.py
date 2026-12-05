@@ -11,8 +11,11 @@ from app.storage.object_storage import StoredDocument
 from app.vector_store.exceptions import VectorStoreConnectionError
 from app.vector_store.vector_store import StoreResult
 from tests.helpers import make_fake_embedder
-from tests.integration.test_pipeline import PAGE_ONE_LINES, write_blank_pdf, write_text_pdf
-
+from tests.integration.test_pipeline import (
+    PAGE_ONE_LINES,
+    write_blank_pdf,
+    write_text_pdf,
+)
 
 # Fakes
 

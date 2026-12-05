@@ -1,11 +1,10 @@
 """Tests for app/llm/config.py: reading and validating the LLM .env settings."""
 
 import pytest
+from helpers import TEST_API_KEY, TEST_ENDPOINT, TEST_MODEL, make_env, write_env_file
 
 from app.llm.config import REQUIRED_VARIABLES, load_llm_settings
 from app.llm.exceptions import LLMConfigError
-from helpers import TEST_API_KEY, TEST_ENDPOINT, TEST_MODEL, make_env, write_env_file
-
 
 # Helper functions
 

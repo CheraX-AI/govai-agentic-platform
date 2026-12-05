@@ -42,8 +42,16 @@ from app.retrieval.exceptions import (
 from app.retrieval.models import RetrievalResponse, RetrievedChunk
 from app.retrieval.query import build_query
 from app.vector_store.config import load_vector_store_settings
-from app.vector_store.exceptions import VectorStoreConfigError, VectorStoreConnectionError, VectorStoreError
-from app.vector_store.vector_store import DEFAULT_TOP_K, create_vector_store, metadata_filter
+from app.vector_store.exceptions import (
+    VectorStoreConfigError,
+    VectorStoreConnectionError,
+    VectorStoreError,
+)
+from app.vector_store.vector_store import (
+    DEFAULT_TOP_K,
+    create_vector_store,
+    metadata_filter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +148,8 @@ class Retriever:
         except InvalidEmbeddingError as error:
             raise QueryEmbeddingError(f"NVIDIA returned an unusable vector: {error}")
 
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Keep third-party failures inside the retrieval error contract.
             # The NVIDIA client raises plain exceptions; keep only a short message
             raise QueryEmbeddingError(f"Question could not be embedded: {short_message(error)}")
 

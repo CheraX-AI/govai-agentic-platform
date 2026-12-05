@@ -2,7 +2,6 @@
 
 from pydantic import BaseModel, Field
 
-
 # Models
 
 class KnowledgeSource(BaseModel):

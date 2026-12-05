@@ -129,7 +129,7 @@ def split_url(value, name):
     # urlsplit raises for a bad port; its message may hold the URL, so it is replaced
     try:
         url = urlsplit(value)
-        url.port
+        _ = url.port  # Access validates the port even though only the URL is returned.
 
     except ValueError:
         raise MemoryConfigError(f"{name} is not a valid URL") from None

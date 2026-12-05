@@ -6,7 +6,6 @@ can return or read them as JSON without extra conversion.
 
 from pydantic import BaseModel
 
-
 # Models
 
 class RetrievedChunk(BaseModel):

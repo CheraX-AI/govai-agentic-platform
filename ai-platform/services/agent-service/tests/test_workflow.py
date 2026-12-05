@@ -3,34 +3,50 @@
 import uuid
 
 import pytest
+from fake_checkpointer import FakeCheckpointer
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
+from app.agents.knowledge_agent.validation import (
+    EMPTY_QUESTION_REPLY,
+    LONG_QUESTION_REPLY,
+    InvalidQuestionError,
+)
 from app.context.models import ContextUpdate
 from app.context.summarizer import SUMMARY_TIMEOUT_SECONDS
+from app.deadline import Deadline
 from app.graph.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
-    INVALID_QUESTION_REPLY,
     CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
     INTENT_NODE,
+    INVALID_QUESTION_REPLY,
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
     SUMMARIZE_NODE,
 )
-from app.deadline import Deadline
 from app.graph.workflow import build_graph
-from app.intent.models import INTENT_CHAT, INTENT_CLARIFY, INTENT_SERVICE_REQUEST, IntentDecision
+from app.intent.models import (
+    INTENT_CHAT,
+    INTENT_CLARIFY,
+    INTENT_SERVICE_REQUEST,
+    IntentDecision,
+)
 from app.intent.router import INTENT_TIMEOUT_SECONDS, IntentError
 from app.llm.exceptions import LLMTimeoutError
 from app.memory.config import DEFAULT_MAX_TURNS
 from app.memory.errors import MemoryUnavailableError
-from app.memory.window import SUMMARY_BATCH_TURNS, SUMMARY_PENDING_TURNS, question_message, turn_id_of
-from app.tools.knowledge_rag_client import KnowledgeServiceRequestError, KnowledgeServiceUnavailableError
-from fake_checkpointer import FakeCheckpointer
-
+from app.memory.window import (
+    SUMMARY_BATCH_TURNS,
+    SUMMARY_PENDING_TURNS,
+    question_message,
+    turn_id_of,
+)
+from app.tools.knowledge_rag_client import (
+    KnowledgeServiceRequestError,
+    KnowledgeServiceUnavailableError,
+)
 
 # Fakes
 
@@ -251,7 +267,7 @@ def test_greeting_is_remembered_like_an_answered_turn():
     ask_in(graph, "c1", "How do I renew my passport?")
 
     history = agent.calls[1]["history"]
-    assert [message.content for message in history][0] == "Good morning"
+    assert next(message.content for message in history) == "Good morning"
     assert remembered(graph, "c1")[-1] == "Answer to: How do I renew my passport?"
 
 

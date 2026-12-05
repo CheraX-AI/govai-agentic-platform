@@ -9,6 +9,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from app.memory.config import CONNECTION_OPTIONS
 from app.memory.errors import MemoryUnavailableError
+from app.memory.privacy import PrivatePostgresSaver
 
 # Each run reads once and saves once, so a few connections per worker are enough
 POOL_MIN_SIZE = 1
@@ -87,7 +88,7 @@ async def connect(settings, serde):
         await pool.close()
         raise MemoryUnavailableError(NOT_READY_MESSAGE)
 
-    checkpointer = AsyncPostgresSaver(pool, serde=serde)
+    checkpointer = PrivatePostgresSaver(pool, serde=serde)
 
     return checkpointer
 

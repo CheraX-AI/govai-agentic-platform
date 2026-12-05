@@ -7,10 +7,10 @@ import ast
 import contextlib
 import json
 import logging
-from pathlib import Path
 import re
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,7 +29,8 @@ def definitions(path, names, namespace):
         ],
         type_ignores=[],
     )
-    exec(compile(selected, str(path), "exec"), namespace)
+    # Only selected definitions from fixed repository files are executed, never user text.
+    exec(compile(selected, str(path), "exec"), namespace)  # noqa: S102
     return namespace
 
 
@@ -46,7 +47,7 @@ class StreamingAlgorithms(unittest.TestCase):
         ]:
             with self.subTest(raw=raw[:20]):
 
-                def stream(provider, messages, publish, config=None):
+                def stream(provider, messages, publish, config=None, raw=raw):
                     for end in range(1, len(raw) + 1):
                         publish(raw[:end])
                     return raw.strip()

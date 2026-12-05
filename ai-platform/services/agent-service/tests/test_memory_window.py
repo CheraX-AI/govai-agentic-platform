@@ -14,7 +14,6 @@ from app.memory.window import (
     window_turn_ids,
 )
 
-
 # Helpers
 
 def turn(question, answer=None):

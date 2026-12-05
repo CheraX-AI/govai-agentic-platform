@@ -11,7 +11,12 @@ from langchain_core.embeddings import Embeddings
 
 from app.embeddings import embedding_service
 from app.embeddings.config import load_settings
-from app.embeddings.embedding_service import create_embedder, embed_chunks, embed_document, embedding_text
+from app.embeddings.embedding_service import (
+    create_embedder,
+    embed_chunks,
+    embed_document,
+    embedding_text,
+)
 from app.embeddings.exceptions import EmbeddingAuthError
 from app.embeddings.validators import validate_chunks
 from tests.helpers import (
@@ -24,7 +29,6 @@ from tests.helpers import (
     real_settings,
     topic_records,
 )
-
 
 # Helper functions
 

@@ -13,7 +13,13 @@ from app.retrieval.retriever import Retriever, create_retriever
 from app.vector_store.config import REQUIRED_VARIABLES as CHROMA_VARIABLES
 from app.vector_store.exceptions import CollectionNotFoundError
 from app.vector_store.vector_store import create_vector_store
-from tests.helpers import TEST_MODEL, chroma_env_values, make_env, make_fake_embedder, write_env_file
+from tests.helpers import (
+    TEST_MODEL,
+    chroma_env_values,
+    make_env,
+    make_fake_embedder,
+    write_env_file,
+)
 from tests.integration.test_chromadb import axis_vector, make_document
 
 MISSING_COLLECTION = "govai_knowledge_missing_test"

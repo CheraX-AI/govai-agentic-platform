@@ -3,9 +3,9 @@
 import logging
 
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
-from langgraph.graph import END, START, MessagesState, StateGraph
-from langgraph.config import get_stream_writer
 from langchain_core.runnables import RunnableLambda
+from langgraph.config import get_stream_writer
+from langgraph.graph import END, START, MessagesState, StateGraph
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.agents.knowledge_agent.validation import (
@@ -20,11 +20,11 @@ from app.context.summarizer import SUMMARY_TIMEOUT_SECONDS, SummaryError
 from app.deadline import deadline_from
 from app.graph.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
-    INVALID_QUESTION_REPLY,
     CONTEXT_UPDATE_NODE,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
     INTENT_NODE,
+    INVALID_QUESTION_REPLY,
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
     SUMMARIZE_NODE,
@@ -44,7 +44,10 @@ from app.memory.window import (
     turns_to_summarize,
     window_turn_ids,
 )
-from app.tools.knowledge_rag_client import KnowledgeServiceError, KnowledgeServiceRequestError
+from app.tools.knowledge_rag_client import (
+    KnowledgeServiceError,
+    KnowledgeServiceRequestError,
+)
 
 logger = logging.getLogger(__name__)
 

@@ -13,7 +13,6 @@ from app.embeddings.exceptions import (
     short_message,
 )
 
-
 # Status codes
 
 @pytest.mark.parametrize(

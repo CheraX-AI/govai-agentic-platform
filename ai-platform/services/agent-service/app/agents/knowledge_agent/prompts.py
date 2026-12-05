@@ -2,7 +2,6 @@
 import re
 
 from govai_privacy import mask_text
-
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope

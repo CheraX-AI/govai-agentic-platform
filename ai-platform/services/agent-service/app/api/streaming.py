@@ -4,8 +4,8 @@ import json
 
 import anyio
 from fastapi.responses import StreamingResponse
-
 from langchain_core.messages import HumanMessage
+
 from app.api.schemas import to_chat_response
 from app.graph.constants import FAILURE_UNAVAILABLE
 
@@ -59,7 +59,8 @@ def stream_answer(graph, body, metadata):
             if frame:
                 yield frame
         yield state.complete()
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Stream failures must emit a content-free error frame.
         # Never serialize exception details, graph state, sources or prompts.
         yield stream_frame("error")
 
@@ -78,7 +79,8 @@ async def astream_answer(graph, body, metadata):
             if frame:
                 yield frame
         yield state.complete()
-    except Exception:
+    except Exception:  # noqa: BLE001
+        # Stream failures must emit a content-free error frame.
         yield stream_frame("error")
     finally:
         with anyio.move_on_after(2, shield=True):

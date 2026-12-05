@@ -12,6 +12,31 @@ permissions:
   contents: read
 
 jobs:
+  postgres-privacy:
+    name: Test - PostgreSQL privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Build local agent test image
+        run: >-
+          docker build --tag govai-agent-privacy-check:ci
+          -f ai-platform/services/agent-service/Dockerfile ai-platform
+
+      - name: Check isolated PostgreSQL encryption and retention
+        run: >-
+          python ai-platform/services/agent-service/scripts/check_privacy_postgres.py
+          --image govai-agent-privacy-check:ci
+
   python-ci:
     name: Test - ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -39,12 +64,12 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.13"
           cache: pip
@@ -54,7 +79,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m pip install pytest pytest-cov ruff mypy
+          python -m pip install pytest pytest-cov ruff==0.17.6 mypy==2.4.1
 
       - name: Verify dependencies
         run: python -m pip check
@@ -62,13 +87,11 @@ jobs:
       - name: Check critical Python errors
         run: ruff check . --select E9,F63,F7,F82
 
-      - name: Ruff linting report
-        continue-on-error: true
+      - name: Check Python code quality
         run: ruff check .
 
-      - name: Mypy type checking report
-        continue-on-error: true
-        run: mypy . --ignore-missing-imports
+      - name: Check Python types
+        run: mypy . --explicit-package-bases --ignore-missing-imports
 
       - name: Run unit tests
         run: |
@@ -81,7 +104,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: python-reports-${{ strategy.job-index }}
           path: |

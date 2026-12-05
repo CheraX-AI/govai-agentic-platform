@@ -1,17 +1,20 @@
 """Synthetic streaming tests; no NVIDIA, retrieval server or private data."""
 import json
 from types import SimpleNamespace
+
 import pytest
+from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
-from app.api.streaming import stream_answer, STREAM_MEDIA
-from app.api.schemas import ChatRequest
-from app.graph.workflow import build_graph
+
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.llm.provider import stream_llm
-from fastapi.testclient import TestClient
-from app.api.main import create_app, CHAT_PATH
 from app.api.config import AgentAPISettings
+from app.api.main import CHAT_PATH, create_app
+from app.api.schemas import ChatRequest
+from app.api.streaming import STREAM_MEDIA, stream_answer
+from app.graph.workflow import build_graph
+from app.llm.provider import stream_llm
+
 AUTH = {"Authorization": "Bearer synthetic-service-token-0123456789abcdef", "X-GovAI-Citizen":"synthetic-citizen"}
 def make_client(graph):
     return TestClient(create_app(graph=graph, settings=AgentAPISettings(auth_mode="bearer", token="synthetic-service-token-0123456789abcdef")))
@@ -92,6 +95,7 @@ def test_invalid_question_retains_existing_advice_response():
 
 def test_partial_citation_buffer_preserves_existing_policy():
     import re
+
     from app.agents.knowledge_agent.agent import stable_partial_text
 
     for answer in ["One [1, 2] answer", "One [", "One [abc", "One [12", "One [ 1, 2  ", "One [١٢", "One\t[2]\n", "Unfinished [" + " " * 32768]:

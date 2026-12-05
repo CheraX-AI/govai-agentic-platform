@@ -19,13 +19,23 @@ from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.api.config import AgentAPISettings
 from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, create_app
-from app.conversations.models import COMPLETED, START_REOPEN, ConversationBusyError, ConversationNotFoundError
+from app.conversations.models import (
+    COMPLETED,
+    START_REOPEN,
+    ConversationBusyError,
+    ConversationNotFoundError,
+)
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
 from app.graph.workflow import build_graph
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import MemoryConfigError, load_memory_settings
-from app.memory.encryption import CIPHER_PREFIX, KeyRing, build_key_ring, create_serializer
+from app.memory.encryption import (
+    CIPHER_PREFIX,
+    KeyRing,
+    build_key_ring,
+    create_serializer,
+)
 from app.memory.errors import MemoryUnavailableError
 
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"
@@ -376,19 +386,24 @@ def test_runtime_login_cannot_rewrite_a_question(conversations, citizen):
 
     conversation_id = answered(conversations, citizen, "Synthetic question?")
 
-    with pytest.raises(database_errors.InsufficientPrivilege):
-        with conversations.store.pool.connection() as connection:
-            connection.execute(
-                "UPDATE conversation_turns SET question_ciphertext = question_ciphertext WHERE conversation_id = %s",
-                (conversation_id,),
-            )
+    with (
+        pytest.raises(database_errors.InsufficientPrivilege),
+        conversations.store.pool.connection() as connection,
+    ):
+        connection.execute(
+            "UPDATE conversation_turns SET question_ciphertext = question_ciphertext "
+            "WHERE conversation_id = %s",
+            (conversation_id,),
+        )
 
 
 def test_runtime_login_cannot_change_the_checkpoint_schema(conversations):
 
-    with pytest.raises(database_errors.InsufficientPrivilege):
-        with conversations.store.pool.connection() as connection:
-            connection.execute("ALTER TABLE checkpoints ADD COLUMN live_test integer")
+    with (
+        pytest.raises(database_errors.InsufficientPrivilege),
+        conversations.store.pool.connection() as connection,
+    ):
+        connection.execute("ALTER TABLE checkpoints ADD COLUMN live_test integer")
 
 
 # Short-term memory across requests

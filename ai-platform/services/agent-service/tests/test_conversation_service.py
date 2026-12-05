@@ -1,6 +1,8 @@
 """Tests for app/conversations/service.py, with the fake store and the in-memory checkpointer."""
 
 import pytest
+from fake_checkpointer import FakeCheckpointer, make_serializer
+from fake_conversations import FakeConversationStore
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.base import empty_checkpoint
 
@@ -15,8 +17,6 @@ from app.conversations.models import (
 )
 from app.conversations.service import ConversationService
 from app.memory.errors import MemoryUnavailableError
-from fake_checkpointer import FakeCheckpointer, make_serializer
-from fake_conversations import FakeConversationStore
 
 CITIZEN = "citizen-a"
 CONVERSATION_ID = "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"

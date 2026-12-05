@@ -18,7 +18,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /srv/govai/services/agent-service
 
 # Install the dependencies first, so this layer is reused when only the code changes
-COPY shared/pyproject.toml shared/govai_privacy.py /srv/govai/shared/
+COPY shared/pyproject.toml shared/govai_privacy.py \
+    shared/govai_observability.py /srv/govai/shared/
 COPY services/agent-service/requirements.txt .
 RUN pip install -r requirements.txt
 

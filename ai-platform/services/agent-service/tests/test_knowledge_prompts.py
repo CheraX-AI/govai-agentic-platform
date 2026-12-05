@@ -1,6 +1,7 @@
 """Tests for app/agents/knowledge_agent/prompts.py: prompt rules and formatting."""
 
 import pytest
+from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.knowledge_agent.prompts import (
@@ -20,8 +21,6 @@ from app.agents.knowledge_agent.validation import InvalidQuestionError
 from app.context.models import ConversationContext
 from app.memory.config import MAX_TURNS_LIMIT
 from app.memory.window import SUMMARY_PENDING_TURNS
-from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE
-
 
 # Helper functions
 

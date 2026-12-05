@@ -4,6 +4,8 @@ import json
 
 import pytest
 import requests
+from langchain_nvidia_ai_endpoints import NVIDIAEmbeddings
+
 from app.embeddings.config import EmbeddingSettings
 from app.embeddings.embedding_service import (
     Chunk,
@@ -12,7 +14,6 @@ from app.embeddings.embedding_service import (
     embed_query,
 )
 from app.embeddings.exceptions import EmbeddingError
-from langchain_nvidia_ai_endpoints import NVIDIAEmbeddings
 from tests.helpers import TEST_NVIDIA_KEY
 
 PERSONAL = "199512345678 N1234567 0771234567 synthetic@example.test"

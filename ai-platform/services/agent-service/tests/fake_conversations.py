@@ -1,7 +1,7 @@
 """An in-memory ConversationStore for tests; tests/test_memory_live.py checks the real one behaves the same."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.conversations.models import (
     COMPLETED,
@@ -18,7 +18,6 @@ from app.conversations.models import (
 )
 from app.memory.errors import MemoryUnavailableError
 
-
 # Fake store
 
 class FakeConversationStore:
@@ -26,7 +25,7 @@ class FakeConversationStore:
 
     def __init__(self):
 
-        self.now = datetime(2026, 11, 22, 9, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 22, 9, 0, tzinfo=UTC)
         self.conversations_by_id = {}
         self.turn_rows = []
         self.errors = {}

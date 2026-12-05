@@ -1,7 +1,9 @@
 """Tests for app/agents/knowledge_agent/agent.py with a fake RAG client and a fake chat model."""
 
 import pytest
+from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, make_settings
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from pydantic import Field
 
 from app.agents.knowledge_agent.agent import KnowledgeAgent, remove_citations
 from app.agents.knowledge_agent.prompts import (
@@ -9,13 +11,14 @@ from app.agents.knowledge_agent.prompts import (
     PROMPT_VERSION,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
-from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH, InvalidQuestionError
+from app.agents.knowledge_agent.validation import (
+    MAX_QUESTION_LENGTH,
+    InvalidQuestionError,
+)
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, ConversationContext
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
 from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
-from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, make_settings
-
 
 # Fakes
 
@@ -43,7 +46,7 @@ class RecordingChatModel(FakeListChatModel):
     """A fake chat model that counts its calls and keeps the messages of the last one."""
 
     calls: int = 0
-    sent: list = []
+    sent: list = Field(default_factory=list)
 
     def invoke(self, messages, config=None, **kwargs):
 

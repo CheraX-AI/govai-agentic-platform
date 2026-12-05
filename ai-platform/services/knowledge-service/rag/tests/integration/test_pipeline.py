@@ -6,8 +6,12 @@ from pypdf import PdfWriter
 
 from app.processing.pdf_extractor import DocumentSource, DocumentType
 from app.processing.pipeline import process_document, process_documents
-from tests.helpers import TOO_LONG_TEXT, make_embedder, make_fake_embedder, make_invalid_key_embedder
-
+from tests.helpers import (
+    TOO_LONG_TEXT,
+    make_embedder,
+    make_fake_embedder,
+    make_invalid_key_embedder,
+)
 
 SERVICE_SOURCE = DocumentSource(
     department_id="IRD",

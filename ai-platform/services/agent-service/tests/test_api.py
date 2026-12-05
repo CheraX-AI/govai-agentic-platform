@@ -6,11 +6,16 @@ Only synthetic questions and answers are used.
 import logging
 
 import pytest
+from fake_checkpointer import FakeCheckpointer, make_serializer
+from fake_conversations import FakeConversationStore
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
-from app.agents.knowledge_agent.validation import LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
+from app.agents.knowledge_agent.validation import (
+    LONG_QUESTION_REPLY,
+    InvalidQuestionError,
+)
 from app.api.config import AgentAPIConfigError, AgentAPISettings, load_api_settings
 from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, INVALID_REQUEST_DETAIL, create_app
@@ -21,8 +26,6 @@ from app.graph.workflow import build_graph
 from app.intent.models import INTENT_CHAT, INTENT_SERVICE_REQUEST, IntentDecision
 from app.llm.exceptions import LLMTimeoutError
 from app.memory.window import SUMMARY_PENDING_TURNS
-from fake_checkpointer import FakeCheckpointer, make_serializer
-from fake_conversations import FakeConversationStore
 
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"
 CITIZEN = "11111111-2222-4333-8444-555555555555"

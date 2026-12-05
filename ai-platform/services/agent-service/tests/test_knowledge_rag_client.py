@@ -4,6 +4,7 @@ import json
 
 import httpx
 import pytest
+from helpers import write_env_file
 
 from app.agents.knowledge_agent.schemas import KnowledgeSource
 from app.tools.knowledge_rag_client import (
@@ -16,7 +17,6 @@ from app.tools.knowledge_rag_client import (
     create_rag_client,
     load_rag_client_settings,
 )
-from helpers import write_env_file
 
 BASE_URL = "http://knowledge.test"
 

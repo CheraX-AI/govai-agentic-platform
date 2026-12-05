@@ -42,7 +42,8 @@ def list_conversations(
 
     try:
         summaries, next_offset = conversations.conversations(subject, offset, limit)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         log_failure("conversation list failed", request_id, error)
         return unavailable(request_id)
 
@@ -76,7 +77,8 @@ def list_turns(
     except ConversationNotFoundError:
         return not_found(request_id)
 
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         log_failure("conversation turns failed", request_id, error)
         return unavailable(request_id)
 
@@ -108,7 +110,8 @@ def delete_conversation(
     except ConversationNotFoundError:
         return not_found(request_id)
 
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         # Nothing or only part was deleted; core-service retries the whole delete
         log_failure("conversation delete failed", request_id, error)
         return unavailable(request_id)
@@ -128,7 +131,8 @@ def delete_all_conversations(request: Request, subject: str = Depends(require_ci
 
     try:
         conversations.delete_all(subject)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Public boundary: return only the fixed service error.
         log_failure("conversation delete all failed", request_id, error)
         return unavailable(request_id)
 

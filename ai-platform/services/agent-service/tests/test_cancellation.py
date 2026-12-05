@@ -2,17 +2,19 @@
 import asyncio
 import json
 from types import SimpleNamespace
+
 import pytest
-from app.api.main import create_app, CHAT_PATH
-from app.api.config import AgentAPISettings
-from app.api.schemas import ChatRequest
-from app.api.streaming import astream_answer, STREAM_MEDIA
+from helpers import SYNTHETIC_SOURCE, TEST_API_KEY, TEST_MODEL
+
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.schemas import KnowledgeSource
+from app.api.config import AgentAPISettings
+from app.api.main import CHAT_PATH, create_app
+from app.api.schemas import ChatRequest
+from app.api.streaming import STREAM_MEDIA, astream_answer
 from app.graph.workflow import build_graph
 from app.llm.provider import astream_llm
 from app.tools.knowledge_rag_client import KnowledgeRagClient, RagClientSettings
-from helpers import SYNTHETIC_SOURCE, TEST_MODEL, TEST_API_KEY
 
 TOKEN = "synthetic-service-token-0123456789abcdef"
 

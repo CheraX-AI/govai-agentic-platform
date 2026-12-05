@@ -41,11 +41,13 @@ agent-service/
 │   │   ├── models.py               # Conversation, turn and start types; not-found and busy errors
 │   │   ├── rules.py                # Turn rules: busy, reopen, replay, title
 │   │   ├── service.py              # ConversationService: start/finish turns, keep memory in step, history, delete
+│   │   ├── retention.py            # Owner-run retention and legacy checkpoint cleanup
 │   │   └── store.py                # ConversationStore: PostgreSQL (long-term memory)
 │   ├── memory/
 │   │   ├── config.py               # AGENT_MEMORY_* settings read from .env (memory off when the URL is blank)
 │   │   ├── checkpointer.py         # open_checkpointer(): LangGraph AsyncPostgresSaver (short-term memory)
 │   │   ├── encryption.py           # Key ring: AES-256-GCM with key IDs, for turns and checkpoints
+│   │   ├── privacy.py              # Masked checkpoints and bounded ownership metadata
 │   │   ├── errors.py               # MemoryUnavailableError, MemoryDataError
 │   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize
 │   ├── agents/
@@ -64,6 +66,8 @@ agent-service/
 ├── scripts/
 │   ├── chat_ui.py                  # Chainlit chat with the agent graph
 │   ├── check_llm.py                # Sends one synthetic question to the configured model
+│   ├── check_privacy_postgres.py    # Isolated local PostgreSQL privacy regression checks
+│   ├── prune_memory.py             # Bounded retention; dry run unless --apply is supplied
 │   ├── create_memory_database.sql  # One-time: memory database and its two logins
 │   ├── memory_tables.sql           # Conversation tables, status trigger, runtime grants (also on checkpoints)
 │   ├── setup_memory_tables.py      # Creates the checkpoint tables, then applies memory_tables.sql (owner login)
@@ -219,8 +223,8 @@ Add these to `agent-service/.env` (all required, no defaults):
 
    Or run everything in Docker, see [Run with Docker](#run-with-docker).
 
-Every question is one LangSmith trace: the graph run, the `intent` call, the `knowledge_rag_retrieve`
-retriever step (the chunks used), and the `knowledge_agent_answer` Azure OpenAI call.
+Studio and Chainlit are development tools for synthetic data only. Citizen API
+requests disable external tracing; see the GA-219 section in `ai-platform/README.md`.
 
 ### Use in code
 
@@ -364,7 +368,7 @@ request ID and outcome, never the question, answer, token or citizen.
 | `AGENT_API_AUTH_MODE` | `bearer` (normal) or `none` (local test only: only callers on this machine are accepted, so it never works from Docker) |
 | `AGENT_API_TOKEN` | 32+ printable ASCII characters; the same value as core-service's `KNOWLEDGE_AGENT_BEARER_TOKEN` |
 | `AGENT_REQUEST_DEADLINE_SECONDS` | 5-30, default 25: keep it below core-service's `KNOWLEDGE_AGENT_TIMEOUT` |
-| `LANGSMITH_ALLOW_CONTENT` | `true` only for synthetic test questions: the API refuses to start with tracing on unless both `LANGSMITH_HIDE_*` are `true` or this is set |
+| `LANGSMITH_ALLOW_CONTENT` | Legacy synthetic-development setting; it does not override citizen API tracing suppression |
 | `AGENT_MEMORY_*` | Conversations and memory, see "Conversations and memory" |
 
 Make a token with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
@@ -648,6 +652,12 @@ agent = KnowledgeAgent(provider=provider, rag_client=rag_client, service_scope=s
 
 ## LangSmith tracing
 
+**Citizen API behavior:** GA-219 disables LangSmith tracing in the request context,
+including explicit parent tracing, and forces content-free diagnostics. The
+development instructions below apply only to standalone synthetic-data tools.
+They must not be used with citizen records. See `ai-platform/README.md` for the
+storage map, retention command and deployment validation limits.
+
 LangChain and LangGraph send traces to LangSmith on their own when the `LANGSMITH_*`
 variables are set; there is no tracing code in this service.
 
@@ -687,8 +697,9 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
 
 ### Data rules
 
-- Traces leave the server for LangSmith's cloud. Keep tracing off, or inputs and
-  outputs hidden, for real citizen questions unless this has been approved.
+- Traces leave the server for LangSmith's cloud. Use these standalone development
+  tools only with synthetic questions; hiding inputs/outputs alone is not an
+  approval to process citizen data through them.
 - Set the hide variables to `false` only when testing with synthetic questions.
 - Tests never send traces: `tests/conftest.py` turns tracing off for every test run.
 

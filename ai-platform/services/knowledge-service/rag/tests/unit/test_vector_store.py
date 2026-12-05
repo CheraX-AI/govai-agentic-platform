@@ -7,7 +7,11 @@ from chromadb.errors import NotFoundError
 
 from app.embeddings.models import DocumentEmbeddings
 from app.vector_store.config import VectorStoreSettings
-from app.vector_store.exceptions import EmbeddingMismatchError, VectorStoreConnectionError, VectorStoreError
+from app.vector_store.exceptions import (
+    EmbeddingMismatchError,
+    VectorStoreConnectionError,
+    VectorStoreError,
+)
 from app.vector_store.vector_store import (
     MAX_TOP_K,
     VectorStore,

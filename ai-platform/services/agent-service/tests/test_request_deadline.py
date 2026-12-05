@@ -6,12 +6,21 @@ import time
 
 import httpx
 import pytest
+from helpers import make_settings
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
+from pydantic import Field
 
 from app.agents.knowledge_agent.agent import KnowledgeAgent
-from app.deadline import DEFAULT_BUDGET_SECONDS, MIN_BUDGET_SECONDS, Deadline, budget_seconds, deadline_from, unlimited
+from app.deadline import (
+    DEFAULT_BUDGET_SECONDS,
+    MIN_BUDGET_SECONDS,
+    Deadline,
+    budget_seconds,
+    deadline_from,
+    unlimited,
+)
 from app.llm.exceptions import LLMTimeoutError, LLMUnavailableError
 from app.llm.provider import LLMProvider, invoke_llm, invoke_llm_in_time
 from app.tools.knowledge_rag_client import (
@@ -19,7 +28,6 @@ from app.tools.knowledge_rag_client import (
     KnowledgeServiceUnavailableError,
     RagClientSettings,
 )
-from helpers import make_settings
 
 MESSAGES = [HumanMessage(content="Synthetic test question")]
 
@@ -41,8 +49,8 @@ class FakeClock:
 class ScriptedChatModel(FakeListChatModel):
     """Raises the queued errors in turn, then answers; records the timeout of each call."""
 
-    errors: list = []
-    timeouts: list = []
+    errors: list = Field(default_factory=list)
+    timeouts: list = Field(default_factory=list)
 
     def invoke(self, messages, config=None, **kwargs):
 
@@ -116,10 +124,9 @@ def test_steps_are_timed_in_milliseconds_even_when_they_fail():
     clock = FakeClock()
     deadline = Deadline(10, clock=clock)
 
-    with pytest.raises(RuntimeError):
-        with deadline.step("search"):
-            clock.now += 1.25
-            raise RuntimeError("synthetic failure")
+    with pytest.raises(RuntimeError), deadline.step("search"):
+        clock.now += 1.25
+        raise RuntimeError("synthetic failure")
 
     assert deadline.timings == {"search": 1250}
     assert deadline.total_ms() == 1250

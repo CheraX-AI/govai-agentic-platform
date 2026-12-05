@@ -2,7 +2,6 @@
 
 from app.embeddings.models import VectorStoreBatch
 
-
 # Public functions
 
 def to_vector_store_batch(document_embeddings):

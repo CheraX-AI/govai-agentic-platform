@@ -1,6 +1,8 @@
 """Tests for app/api/conversations.py: listing, reading and deleting a citizen's conversations."""
 
 import pytest
+from fake_checkpointer import FakeCheckpointer
+from fake_conversations import FakeConversationStore
 from fastapi.testclient import TestClient
 
 from app.api.config import AgentAPISettings
@@ -8,8 +10,6 @@ from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import INVALID_QUERY_DETAIL, create_app
 from app.conversations.service import ConversationService
 from app.memory.errors import MemoryUnavailableError
-from fake_checkpointer import FakeCheckpointer
-from fake_conversations import FakeConversationStore
 
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"
 CITIZEN = "11111111-2222-4333-8444-555555555555"

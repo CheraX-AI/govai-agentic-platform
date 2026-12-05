@@ -70,7 +70,8 @@ def create_llm_provider(settings):
             use_responses_api=False,
         )
 
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Translate third-party failures without exposing their private bodies.
         raise LLMConfigError(f"LLM client could not be created: {error_summary(error)}") from None
 
     # Keep the client together with its settings
@@ -110,7 +111,8 @@ def invoke_llm(provider, messages, config=None, timeout=None):
             prepare_messages(messages), config=prepare_config(config), **options
         )
 
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Translate third-party failures without exposing their private bodies.
         raise to_llm_error(error) from None
 
     # Azure's content filter can stop an answer part way; a partial answer is not shown
@@ -171,7 +173,8 @@ def stream_llm(provider, messages, on_text, config=None):
             if len(text.encode("utf-8")) > 32768:
                 raise LLMError("The model answer exceeded the response limit")
             on_text(text)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Translate third-party failures without exposing their private bodies.
         raise to_llm_error(error) from None
     finally:
         close = getattr(iterator, "close", None)
@@ -260,7 +263,8 @@ async def astream_llm(provider, messages, on_text, config=None):
             if len(text.encode("utf-8")) > 32768:
                 raise LLMError("The model answer exceeded the response limit")
             on_text(text)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Translate third-party failures without exposing their private bodies.
         # asyncio.CancelledError is a BaseException and must never become an answer/error frame.
         raise to_llm_error(error) from None
     finally:

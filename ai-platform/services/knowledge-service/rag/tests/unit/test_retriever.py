@@ -19,7 +19,13 @@ from app.retrieval.exceptions import (
 from app.retrieval.retriever import Retriever, create_retriever, to_retrieved_chunks
 from app.vector_store.exceptions import VectorStoreConnectionError, VectorStoreError
 from app.vector_store.vector_store import EmbeddingInfo, SearchResult
-from tests.helpers import DIMENSION, TEST_MODEL, make_env, make_fake_embedder, write_env_file
+from tests.helpers import (
+    DIMENSION,
+    TEST_MODEL,
+    make_env,
+    make_fake_embedder,
+    write_env_file,
+)
 
 PUBLISHED_ONLY = {"publication_status": "published"}
 

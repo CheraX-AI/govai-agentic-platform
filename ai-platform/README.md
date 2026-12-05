@@ -5,8 +5,8 @@ service. Run every command from the **repository root** in PowerShell, unless a 
 says otherwise.
 
 ```text
-Browser â”€â”€â–º agent-chat (Chainlit, :8502) â”€â”€â–º knowledge-service (internal) â”€â”€â–º ChromaDB
-                    â””â”€â”€â–º NVIDIA LLM                          â””â”€â”€â–º NVIDIA embeddings
+Browser ──► agent-chat (Chainlit, :8502) ──► knowledge-service (internal) ──► ChromaDB
+                    └──► NVIDIA LLM                          └──► NVIDIA embeddings
 ```
 
 Details: [agent-service/README.md](services/agent-service/README.md) and
@@ -167,10 +167,10 @@ encoded identifiers, OCR and every possible obfuscation are not comprehensively
 covered. Do not interpret passing fixtures as a guarantee that all PII is detected.
 
 Original in-process messages/documents are not mutated by this outbound change.
-GA-219 must separately validate encrypted persistence, context caches, retention
-and telemetry. Whole-graph Studio/Chainlit tracing can capture inputs before
-this provider boundary; use synthetic data only until those paths are reviewed.
-Provider credentials still travel only as
+The GA-219 section below describes storage and API telemetry safeguards separately.
+Standalone Studio/Chainlit development tools are restricted to synthetic data:
+they do not run through the citizen API privacy middleware. Provider credentials
+still travel only as
 required provider authentication; no original-value lookup map is sent to a model.
 
 ### Reproduce offline checks
@@ -193,9 +193,24 @@ summaries, query/passage/title embeddings and retries/errors without AI credenti
 or real citizen data. CI runs them with the existing Python jobs on relevant pushes
 and pull requests; separate model-dependent evaluations belong to GA-223.
 
-The local regression suites and an installed-wheel smoke check have passed during
-development. A full Docker image build and GitHub CI for this uncommitted branch
-still require verification; source checks are not a substitute for either.
+Run the same quality checks from either Python service directory:
+
+```powershell
+python -m pip install ruff==0.17.6 mypy==2.4.1
+python -m ruff check .
+python -m mypy . --explicit-package-bases --ignore-missing-imports
+```
+
+Explicit package bases keep each namespace under `app` and prevent the same file
+being discovered under two module names. Lint and type checks now block CI on
+failure. Intentional exceptions are documented at the exact affected lines:
+privacy boundaries contain unexpected failures without logging private tracebacks,
+Pydantic validators retain their validation-error contract, and the AST-only tests
+execute selected repository definitions. There are no blanket rule exclusions.
+
+The GA-218 local regression suites, installed-wheel check and both Docker builds
+passed during development, including offline tests inside the built images.
+GitHub CI is a separate acceptance check after pushing; local tests do not replace it.
 
 ### Shared Docker build context
 
@@ -211,3 +226,112 @@ The parent `.dockerignore` excludes private settings, local environments and run
 state from the build context. No VM, Kubernetes, broker or database changes are
 needed to review this source change. Deploy only after the remaining safety work
 and the deployment team's acceptance.
+
+## GA-219: storage, diagnostics and retention
+
+### Data locations and boundaries
+
+| Location | Representation and access |
+| --- | --- |
+| Auth/core chat gateway | Authenticated forwarding; existing citizen ownership and service authentication remain required |
+| Agent PostgreSQL conversation titles and turns | Original text encrypted with the existing AES-256-GCM key ring; authenticated owner checks precede history access |
+| Agent PostgreSQL checkpoint blobs and pending writes | Masked derived context, encrypted before storage, including scalar channels |
+| Checkpoint metadata | Framework progress and turn UUIDs only; request bodies, headers and arbitrary metadata are discarded |
+| Python API logs | Reviewed fixed event names, bounded counts/timings and safe request IDs; unknown text, exceptions and arbitrary extras are discarded |
+| Citizen API tracing | LangSmith tracing disabled for the request, including explicit parent tracing; environment OpenTelemetry export disabled |
+| HTTP chat/retrieval responses | `Cache-Control: no-store` and `Pragma: no-cache` |
+| Redis | No Redis client or chat cache is wired into the inspected flow; no Redis integration test is claimed |
+
+Original messages exist in authorized service memory while requests run. Outbound
+AI operations still use GA-218 masking. Knowledge ingestion retains approved source
+documents under its existing storage design; this change does not encrypt that
+document store or establish a citizen-upload storage policy.
+
+The checkpoint adapter addresses LangGraph's primitive-value inlining: strings,
+numbers and null values must also pass through the encrypted blob serializer.
+Plaintext checkpoint blobs and checkpoints without the new privacy-version marker
+are rejected. Unreadable derived memory is cleared and rebuilt from encrypted
+conversation turns through the existing recovery path. This does not rewrite old
+backups. Before rollout, stop chat writers and preview legacy cache cleanup:
+
+```powershell
+python scripts/prune_memory.py --legacy-checkpoints
+```
+
+Use the owner job environment described below. Add `--apply` only after reviewing
+the count; repeat until no eligible threads remain. This clears legacy/orphan
+checkpoint rows in batches, including older inline JSON values, while preserving
+encrypted source conversations. Run this maintenance before starting the new
+runtime, not concurrently with chat writers. Review backup retention separately.
+
+The current persistence implementation lives in agent-service, although GA-219's
+story mentions core-service. Reuse that existing encryption and ownership design;
+do not introduce a second plaintext conversation store in core-service.
+
+### Retention, invalidation and keys
+
+The existing memory window keeps at most 20 answered turns plus up to 10 waiting
+for summarization. Replay expiry remains controlled by
+`AGENT_MEMORY_REPLAY_SECONDS` (0–3600 seconds). These bounds do not expire source
+conversation records by age. Conversation deletion already clears derived
+checkpoints and rejects stale state through turn/attempt fencing.
+
+An owner-run retention command now previews up to 500 eligible conversations:
+
+```powershell
+python scripts/prune_memory.py --days 30
+```
+
+Run from agent-service with `AGENT_MEMORY_OWNER_DATABASE_URL` injected into the job
+environment by secret management. `30` is an example, not an approved policy.
+Only after reviewing the count and agreeing a retention period, add `--apply` to
+delete eligible source conversations and their checkpoint rows in one transaction.
+Recent pending turns receive a ten-minute grace; locked conversations are skipped.
+Deletion is irreversible without a separately retained backup. Operators must
+schedule/repeat bounded batches and define backup retention; no schedule or server
+job is installed by this branch. Local disposable PostgreSQL tests cover locking,
+cascades and rollback; production execution still needs an agreed retention policy.
+
+Use `AGENT_MEMORY_DATA_KEY`, `AGENT_MEMORY_DATA_KEY_ID` and
+`AGENT_MEMORY_OLD_DATA_KEYS` through secret management. The existing
+`scripts/reencrypt_memory.py` handles rotation with the owner connection. Keep old
+keys until retained live rows and required backups are accounted for. Missing,
+invalid or incorrect keys fail safely; no plaintext fallback is introduced.
+
+### Design references and validation limits
+
+The supplied *Agentic Design Patterns* book informs the separation of persistent
+and short-term memory (chapter 8, PDF page 130), layered controls (chapter 18,
+PDF pages 284–286) and repeatable evaluation (chapter 19, PDF page 304). Its general
+input/output logging advice is deliberately narrowed to content-free diagnostics
+for GovAI. No extra external guardrail model receives original citizen text.
+
+Unit tests inspect SQL-bound values and exercise debug/error logging, tracing
+suppression, safe API validation failures and cross-owner conversation regressions.
+The additional PostgreSQL suite uses real database roles, schema, graph and
+encryption. It covers masked/encrypted checkpoints, original encrypted source
+turns, restricted runtime privileges, legacy recovery/cleanup, retention dry runs,
+active/locked records and transaction rollback. All fixtures are synthetic.
+
+From the repository root, with local Docker running:
+
+```powershell
+docker build `
+  -t govai-agent-privacy-check:local `
+  -f ai-platform/services/agent-service/Dockerfile ai-platform
+python ai-platform/services/agent-service/scripts/check_privacy_postgres.py `
+  --image govai-agent-privacy-check:local
+```
+
+The runner creates an internal Docker network, publishes no ports and uses a
+temporary PostgreSQL 16 data directory. Trust authentication exists only inside
+that disposable test network; it is not deployment guidance. A cluster marker
+and explicit test flag guard database setup. The runner removes only its generated
+test containers/network afterward and never reads real `.env` files. Ordinary unit
+runs skip these tests. Python CI includes a separate job for this acceptance suite;
+remote execution remains unverified until the GA-219 changes are pushed.
+
+Redis is absent rather than tested. Standalone Studio/Chainlit, externally
+installed telemetry agents and deployment-level log collectors need separate
+review before receiving citizen data. GA-220 through GA-223 still require their
+own implementations and acceptance. No shared server changes are made here.

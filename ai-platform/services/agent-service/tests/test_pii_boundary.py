@@ -7,6 +7,11 @@ import httpx
 import httpx2
 import openai
 import pytest
+from helpers import make_settings
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_openai import ChatOpenAI
+
 from app.agents.knowledge_agent.prompts import build_rag_messages
 from app.context.extractor import ContextExtractor
 from app.context.models import ConversationContext
@@ -26,10 +31,6 @@ from app.tools.knowledge_rag_client import (
     RagClientSettings,
     trace_inputs,
 )
-from helpers import make_settings
-from langchain_core.callbacks import BaseCallbackHandler
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from langchain_openai import ChatOpenAI
 
 PERSONAL = "199512345678 N1234567 0771234567 synthetic@example.test"
 ORIGINALS = PERSONAL.split()

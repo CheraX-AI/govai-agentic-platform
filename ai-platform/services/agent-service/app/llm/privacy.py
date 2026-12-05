@@ -1,8 +1,9 @@
 """Mask complete text requests at the last common chat-provider boundary."""
 
-from app.llm.exceptions import LLMError
 from govai_privacy import MaskingError, mask_data
 from langchain_core.messages import convert_to_messages
+
+from app.llm.exceptions import LLMError
 
 # Every current caller uses text messages. Images/audio cannot be regex-masked;
 # reject them until their own approved privacy boundary exists.

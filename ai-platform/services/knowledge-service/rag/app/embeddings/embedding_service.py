@@ -36,7 +36,11 @@ from app.embeddings.models import (
     VectorStoreBatch,
 )
 from app.embeddings.storage import to_vector_store_batch
-from app.embeddings.validators import METADATA_VALUE_TYPES, validate_chunks, validate_vectors
+from app.embeddings.validators import (
+    METADATA_VALUE_TYPES,
+    validate_chunks,
+    validate_vectors,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +137,8 @@ def embed_chunks(chunks, embedder, on_progress=None):
             logger.error("embedding stopped: authentication failed", extra={"chunks": len(remaining_ids)})
             break
 
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Contain provider failures within the safe batch/retry error contract.
             # Any other error only fails this batch
             result.failed.append(failed_batch(chunk_ids, error))
             logger.warning(
@@ -249,7 +254,8 @@ def call_with_retry(embed, inputs, settings):
             # Send the inputs to NVIDIA
             vectors = embed(inputs)
 
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Contain provider failures within the safe batch/retry error contract.
             # The NVIDIA client raises a plain Exception, so the status is read from its message
             status_code = get_status_code(error)
 

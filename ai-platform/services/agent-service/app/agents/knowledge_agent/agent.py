@@ -11,11 +11,20 @@ from app.agents.knowledge_agent.prompts import (
     build_trace_config,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH, MIN_SEARCH_LENGTH, clean_question
+from app.agents.knowledge_agent.validation import (
+    MAX_QUESTION_LENGTH,
+    MIN_SEARCH_LENGTH,
+    clean_question,
+)
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, load_context, redact_text
 from app.deadline import unlimited
 from app.llm.exceptions import LLMError
-from app.llm.provider import astream_llm, invoke_llm_in_time, load_llm_provider, stream_llm
+from app.llm.provider import (
+    astream_llm,
+    invoke_llm_in_time,
+    load_llm_provider,
+    stream_llm,
+)
 from app.tools.knowledge_rag_client import create_rag_client
 
 logger = logging.getLogger(__name__)

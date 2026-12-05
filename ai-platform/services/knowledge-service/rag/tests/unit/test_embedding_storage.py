@@ -6,8 +6,12 @@ from langchain_core.vectorstores import InMemoryVectorStore
 from app.embeddings.embedding_service import embed_document
 from app.embeddings.storage import to_vector_store_batch
 from app.embeddings.validators import METADATA_VALUE_TYPES, validate_chunks
-from tests.helpers import TEST_MODEL, make_document_embeddings, make_embedder, topic_records
-
+from tests.helpers import (
+    TEST_MODEL,
+    make_document_embeddings,
+    make_embedder,
+    topic_records,
+)
 
 # Vector database output
 

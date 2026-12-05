@@ -1,7 +1,7 @@
 """Folds older conversation turns into a short running summary, with one small LLM call per batch."""
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from govai_privacy import mask_text
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.context.models import clean_summary
 from app.llm.config import ENV_FILE, load_llm_settings

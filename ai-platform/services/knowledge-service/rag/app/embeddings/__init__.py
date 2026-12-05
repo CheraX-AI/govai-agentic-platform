@@ -10,5 +10,5 @@ Modules:
 - embedding_service.py  NVIDIA client, batching, retries, and embed_document()
 """
 
-from app.embeddings.embedding_service import *  # noqa: F401,F403
+from app.embeddings.embedding_service import *
 from app.embeddings.embedding_service import __all__  # noqa: F401

@@ -3,9 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from app.embeddings.models import Chunk, DocumentEmbeddingResult, DocumentEmbeddings, Embedder, FailedBatch
+from app.embeddings.models import (
+    Chunk,
+    DocumentEmbeddingResult,
+    DocumentEmbeddings,
+    Embedder,
+    FailedBatch,
+)
 from tests.helpers import DIMENSION, TEST_MODEL, make_document_embeddings, make_settings
-
 
 # Chunks
 

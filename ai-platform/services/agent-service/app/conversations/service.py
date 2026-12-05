@@ -3,7 +3,11 @@
 import logging
 
 from app.context.models import load_context
-from app.conversations.models import START_BUSY, ConversationBusyError, ConversationNotFoundError
+from app.conversations.models import (
+    START_BUSY,
+    ConversationBusyError,
+    ConversationNotFoundError,
+)
 from app.conversations.rules import decide_start, title_of
 from app.memory.errors import MemoryDataError, MemoryUnavailableError
 from app.memory.window import turns_to_messages
@@ -181,7 +185,8 @@ class ConversationService:
         # A run that saved in between would leave state behind, so clear again
         try:
             self.checkpointer.prune(conversation_ids, strategy="delete")
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Best-effort cache cleanup must preserve encrypted source turns.
             log_failure("short-term memory not deleted", error)
 
     def close(self):
@@ -226,7 +231,8 @@ class ConversationService:
         # Best effort: older checkpoints are never read again, and the next run compacts again
         try:
             self.checkpointer.prune([conversation_id], strategy="keep_latest")
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Best-effort cache cleanup must preserve encrypted source turns.
             log_failure("short-term memory not compacted", error)
 
     def forget(self, conversation_id):
@@ -234,7 +240,8 @@ class ConversationService:
         # Best effort: a checkpoint left behind is caught by is_current() on the next question
         try:
             self.checkpointer.delete_thread(conversation_id)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+            # Best-effort cache cleanup must preserve encrypted source turns.
             log_failure("short-term memory not deleted", error)
 
 
