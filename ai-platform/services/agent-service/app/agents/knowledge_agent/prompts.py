@@ -1,6 +1,8 @@
 """Knowledge Agent messages: the system prompt plus the retrieved documents, the earlier chat, and the question."""
 import re
 
+from govai_privacy import mask_text
+
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
@@ -131,7 +133,7 @@ def recent_history(history):
     # The last messages as plain citizen and assistant turns, each shortened
     turns = []
     for message in list(history)[-HISTORY_MESSAGES:]:
-        text = " ".join(str(message.text).split())[:HISTORY_MESSAGE_CHARS]
+        text = " ".join(mask_text(str(message.text)).split())[:HISTORY_MESSAGE_CHARS]
         if isinstance(message, HumanMessage):
             turns.append(HumanMessage(content=text))
         else:

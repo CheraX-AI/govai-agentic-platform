@@ -3,7 +3,7 @@ name: Python CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, Dev, 'feature/GA-218-*']
   pull_request:
     branches: [main, Dev]
   workflow_dispatch:
@@ -23,11 +23,15 @@ jobs:
         include:
           - name: Agent Service
             directory: ai-platform/services/agent-service
-            test_args: tests --ignore=tests/test_llm_live.py --ignore=tests/test_memory_live.py --ignore=tests/test_rag_live.py
+            test_args: >-
+              tests ../../shared/test_privacy.py
+              --ignore=tests/test_llm_live.py
+              --ignore=tests/test_memory_live.py
+              --ignore=tests/test_rag_live.py
 
           - name: Knowledge Service
             directory: ai-platform/services/knowledge-service/rag
-            test_args: tests/unit
+            test_args: tests/unit ../../../shared/test_privacy.py
 
     defaults:
       run:

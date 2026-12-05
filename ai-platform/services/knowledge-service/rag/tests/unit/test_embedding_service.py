@@ -7,7 +7,7 @@ real: a key NVIDIA rejects (403), and a chunk longer than NVIDIA accepts (400).
 
 import numpy as np
 import pytest
-from langchain_nvidia_ai_endpoints import NVIDIAEmbeddings
+from langchain_core.embeddings import Embeddings
 
 from app.embeddings import embedding_service
 from app.embeddings.config import load_settings
@@ -50,18 +50,37 @@ def cosine_similarity(first, second):
 
 # NVIDIA client
 
-def test_create_embedder_uses_the_env_settings():
+@pytest.fixture
+def configured_client(monkeypatch):
+    # SDK initialization can discover models over HTTP. Settings checks stay
+    # offline; test_pii_boundary inspects real SDK requests through a stub transport.
+    class SettingsOnlyEmbeddings(Embeddings):
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
 
-    # Creating the client does not call the API
+        def embed_documents(self, texts):
+            raise AssertionError("Settings checks must not embed documents")
+
+        def embed_query(self, text):
+            raise AssertionError("Settings checks must not embed queries")
+
+    monkeypatch.setattr(
+        "langchain_nvidia_ai_endpoints.NVIDIAEmbeddings",
+        SettingsOnlyEmbeddings,
+    )
+
+
+def test_create_embedder_uses_the_env_settings(configured_client):
+
+    # Verify constructor settings without contacting a provider.
     embedder = create_embedder(load_settings(make_env()))
 
-    assert isinstance(embedder.embedding_model, NVIDIAEmbeddings)
     assert embedder.embedding_model.model == "nvidia/test-embed-model"
     assert embedder.embedding_model.truncate == "NONE"
     assert embedder.embedding_model.max_batch_size == 20
 
 
-def test_create_embedder_passes_truncate_from_env():
+def test_create_embedder_passes_truncate_from_env(configured_client):
 
     # The truncate mode comes from .env, not from the code
     embedder = create_embedder(load_settings(make_env(EMBEDDING_TRUNCATE="END")))

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import httpx
+from govai_privacy import mask_text
 from dotenv import dotenv_values
 from langsmith import traceable
 from pydantic import BaseModel, Field, ValidationError
@@ -19,7 +20,6 @@ REQUEST_ID_HEADER = "X-Request-ID"
 # Limits the .env values are checked against (the knowledge service allows top_k up to 50)
 MAX_TOP_K = 50
 MAX_TIMEOUT_SECONDS = 120
-MAX_ERROR_DETAIL_LENGTH = 200
 
 # Every setting must be present in .env (or the environment)
 REQUIRED_VARIABLES = [
@@ -86,7 +86,7 @@ class KnowledgeRagClient:
 
         # The search request; no department or service searches every published document
         body = {
-            "question": question,
+            "question": mask_text(question),
             "top_k": self.settings.top_k,
             "department_id": department_id,
             "service_id": service_id,
@@ -120,7 +120,7 @@ class KnowledgeRagClient:
     async def aretrieve(self, question, department_id=None, service_id=None, request_id=None):
         """Same retrieval contract, with request-scoped async connection cleanup."""
         import anyio
-        body = {"question": question, "top_k": self.settings.top_k,
+        body = {"question": mask_text(question), "top_k": self.settings.top_k,
                 "department_id": department_id, "service_id": service_id}
         headers = {REQUEST_ID_HEADER: request_id} if request_id else {}
         client = self.async_http_client or httpx.AsyncClient(
@@ -186,14 +186,9 @@ def create_rag_client(env_file=ENV_FILE):
 # Helper functions
 
 def trace_inputs(inputs):
-
-    # Leave the client object out of the LangSmith trace; keep the question and filters
-    traced = {}
-    for name, value in inputs.items():
-        if name != "self":
-            traced[name] = value
-
-    return traced
+    # Export only a length; omit the question, request ID, filters and client object.
+    question = inputs.get("question")
+    return {"question_length": len(question)} if isinstance(question, str) else {}
 
 
 def check_response(response):
@@ -230,19 +225,5 @@ def read_sources(response):
 
 
 def error_detail(response):
-
-    try:
-        # FastAPI errors are {"detail": "..."}; validation errors hold a list
-        detail = response.json().get("detail")
-
-    except (ValueError, AttributeError):
-        detail = None
-
-    # Fall back to the HTTP status
-    if not isinstance(detail, str) or not detail:
-        detail = f"HTTP {response.status_code}"
-
-    # Keep the message short
-    detail = detail[:MAX_ERROR_DETAIL_LENGTH]
-
-    return detail
+    # A remote detail can echo a question, token or arbitrary body. Keep status only.
+    return f"HTTP {response.status_code}"

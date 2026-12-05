@@ -122,12 +122,12 @@ jobs:
 
           - service: agent
             image: govai-agent-service
-            context: ./ai-platform/services/agent-service
+            context: ./ai-platform
             dockerfile: ai-platform/services/agent-service/Dockerfile
 
           - service: knowledge
             image: govai-knowledge-service
-            context: ./ai-platform/services/knowledge-service/rag
+            context: ./ai-platform
             dockerfile: ai-platform/services/knowledge-service/rag/Dockerfile
 
           - service: web

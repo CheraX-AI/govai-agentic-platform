@@ -1,6 +1,7 @@
 """Folds older conversation turns into a short running summary, with one small LLM call per batch."""
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from govai_privacy import mask_text
 
 from app.context.models import clean_summary
 from app.llm.config import ENV_FILE, load_llm_settings
@@ -94,7 +95,7 @@ def format_turns(previous_summary, turns):
     for turn in turns:
         for message in turn:
             speaker = "Citizen" if isinstance(message, HumanMessage) else "Assistant"
-            text = " ".join(str(message.text).split())[:TURN_MESSAGE_CHARS]
+            text = " ".join(mask_text(str(message.text)).split())[:TURN_MESSAGE_CHARS]
             lines.append(f"{speaker}: {text}")
 
     text = "\n".join(lines)

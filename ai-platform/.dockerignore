@@ -1,0 +1,17 @@
+# The shared build context must never include local secrets or runtime data.
+**/.env
+**/.env.*
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.chainlit
+**/.files
+**/.langgraph_api
+**/*.egg-info
+**/build
+**/dist
+**/tests
+.git

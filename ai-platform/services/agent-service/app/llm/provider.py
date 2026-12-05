@@ -4,6 +4,7 @@ import logging
 import time
 
 import openai
+from govai_privacy import MaskingError, mask_text
 from langchain_core.language_models import BaseChatModel
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ConfigDict
@@ -18,6 +19,7 @@ from app.llm.exceptions import (
     LLMUnavailableError,
     error_summary,
 )
+from app.llm.privacy import prepare_config, prepare_messages
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +106,9 @@ def invoke_llm(provider, messages, config=None, timeout=None):
     try:
         # Send the messages to Azure OpenAI; the timeout is passed on to this one request
         options = {"timeout": timeout} if timeout is not None else {}
-        reply = provider.chat_model.invoke(messages, config=config, **options)
+        reply = provider.chat_model.invoke(
+            prepare_messages(messages), config=prepare_config(config), **options
+        )
 
     except Exception as error:
         raise to_llm_error(error) from None
@@ -156,7 +160,9 @@ def stream_llm(provider, messages, on_text, config=None):
     iterator = None
     text = ""
     try:
-        iterator = provider.chat_model.stream(messages, config=config)
+        iterator = provider.chat_model.stream(
+            prepare_messages(messages), config=prepare_config(config)
+        )
         for chunk in iterator:
             value = str(chunk.text)
             if not value:
@@ -179,9 +185,15 @@ def stream_llm(provider, messages, on_text, config=None):
 def to_llm_error(error):
     """Turn an Azure OpenAI client error into an LLMError subclass with a short message."""
 
-    # Already classified
+    # Keep safe classified errors unchanged, but do not trust their text blindly.
+    # A callback or adapter can raise our error type with an echoed identifier.
     if isinstance(error, LLMError):
-        return error
+        original = str(error)
+        try:
+            cleaned = mask_text(original)
+        except MaskingError:
+            cleaned = "LLM request failed"
+        return error if cleaned == original else type(error)(cleaned)
 
     # Timeouts; APITimeoutError is a kind of APIConnectionError, so it is checked first
     if isinstance(error, (openai.APITimeoutError, TimeoutError)):
@@ -200,7 +212,12 @@ def to_llm_error(error):
 
     # HTTP errors: only the status and Azure's error code are kept, never the error body
     status_code = error.status_code
-    error_code = error.code or "no error code"
+    # Codes are provider-controlled text too; retain only fixed, recognized labels.
+    allowed_codes = {CONTENT_FILTER, "DeploymentNotFound", "invalid_request"}
+    error_code = (
+        error.code if isinstance(error.code, str) and error.code in allowed_codes
+        else "provider_error"
+    )
 
     if status_code in AUTH_STATUS_CODES:
         llm_error = LLMAuthError("Azure OpenAI rejected the API key")
@@ -232,7 +249,9 @@ async def astream_llm(provider, messages, on_text, config=None):
     iterator = None
     text = ""
     try:
-        iterator = provider.chat_model.astream(messages, config=config)
+        iterator = provider.chat_model.astream(
+            prepare_messages(messages), config=prepare_config(config)
+        )
         async for chunk in iterator:
             value = str(chunk.text)
             if not value:

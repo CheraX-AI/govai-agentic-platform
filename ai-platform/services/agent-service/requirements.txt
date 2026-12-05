@@ -1,3 +1,6 @@
+# Shared masking policy, installed locally and in the service image.
+../../shared
+
 # Agent workflow graph (StateGraph, MessagesState)
 langgraph==1.2.19
 

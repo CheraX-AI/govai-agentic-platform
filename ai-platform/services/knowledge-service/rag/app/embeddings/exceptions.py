@@ -99,11 +99,7 @@ def format_validation_error(error):
 
 
 def short_message(error):
-
-    # Join the lines; provider errors can be long multi-line dumps
-    message = " ".join(str(error).split())
-
-    # Keep the message short
-    message = message[:MAX_ERROR_MESSAGE_LENGTH]
-
-    return message
+    """Keep a status/category, never echoed request text or provider secrets."""
+    status = get_status_code(error)
+    prefix = f"[{status}] " if status is not None else ""
+    return f"{prefix}{type(error).__name__}: embedding operation failed"

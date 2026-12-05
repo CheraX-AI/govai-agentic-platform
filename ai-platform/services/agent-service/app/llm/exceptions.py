@@ -32,27 +32,11 @@ class LLMRequestError(LLMError):
 # Public functions
 
 def error_summary(error):
-    """The first line of an error message, shortened.
+    """Classify failures without copying provider text, including its first line."""
 
-    Only the first line is kept: the lines after it can repeat parts of the
-    request, which holds the citizen's question.
-    """
-
-    # Keep the first non-empty line
-    summary = ""
-    for line in str(error).splitlines():
-        if line.strip():
-            summary = line.strip()
-            break
-
-    # Fall back to the error type when there is no message
-    if not summary:
-        summary = type(error).__name__
-
-    # Keep the message short
-    summary = summary[:MAX_ERROR_MESSAGE_LENGTH]
-
-    return summary
+    # Even a shortened first line can echo an entire personal identifier or token.
+    # Keep the diagnostic category, never the external error body.
+    return type(error).__name__[:MAX_ERROR_MESSAGE_LENGTH]
 
 
 def format_validation_error(error):

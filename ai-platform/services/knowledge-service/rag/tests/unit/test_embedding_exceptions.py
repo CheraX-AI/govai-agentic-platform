@@ -88,11 +88,13 @@ def test_short_message_joins_lines():
     # Multi-line provider errors become one line
     message = short_message(Exception("[400] Bad Request\n\n   detail:  too long"))
 
-    assert message == "[400] Bad Request detail: too long"
+    assert message == "[400] Exception: embedding operation failed"
+    assert "detail" not in message
 
 
 def test_short_message_is_cut_to_the_limit():
 
     message = short_message(Exception("x" * 1000))
 
-    assert len(message) == MAX_ERROR_MESSAGE_LENGTH
+    assert len(message) <= MAX_ERROR_MESSAGE_LENGTH
+    assert "x" * 20 not in message

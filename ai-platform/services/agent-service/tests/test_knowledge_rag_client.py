@@ -190,7 +190,7 @@ def test_rejected_request_is_a_request_error_with_the_reason():
 
     client, _ = make_client(reply(422, {"detail": "question: question is empty"}))
 
-    with pytest.raises(KnowledgeServiceRequestError, match="question is empty"):
+    with pytest.raises(KnowledgeServiceRequestError, match="HTTP 422"):
         client.retrieve("Synthetic question?")
 
 
@@ -198,7 +198,7 @@ def test_server_error_is_unavailable():
 
     client, _ = make_client(reply(503, {"detail": "ChromaDB is not reachable"}))
 
-    with pytest.raises(KnowledgeServiceUnavailableError, match="ChromaDB is not reachable"):
+    with pytest.raises(KnowledgeServiceUnavailableError, match="HTTP 503"):
         client.retrieve("Synthetic question?")
 
 

@@ -1,3 +1,4 @@
+# Build from ai-platform/ so the shared privacy module is included.
 # GovAI agent service: the Knowledge Agent graph, with the Chainlit chat UI.
 #
 # The default command starts the Chainlit chat; the agent-studio compose service
@@ -14,20 +15,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-WORKDIR /app
+WORKDIR /srv/govai/services/agent-service
 
 # Install the dependencies first, so this layer is reused when only the code changes
-COPY requirements.txt .
+COPY shared/pyproject.toml shared/govai_privacy.py /srv/govai/shared/
+COPY services/agent-service/requirements.txt .
 RUN pip install -r requirements.txt
 
 # Copy the service code and the LangGraph config
-COPY langgraph.json ./
-COPY app ./app
-COPY scripts ./scripts
+COPY services/agent-service/langgraph.json ./
+COPY services/agent-service/app ./app
+COPY services/agent-service/scripts ./scripts
 
-# Run as a non-root user that owns /app, where Chainlit and LangGraph write their local state
+# Run as a non-root user that owns the service's local runtime directories.
 RUN useradd --create-home --uid 10001 govai \
-    && chown -R govai:govai /app
+    && chown -R govai:govai /srv/govai
 USER govai
 
 # Chainlit chat (8502); LangGraph dev server (2024) for agent-studio; chat API (8030) for agent-api

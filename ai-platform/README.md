@@ -5,8 +5,8 @@ service. Run every command from the **repository root** in PowerShell, unless a 
 says otherwise.
 
 ```text
-Browser ──► agent-chat (Chainlit, :8502) ──► knowledge-service (internal) ──► ChromaDB
-                    └──► NVIDIA LLM                          └──► NVIDIA embeddings
+Browser â”€â”€â–º agent-chat (Chainlit, :8502) â”€â”€â–º knowledge-service (internal) â”€â”€â–º ChromaDB
+                    â””â”€â”€â–º NVIDIA LLM                          â””â”€â”€â–º NVIDIA embeddings
 ```
 
 Details: [agent-service/README.md](services/agent-service/README.md) and
@@ -111,3 +111,103 @@ Tests that need NVIDIA, SeaweedFS, or ChromaDB are skipped when those are not av
 | `knowledge-service` never becomes healthy | `docker compose logs knowledge-service` |
 | Port 8502 is in use | Stop the other program, or `$env:AGENT_CHAT_PORT = "8503"` before `up` |
 | Upload fails with `InternalError` | SeaweedFS has no free volume slots; ask the infrastructure owner to raise its volume limit |
+
+## GA-218: mask citizen identifiers before external AI calls
+
+Both Python services install one standard-library policy from `shared/` through
+their existing requirements files. Run `pip install -r requirements.txt` from each
+service directory. There is no reversible placeholder map and no masking-off flag.
+
+### Outbound inventory and enforcement
+
+| Operation | Current caller | Last masking boundary |
+| --- | --- | --- |
+| Answer generation, normal/stream/async stream | Agent knowledge agent | `app/llm/provider.py` |
+| Intent classification | Agent `app/intent/router.py` | Same provider wrapper |
+| Context extraction and follow-up search rewriting (GA-194) | Agent `app/context/extractor.py` | Same provider wrapper |
+| Older-turn summary | Agent `app/context/summarizer.py` | Same provider wrapper |
+| Search-query embedding | Knowledge `embed_query()` | `call_with_retry()` |
+| Ingestion passage embedding, including document title | Knowledge `embed_chunks()` | Same embedding retry boundary |
+
+Current Dev uses Azure-compatible Chat Completions for generation and NVIDIA for
+embeddings. Protect both; do not assume the generation endpoint is NVIDIA. No
+separate evaluator or structured-formatting provider call was found in this
+inventory. New provider calls must use these boundaries and add outbound tests.
+
+The chat boundary masks every message, including system-embedded retrieved text,
+source labels, earlier citizen/assistant turns and conversation context. It also
+masks JSON-shaped invocation labels/metadata, including values under explicit
+identifier field names even when their number format is unfamiliar. Colliding
+redacted metadata keys fail closed instead of silently overwriting a value.
+History and summaries are masked
+before shortening so identifiers are not cut into unrecognizable fragments.
+Unsupported non-text content fails before an AI request is sent.
+
+The retrieval client sends a masked question, emits only its length in its input
+trace hook and does not propagate remote error-body text. The knowledge service
+independently masks every query/passage before its first external embedding call;
+retries use that safe copy. Provider failure summaries retain fixed categories and
+HTTP statuses rather than arbitrary bodies or unrecognized error-code text.
+
+### Rules, false positives and limits
+
+`shared/govai_privacy.py` replaces old/new Sri Lankan NIC-shaped values, common
+one-letter/seven-digit passport values, labeled alphanumeric passport values,
+Sri Lankan domestic/country-code phones, international `+`/`00` phones and email
+addresses with `[NIC]`, `[PASSPORT]`, `[PHONE]` and `[EMAIL]` respectively. It covers
+common spacing/punctuation, Unicode decimal digits and mixed-language surrounding
+text. Email matches take precedence over identifier-like substrings inside them.
+
+These are privacy detection rules, not identifier validity checks. A reference
+such as `A1234567`, an official contact number or a NIC-shaped non-personal number
+can be masked too. Tests preserve ordinary fees, dates, short form references and
+English/Sinhala/Tamil guidance. New formats require reviewed synthetic fixtures.
+Unlabeled foreign passport formats, names, addresses, arbitrary account numbers,
+encoded identifiers, OCR and every possible obfuscation are not comprehensively
+covered. Do not interpret passing fixtures as a guarantee that all PII is detected.
+
+Original in-process messages/documents are not mutated by this outbound change.
+GA-219 must separately validate encrypted persistence, context caches, retention
+and telemetry. Whole-graph Studio/Chainlit tracing can capture inputs before
+this provider boundary; use synthetic data only until those paths are reviewed.
+Provider credentials still travel only as
+required provider authentication; no original-value lookup map is sent to a model.
+
+### Reproduce offline checks
+
+From `ai-platform/services/agent-service`:
+
+```powershell
+python -m pytest tests ../../shared/test_privacy.py --ignore=tests/test_llm_live.py --ignore=tests/test_memory_live.py --ignore=tests/test_rag_live.py
+```
+
+From `ai-platform/services/knowledge-service/rag`:
+
+```powershell
+python -m pytest tests/unit ../../../shared/test_privacy.py
+```
+
+The new boundary tests use real ChatOpenAI/NVIDIA SDK serialization with intercepted
+HTTP transports. They cover normal/stream/async answers, intent, rewrite/context,
+summaries, query/passage/title embeddings and retries/errors without AI credentials
+or real citizen data. CI runs them with the existing Python jobs on relevant pushes
+and pull requests; separate model-dependent evaluations belong to GA-223.
+
+The local regression suites and an installed-wheel smoke check have passed during
+development. A full Docker image build and GitHub CI for this uncommitted branch
+still require verification; source checks are not a substitute for either.
+
+### Shared Docker build context
+
+Both images now build from `ai-platform/`, so `shared/` is included. Compose and both
+image-publishing workflows are updated. External builders must use the same context:
+
+```powershell
+docker build -f ai-platform/services/agent-service/Dockerfile ai-platform
+docker build -f ai-platform/services/knowledge-service/rag/Dockerfile ai-platform
+```
+
+The parent `.dockerignore` excludes private settings, local environments and runtime
+state from the build context. No VM, Kubernetes, broker or database changes are
+needed to review this source change. Deploy only after the remaining safety work
+and the deployment team's acceptance.

@@ -10,6 +10,8 @@ modules are re-exported here, and app.embeddings re-exports this module.
 import logging
 import time
 
+from govai_privacy import mask_data
+
 from app.embeddings.config import EmbeddingSettings, load_settings
 from app.embeddings.exceptions import (
     EmbeddingAuthError,
@@ -74,7 +76,7 @@ def create_embedder(settings):
     # Imported here so the client library loads only when embeddings are used
     from langchain_nvidia_ai_endpoints import NVIDIAEmbeddings
 
-    # Build the NVIDIA client; creating it does not call the API
+    # SDK initialization may discover available models; no citizen text is passed here.
     embedding_model = NVIDIAEmbeddings(
         model=settings.model,
         api_key=settings.api_key.get_secret_value(),
@@ -237,6 +239,10 @@ def embed_with_retry(embedder, texts):
 def call_with_retry(embed, inputs, settings):
     """Call NVIDIA, retrying only errors that a later attempt can fix."""
 
+    # Mask once before the first attempt. Retries reuse only this safe copy.
+    # This covers queries and ingestion passages, including their title prefix.
+    inputs = mask_data(inputs)
+
     for attempt in range(settings.max_retries + 1):
 
         try:
@@ -249,11 +255,11 @@ def call_with_retry(embed, inputs, settings):
 
             # A rejected key fails every batch the same way
             if is_auth_error(status_code):
-                raise EmbeddingAuthError(short_message(error))
+                raise EmbeddingAuthError(short_message(error)) from None
 
             # Give up on errors a retry cannot fix, or when retries are used up
             if not is_retryable(status_code, error) or attempt == settings.max_retries:
-                raise
+                raise EmbeddingError(short_message(error)) from None
 
             # Wait longer after each failed attempt, then try again
             delay = settings.retry_delay_seconds * (2 ** attempt)
