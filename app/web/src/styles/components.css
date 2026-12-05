@@ -9,10 +9,13 @@
 .input-group { display: flex; flex-direction: column; gap: 8px; }
 .input-group > label { font-size: 13px; font-weight: 500; }
 .input-shell { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 12px; padding: 2px 16px; min-height: 46px; box-shadow: 0 1px 4px #0000000a; }
-.input-shell:focus-within { border-color: #2166b1; box-shadow: 0 0 0 3px #2166b133; }
+.input-shell:focus-within { border-color: var(--brand); box-shadow: 0 1px 4px #0000000a; }
 .input-shell.invalid { border-color: var(--brand); }
 .input-shell input { width: 100%; min-width: 0; padding: 10px 0; border: 0; background: transparent; color: inherit; font-size: 15px; }
 .input-shell input::placeholder { color: #8a8f98; }
+/* Keep autofilled fields white instead of the browser's blue autofill fill */
+.input-shell input:-webkit-autofill, .input-shell input:-webkit-autofill:hover, .input-shell input:-webkit-autofill:focus { -webkit-text-fill-color: #142033; caret-color: #142033; -webkit-box-shadow: 0 0 0 1000px white inset; transition: background-color 9999s ease-out 0s; }
+.input-shell input:autofill { background: transparent; }
 /* GovAI's own show/hide button replaces the browser's built-in one (Edge) */
 .input-shell input::-ms-reveal, .input-shell input::-ms-clear { display: none; }
 /* The whole field box shows focus (above), so the input inside needs no second ring */

@@ -115,9 +115,7 @@ export default function LoginPage({ onSuccess, expired = false }: {
       <Button type="submit" pending={pending}>
         {pending ? 'Logging in…' : 'Log in'}
       </Button>
-      {status === 'pending' && (
-        <StatusMessage kind="pending">Signing in securely…</StatusMessage>
-      )}
+      {status === 'pending' && <p className="sr-only" role="status">Logging in…</p>}
       {status === 'success' && (
         <StatusMessage kind="success">Signed in successfully.</StatusMessage>
       )}

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Icon } from '../Icon'
 import type { Conversation } from '../../chat/useConversation'
 
 // Shared by Home, authenticated Chat and the isolated development preview.
@@ -21,9 +20,9 @@ export function ChatComposer({ conversation, onSend }: {
 
     node.style.height = '0px'
     const height = node.scrollHeight
-    node.style.height = `${Math.min(160, Math.max(40, height))}px`
+    node.style.height = `${Math.min(160, Math.max(37, height))}px`
     node.style.overflowY = height > 160 ? 'auto' : 'hidden'
-    setExpanded(previous => node.value !== '' && (previous || height > 44))
+    setExpanded(previous => node.value !== '' && (previous || height > 41))
   }, [])
 
   // Re-measure after the layout switch, since the field width changes.
@@ -59,16 +58,18 @@ export function ChatComposer({ conversation, onSend }: {
         send()
       }}
     >
-      <button type="button" className="chat-attach" disabled aria-label="Attachments unavailable">
-        <Icon collection="shell" name="plus" />
-      </button>
+      <span className="chat-lead" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9 9 0 0 1-4-.9L3 20l1.1-4A8.4 8.4 0 0 1 3 11.5 8.6 8.6 0 0 1 12 3a8.6 8.6 0 0 1 9 8.5Z" />
+        </svg>
+      </span>
       <label className="sr-only" htmlFor="chat-message">Your message</label>
       <textarea
         ref={textarea}
         id="chat-message"
         rows={1}
         value={conversation.draft}
-        placeholder="Message GovAI"
+        placeholder="Type your question…"
         aria-describedby="chat-input-help"
         aria-invalid={conversation.error?.status === 400 || undefined}
         onChange={event => conversation.setDraft(event.target.value)}
@@ -91,9 +92,14 @@ export function ChatComposer({ conversation, onSend }: {
           }
         }}
       />
-      <button type="button" className="chat-mic" disabled aria-label="Microphone unavailable">
-        <Icon collection="shell" name="mic" />
+      <span className="chat-divider" aria-hidden="true" />
+      <button type="button" className="chat-mic" disabled aria-label="Voice input unavailable" title="Voice input is not available yet">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+        </svg>
       </button>
+      <span className="chat-divider" aria-hidden="true" />
       {/* While a reply loads, the send button becomes a stop button. */}
       {conversation.status === 'pending' ? (
         <button key="stop" type="button" className="chat-send" aria-label="Stop response" onClick={conversation.cancel}>

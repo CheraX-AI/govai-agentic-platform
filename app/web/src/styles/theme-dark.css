@@ -34,21 +34,35 @@
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .user-avatar { background: #3a1820; color: #f28b9c; }
 
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu { background: #212121; box-shadow: 0 6px 20px #0008; }
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu button { color: #f97066; }
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu button:hover { background: #3a1a1a; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu a:hover,
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu a:focus-visible,
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu button:not(:disabled):not(.sidebar-account-logout):hover { background: #2a2a2a; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu button:not(.sidebar-account-logout) { color: var(--sidebar-ink); }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu button:disabled { color: #737373; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu-soon { background: #2a2a2a; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu hr { border-top-color: #333; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu a { color: var(--sidebar-ink); }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu .sidebar-account-logout { color: #f97066; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-account-menu .sidebar-account-logout:hover { background: #3a1a1a; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .drawer-heading button { background: #212121; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .theme-toggle { color: #d4d4d4; }
 
 /* Home page */
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-hero > p:first-child { color: #f28b9c; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-badge { background: #2a1519; color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-badge svg, 
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-badge strong, 
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-highlight, 
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-continue { color: #f28b9c; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-badge-divider { background: #4a2c32; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-hero h1 { color: #ececec; }
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-hero > p:last-child { color: #a3a3a3; }
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview { background: #212121; border-color: #333; color: #d4d4d4; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .home-subtitle { color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview { background: #212121; border-color: #333; color: #d4d4d4; box-shadow: none; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview svg { color: #d4d4d4; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview:hover { background: #2a2a2a; border-color: #444; }
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview > span,
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview.status > span,
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview.documents > span { background: #2f2f2f; }
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .history-unavailable { background: #212121; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview.search { background: #3a1820; color: #f28b9c; border-color: transparent; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .suggestion-preview.search svg { color: #f28b9c; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-divider { background: #3a3a3a; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-composer > .chat-mic:disabled { color: #a3a3a3; }
 
 /* Chat page */
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .application-content.chat-content {
@@ -68,4 +82,5 @@
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-composer { background: #2f2f2f; border-color: #3a3a3a; box-shadow: none; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-composer:focus-within { border-color: #4a4a4a; box-shadow: none; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-composer textarea { color: #ececec; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-lead { color: #a3a3a3; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light)) .chat-composer textarea::placeholder { color: #8e8e8e; }

@@ -4,12 +4,11 @@ import { SidebarAccount } from './SidebarAccount'
 export type ApplicationPage =
   | 'home' | 'recent' | 'chat' | 'profile' | 'notifications' | 'notification-settings'
 
-export function Sidebar({ page, onLogout, onNewChat, conversationAvailable, preview = false }: {
+export function Sidebar({ page, onLogout, onNewChat, preview = false }: {
   preview?: boolean
   page: ApplicationPage
   onLogout: () => void
   onNewChat?: () => void
-  conversationAvailable?: boolean
 }) {
   return (
     <nav className="application-sidebar" aria-label="Application">
@@ -21,8 +20,8 @@ export function Sidebar({ page, onLogout, onNewChat, conversationAvailable, prev
           <small>Government Assistant</small>
         </span>
       </a>
-      <p className="sidebar-section-label">Workspace</p>
-      <div className="primary-navigation">
+      <h2 className="sidebar-section-label" id="sidebar-workspace">Workspace</h2>
+      <div className="primary-navigation" role="group" aria-labelledby="sidebar-workspace">
         <NavigationItem
           label="New chat"
           icon="new-chat"
@@ -31,14 +30,6 @@ export function Sidebar({ page, onLogout, onNewChat, conversationAvailable, prev
           newChat
           active={page === 'home'}
         />
-        {conversationAvailable && (
-          <NavigationItem
-            label="Current conversation"
-            icon="message"
-            href="/app/chat"
-            active={page === 'chat'}
-          />
-        )}
         <NavigationItem
           label="Recent chats"
           icon={page === 'recent' ? 'recent-active' : 'recent'}
@@ -50,8 +41,6 @@ export function Sidebar({ page, onLogout, onNewChat, conversationAvailable, prev
         <NavigationItem label="Artifacts" icon="artifacts" />
       </div>
       <div className="sidebar-utilities">
-        <NavigationItem label="Help & support" icon="help" />
-        <NavigationItem label="Settings" icon="settings" href="/app/profile" active={page === 'profile'} />
         <SidebarAccount onLogout={onLogout} preview={preview} />
       </div>
     </nav>

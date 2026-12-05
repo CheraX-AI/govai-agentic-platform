@@ -39,7 +39,7 @@ export function pageTitle(path: string) {
     '/app/chat': 'Chat',
     '/app/home': 'Home',
     '/app/recent': 'Recent chats',
-    '/app/profile': 'Personal information',
+    '/app/profile': 'Profile',
     '/app/notifications': 'Notifications',
     '/app/notifications/settings': 'Notification settings',
   }

@@ -7,10 +7,26 @@ export function ConversationView({ conversation }: { conversation: Conversation 
   const following = useRef(true)
   const [latest, setLatest] = useState(false)
   const previousCitizen = useRef<string | undefined>(undefined)
+  const previousFirst = useRef<string | undefined>(undefined)
+  const previousHeight = useRef(0)
+  const { history } = conversation
 
   useLayoutEffect(() => {
     const node = viewport.current
     if (!node) return
+    const first = conversation.messages[0]?.id
+    const prepended = previousFirst.current !== undefined && first !== previousFirst.current &&
+      conversation.messages.some(message => message.id === previousFirst.current)
+    previousFirst.current = first
+    const height = previousHeight.current
+    previousHeight.current = node.scrollHeight
+
+    // Earlier messages loaded above: keep the reader where they were.
+
+    if (prepended) {
+      node.scrollTop += node.scrollHeight - height
+      return
+    }
     const citizen = conversation.messages
       .filter(message => message.sender === 'citizen')
       .at(-1)?.id
@@ -41,14 +57,29 @@ export function ConversationView({ conversation }: { conversation: Conversation 
         }}
       >
         <div className="conversation-column">
-        {!conversation.messages.length ? (
-          <div className="chat-welcome">
-            <h2>How can I help you today?</h2>
-            <p>
-              Ask a question about government services in your own words.
-            </p>
+        {conversation.openedId && history.nextBefore !== undefined && (
+          <button type="button" className="chat-earlier" disabled={history.status === 'loading'} onClick={conversation.loadEarlier}>
+            {history.status === 'loading' ? 'Loading…' : 'Load earlier messages'}
+          </button>
+        )}
+        {conversation.openedId && history.status === 'error' && (
+          <div className="chat-error">
+            <p role="alert">{history.message}</p>
+            <button type="button" onClick={conversation.loadEarlier}>Try again</button>
           </div>
-        ) : <p className="chat-date">Today</p>}
+        )}
+        {!conversation.messages.length ? (
+          conversation.openedId ? (
+            history.status === 'loading' && <p className="chat-history-loading" role="status">Loading your chat…</p>
+          ) : (
+            <div className="chat-welcome">
+              <h2>How can I help you today?</h2>
+              <p>
+                Ask a question about government services in your own words.
+              </p>
+            </div>
+          )
+        ) : <p className="chat-date">{dayLabel(conversation.messages[0].createdAt)}</p>}
         {conversation.messages.map(message => <ChatMessage key={message.id} message={message} />)}
         {conversation.partial && <section className="chat-partial" aria-label="Incomplete GovAI response">
           <p>{conversation.status === 'pending' ? 'Response in progress — not yet complete' : conversation.status === 'cancelled' ? 'Stopped — incomplete' : 'Incomplete response — generation did not finish'}</p>
@@ -94,4 +125,13 @@ export function ConversationView({ conversation }: { conversation: Conversation 
       )}
     </div>
   )
+}
+
+// Today, Yesterday, or the date the chat started.
+function dayLabel(time: number) {
+  const start = new Date()
+  start.setHours(0, 0, 0, 0)
+  if (time >= start.getTime()) return 'Today'
+  if (time >= start.getTime() - 86_400_000) return 'Yesterday'
+  return new Date(time).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' })
 }
