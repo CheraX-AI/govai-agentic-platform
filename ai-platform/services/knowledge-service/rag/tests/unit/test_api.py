@@ -163,5 +163,9 @@ def test_retrieval_errors_become_status_codes(error, status_code):
         response = client.post("/api/v1/retrieve", json={"question": "Synthetic question?"})
 
     assert response.status_code == status_code
-    detail = "Invalid retrieval request." if status_code == 422 else "Knowledge service unavailable."
+    detail = (
+        "Invalid retrieval request."
+        if status_code == 422
+        else "Knowledge service unavailable."
+    )
     assert response.json() == {"detail": detail}

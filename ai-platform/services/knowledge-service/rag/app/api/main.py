@@ -132,7 +132,11 @@ def handle_retrieval_error(request, error):
         extra={"request_id": read_request_id(request), "error_type": type(error).__name__},
     )
 
-    detail = "Invalid retrieval request." if status_code == 422 else "Knowledge service unavailable."
+    detail = (
+        "Invalid retrieval request."
+        if status_code == 422
+        else "Knowledge service unavailable."
+    )
     response = JSONResponse(status_code=status_code, content={"detail": detail})
 
     return response
