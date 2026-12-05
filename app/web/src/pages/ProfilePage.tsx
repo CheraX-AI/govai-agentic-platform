@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { useProfile } from '../profile/useProfile'
 import { ProfileSettingsNavigation } from '../components/profile/ProfileSettingsNavigation'
@@ -7,7 +8,8 @@ import '../styles/profile.css'
 
 export default function ProfilePage({ onLogout }: { onLogout: () => void }) {
   const { retry } = useAuth()
-  const model = useProfile(retry)
+  const sessionRejected = useCallback(() => { void retry({ background: true }) }, [retry])
+  const model = useProfile(sessionRejected)
   const { profile, draft, busy, error, notice, needsReload, retryLoad, reload } = model
   return (
     <section className="profile-settings" aria-labelledby="settings-heading">

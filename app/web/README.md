@@ -5,7 +5,7 @@ backend and has no demo authentication or simulated-success fallback.
 `/preview/chat?tools=1` is an isolated development-only fixture preview; `/app/chat`
 remains protected by the existing session checks. The preview is unavailable in production.
 
-GovAI is a university prototype. Use synthetic test accounts only.
+GovAI is built by CheraX. Use synthetic test accounts during development and testing.
 
 ## How it connects
 

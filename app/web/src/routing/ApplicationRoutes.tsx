@@ -21,7 +21,7 @@ export default function ApplicationRoutes({ path, onLogout }: {
   onLogout: () => void
 }) {
   const auth = useAuth()
-  const conversation = useConversation(undefined, () => { void auth.retry() })
+  const conversation = useConversation(undefined, () => { void auth.retry({ background: true }) })
   const { reset } = conversation
   const owner = useRef<string | null>(null)
 

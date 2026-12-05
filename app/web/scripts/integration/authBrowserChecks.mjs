@@ -41,9 +41,9 @@ export async function runAuthBrowserCheck(scenario) {
    assert.ok(call.headers.includes('idempotency-key'))
   } else if(scenario==='recovery') {
    await go('#/forgot-password')
-   assert.equal(await evaluate('document.getElementById("recovery-phone").disabled'),true)
-   await submit();assert.equal(await evaluate('document.activeElement.id'),'recovery-email')
-   await evaluate('document.getElementById("recovery-email").click()');await fill('recovery-nic','123456789V');await evaluate('document.getElementById("recovery-human").click()')
+   assert.equal(await evaluate('Boolean(document.querySelector("input[type=radio]"))'),false)
+   await submit();assert.equal(await evaluate('document.activeElement.id'),'recovery-nic')
+   await fill('recovery-nic','123456789V');await evaluate('document.getElementById("recovery-human").click()')
    model.recoveryStatus=503;await submit();await until('document.body.innerText.includes("temporarily unavailable")','request error')
    assert.equal(await evaluate('location.hash'),'#/forgot-password')
    model.recoveryStatus=202;await submit();await until('location.hash==="#/check-email"','email receipt')
