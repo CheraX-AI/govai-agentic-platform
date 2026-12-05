@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sendChat, ChatError, MAX_MESSAGE_CHARS } from '../services/chatApi'
+import { HistoryError, loadTurns } from '../services/conversationApi'
+import type { SavedTurn } from '../services/conversationApi'
 import { createConversationIdTracker } from './conversationId'
 import { askWithRetries } from './retry'
 import type { ChatService, Message } from './types'
@@ -21,6 +23,12 @@ export function useConversation(
   const [canRetry, setCanRetry] = useState(false)
   const active = useRef<AbortController | null>(null)
   const failed = useRef<Message | null>(null)
+  // A saved chat being opened (or its earlier messages loading); nextBefore pages further back.
+  const [openedId, setOpenedId] = useState<string>()
+  const [history, setHistory] = useState<{ status: 'idle' | 'loading' | 'error'; message?: string; nextBefore?: number }>({ status: 'idle' })
+  const loading = useRef<AbortController | null>(null)
+  const rejected = useRef(onSessionRejected)
+  useEffect(() => { rejected.current = onSessionRejected }, [onSessionRejected])
 
   // The backend conversation ID: hidden, kept for later messages, cleared with the chat.
   const [conversationId] = useState(createConversationIdTracker)
@@ -44,6 +52,8 @@ export function useConversation(
   const reset = useCallback(() => {
     active.current?.abort()
     active.current = null
+    loading.current?.abort()
+    loading.current = null
     failed.current = null
     conversationId.clear()
     setMessages([])
@@ -52,7 +62,44 @@ export function useConversation(
     setStatus('idle')
     setError(null)
     setCanRetry(false)
+    setOpenedId(undefined)
+    setHistory({ status: 'idle' })
   }, [conversationId])
+
+  // Loads one page of a saved chat; the first page replaces the view, later pages go above it.
+  const fetchTurns = useCallback(async (id: string, before?: number) => {
+    loading.current?.abort()
+    const controller = new AbortController()
+    loading.current = controller
+    setHistory(previous => ({ ...previous, status: 'loading', message: undefined }))
+    try {
+      const page = await loadTurns(id, controller.signal, before)
+      if (loading.current !== controller) return
+      const saved = savedMessages(page.turns)
+      setMessages(previous => before === undefined ? saved : [...saved, ...previous])
+      setHistory({ status: 'idle', nextBefore: page.nextBefore })
+    } catch (caught) {
+      if (loading.current !== controller || controller.signal.aborted) return
+      setHistory(previous => ({ ...previous, status: 'error', message: caught instanceof Error ? caught.message : 'Unable to load this chat.' }))
+      if (caught instanceof HistoryError && caught.kind === 'session') rejected.current?.()
+    } finally {
+      if (loading.current === controller) loading.current = null
+    }
+  }, [])
+
+  // Opens a saved chat; new questions continue it.
+  const open = useCallback((id: string) => {
+    reset()
+    conversationId.adopt(id)
+    setOpenedId(id)
+    void fetchTurns(id)
+  }, [conversationId, fetchTurns, reset])
+
+  const loadEarlier = useCallback(() => {
+    if (!openedId || loading.current) return
+    if (history.status === 'error' && !messages.length) void fetchTurns(openedId)
+    else if (history.nextBefore !== undefined) void fetchTurns(openedId, history.nextBefore)
+  }, [fetchTurns, history, messages.length, openedId])
 
   async function request(message: Message) {
     const controller = new AbortController()
@@ -123,7 +170,8 @@ export function useConversation(
   }
 
   function submit(text = draft) {
-    if (active.current) return false
+    // Wait until a saved chat has loaded, so the new question lands after its history.
+    if (active.current || (openedId && !messages.length && history.status !== 'idle')) return false
     const value = text.trim()
     if (
       !value ||
@@ -157,7 +205,14 @@ export function useConversation(
     if (!active.current && failed.current) void request(failed.current)
   }
 
-  return { messages, partial, draft, setDraft, status, error, submit, retry, canRetry, cancel, reset }
+  return { messages, partial, draft, setDraft, status, error, submit, retry, canRetry, cancel, reset, open, openedId, history, loadEarlier }
+}
+
+function savedMessages(turns: SavedTurn[]): Message[] {
+  return turns.flatMap(turn => [
+    { id: `saved-${turn.seq}-q`, sender: 'citizen' as const, text: turn.question, createdAt: turn.createdAt },
+    { id: `saved-${turn.seq}-a`, sender: 'ai' as const, text: turn.answer, createdAt: turn.answeredAt ?? turn.createdAt },
+  ])
 }
 
 export type Conversation = ReturnType<typeof useConversation>

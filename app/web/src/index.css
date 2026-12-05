@@ -15,7 +15,7 @@ body { margin: 0; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
-:focus-visible { outline: 3px solid #2166b1; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* Headings and the content area are focused by code (for screen readers on page
    change); they are not controls, so they get no focus ring */
 [tabindex="-1"]:focus { outline: none; }

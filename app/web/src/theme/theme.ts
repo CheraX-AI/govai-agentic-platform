@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 // Light/dark theme: saved per browser, dark by default.
 
@@ -21,15 +21,22 @@ function applyTheme(theme: Theme) {
 // Applied on load so the first paint already uses the saved theme.
 applyTheme(initialTheme())
 
+const changed = 'govai-theme-change'
+const currentTheme = (): Theme => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+
+// Every toggle (top bar or account menu) tells the others, so their icons stay in step.
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light')
+  const [theme, setTheme] = useState<Theme>(currentTheme)
+  useEffect(() => {
+    const sync = () => setTheme(currentTheme())
+    addEventListener(changed, sync)
+    return () => removeEventListener(changed, sync)
+  }, [])
   const toggle = useCallback(() => {
-    setTheme(previous => {
-      const next = previous === 'dark' ? 'light' : 'dark'
-      applyTheme(next)
-      try { localStorage.setItem(storageKey, next) } catch { /* not saved; still applies for this visit */ }
-      return next
-    })
+    const next = currentTheme() === 'dark' ? 'light' : 'dark'
+    applyTheme(next)
+    try { localStorage.setItem(storageKey, next) } catch { /* not saved; still applies for this visit */ }
+    dispatchEvent(new Event(changed))
   }, [])
   return { theme, toggle }
 }

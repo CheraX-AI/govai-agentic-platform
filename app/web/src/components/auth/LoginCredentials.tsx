@@ -19,7 +19,7 @@ export function LoginCredentials(props: Props) {
       type="text" inputMode="text" autoComplete="username" autoCapitalize="none" spellCheck={false} required
       placeholder="Email or NIC number" value={props.identifier} disabled={props.pending}
       error={props.identifierError} onBlur={props.onIdentifierBlur} onChange={event => props.onIdentifierChange(event.target.value)} />
-    <PasswordField id="password" autoComplete="current-password" required value={props.password} disabled={props.pending}
+    <PasswordField id="password" autoComplete="current-password" placeholder="Enter your password" required value={props.password} disabled={props.pending}
       error={props.passwordError} onBlur={props.onPasswordBlur} onChange={event => props.onPasswordChange(event.target.value)} />
   </>
 }

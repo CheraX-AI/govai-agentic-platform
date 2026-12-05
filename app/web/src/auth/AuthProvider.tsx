@@ -13,17 +13,31 @@ export function AuthProvider({ children, adapter = defaultAdapter }: { children:
   const generation = useRef(0)
   const mounted = useRef(false)
   const publish = useCallback((next: AuthState) => { current.current = next; if (mounted.current) setState(next) }, [])
-  const retry = useCallback(async () => {
-    const wasAuthenticated = current.current.status === 'authenticated'
+  const retry = useCallback(async (options?: { background?: boolean }) => {
+    const previous = current.current
+    const wasAuthenticated = previous.status === 'authenticated'
     const request = ++generation.current
-    publish({ status: 'checking' })
+    // A background check keeps a valid session's page on screen while the server confirms it.
+    const quiet = options?.background === true && previous.status === 'authenticated' && sessionDeadline(previous.session) > Date.now()
+    if (!quiet) publish({ status: 'checking' })
     try {
       const session = await adapter.restore()
       if (!mounted.current || request !== generation.current) return
-      publish(session && sessionDeadline(session) > Date.now()
-        ? { status: 'authenticated', session }
-        : { status: 'unauthenticated', reason: wasAuthenticated ? 'expired' : undefined })
-    } catch { if (mounted.current && request === generation.current) publish({ status: 'error' }) }
+      if (!session || sessionDeadline(session) <= Date.now()) {
+        publish({ status: 'unauthenticated', reason: wasAuthenticated ? 'expired' : undefined })
+        return
+      }
+      if (quiet && previous.status === 'authenticated' && session.userId !== previous.session.userId) {
+        // Another account must never inherit the open page: clear it before showing the new session.
+        publish({ status: 'checking' })
+        await new Promise(resolve => setTimeout(resolve))
+        if (!mounted.current || request !== generation.current) return
+      }
+      publish({ status: 'authenticated', session })
+    } catch {
+      // A failed background check keeps the page; the next activity check tries again.
+      if (!quiet && mounted.current && request === generation.current) publish({ status: 'error' })
+    }
   }, [adapter, publish])
   const logout = useCallback(async () => {
     const request = ++generation.current
@@ -120,7 +134,7 @@ export function AuthProvider({ children, adapter = defaultAdapter }: { children:
     const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
     for (const event of events) document.addEventListener(event, interact, { passive: true })
     const interval = setInterval(tick, 1_000)
-    const check = () => { void retry() }
+    const check = () => { void retry({ background: true }) }
     addEventListener('focus', check)
     return () => {
       cancelled = true

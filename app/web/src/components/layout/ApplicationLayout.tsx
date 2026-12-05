@@ -12,13 +12,11 @@ export function ApplicationLayout({
   children,
   onLogout,
   onNewChat,
-  conversationAvailable,
 }: {
   page: ApplicationPage
   children: ReactNode
   onLogout: () => void
   onNewChat?: () => void
-  conversationAvailable?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -88,7 +86,6 @@ export function ApplicationLayout({
             page={page}
             onLogout={onLogout}
             onNewChat={onNewChat}
-            conversationAvailable={conversationAvailable}
           />
         </aside>
         <div className="application-main">
@@ -134,7 +131,6 @@ export function ApplicationLayout({
               page={page}
               onLogout={onLogout}
               onNewChat={onNewChat}
-              conversationAvailable={conversationAvailable}
             />
           </div>
         </div>

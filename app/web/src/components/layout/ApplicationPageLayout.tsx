@@ -8,13 +8,11 @@ export function ApplicationPageLayout({
   onLogout,
   children,
   onNewChat,
-  conversationAvailable,
 }: {
   page: ApplicationPage
   onLogout: () => void
   children: ReactNode
   onNewChat?: () => void
-  conversationAvailable?: boolean
 }) {
 
   // Path navigation does not reload the document, so move focus to its new content.
@@ -28,7 +26,6 @@ export function ApplicationPageLayout({
       page={page}
       onLogout={onLogout}
       onNewChat={onNewChat}
-      conversationAvailable={conversationAvailable}
     >
       {children}
     </ApplicationLayout>

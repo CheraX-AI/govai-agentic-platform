@@ -11,6 +11,8 @@ import UnavailablePage from '../pages/UnavailablePage'
 import { handleLinkClick, navigate, readRoute, pageTitle, upgradeHashLink } from './routes'
 import type { RecoveryReceipt } from '../services/recoveryApi'
 import { takeResetLink } from '../services/recoveryApi'
+import LegalPage from '../pages/LegalPage'
+import { isLegalPath } from '../legal/documents'
 
 upgradeHashLink()
 let initialResetLink = takeResetLink()
@@ -81,6 +83,9 @@ export default function AppRouter() {
       navigate(route.returnTo, true)
     }
   }, [route.path, route.returnTo, auth.state.status])
+
+  // Legal documents are public, signed in or not.
+  if (isLegalPath(route.path)) return <LegalPage path={route.path} />
 
   // Recovery progression never creates a session.
 

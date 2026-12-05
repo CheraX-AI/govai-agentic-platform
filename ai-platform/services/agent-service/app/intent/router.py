@@ -10,7 +10,7 @@ from app.intent.models import MAX_REPLY_LENGTH, IntentDecision
 from app.llm.config import ENV_FILE, load_llm_settings
 from app.llm.provider import create_llm_provider, invoke_llm
 
-INTENT_PROMPT_VERSION = "intent-v1"
+INTENT_PROMPT_VERSION = "intent-v2"
 RUN_NAME = "intent"
 
 # Enough for the JSON and a reply of two sentences
@@ -27,7 +27,7 @@ INTENT_PROMPT = f"""You are the first step of GovAI, an assistant for Sri Lankan
 
 {{"intent": "chat" | "clarify" | "service_request", "reply": string or null}}
 
-- chat: greetings, thanks, goodbyes, "how are you", or questions about the assistant itself. reply: a short, natural answer in the citizen's language.
+- chat: greetings, thanks, goodbyes, "how are you", or questions about the assistant itself. reply: a short, natural answer in the same language and script as the newest message; English when that is unclear, e.g. "hi" or "ok".
 - clarify: the citizen wants help but you cannot tell with what, even with the context and the previous exchange, e.g. "I need help" or "I have a problem". reply: one short question asking which service they need or what they want to do.
 - service_request: any question or request about a government service or procedure, any request for information, and follow-ups the context or the previous exchange explain, e.g. "And for children?", "yes" or "online". reply: null.
 

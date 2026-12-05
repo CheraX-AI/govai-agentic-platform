@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { ProtectedRoute } from '../auth/ProtectedRoute'
 import { useConversation } from '../chat/useConversation'
@@ -10,6 +10,7 @@ import HomePage from '../pages/HomePage'
 import RecentPage from '../pages/RecentPage'
 import NotificationsPage from '../pages/NotificationsPage'
 import NotificationSettingsPage from '../pages/NotificationSettingsPage'
+import { isConversationId } from '../services/chatApi'
 import { navigate } from './routes'
 import type { ProtectedDestination } from './routes'
 import '../styles/chat.css'
@@ -21,7 +22,7 @@ export default function ApplicationRoutes({ path, onLogout }: {
   onLogout: () => void
 }) {
   const auth = useAuth()
-  const conversation = useConversation(undefined, () => { void auth.retry() })
+  const conversation = useConversation(undefined, () => { void auth.retry({ background: true }) })
   const { reset } = conversation
   const owner = useRef<string | null>(null)
 
@@ -34,6 +35,13 @@ export default function ApplicationRoutes({ path, onLogout }: {
       reset()
     }
   }, [auth.state, reset])
+
+  // /app/chat?c=<id> opens that saved chat, from Recent chats or Back/Forward.
+  const requested = path === '/app/chat' ? new URLSearchParams(location.search).get('c') : null
+  const { open, openedId } = conversation
+  useEffect(() => {
+    if (isConversationId(requested) && requested !== openedId) open(requested)
+  }, [open, openedId, requested])
 
   const openChat = () => navigate('/app/chat')
   const newChat = () => {
@@ -55,13 +63,12 @@ export default function ApplicationRoutes({ path, onLogout }: {
           page={page}
           onLogout={onLogout}
           onNewChat={newChat}
-          conversationAvailable={conversation.messages.length > 0}
         >
-          {page === 'profile' ? <ProfilePage onLogout={onLogout} /> : page === 'notifications' ? <NotificationsPage />
+          {page === 'profile' ? <ProfilePage /> : page === 'notifications' ? <NotificationsPage />
             : page === 'notification-settings' ? <NotificationSettingsPage />
               : page === 'chat' ? <ChatPage conversation={conversation} />
                 : page === 'recent' ? (
-                  <RecentPage conversationAvailable={conversation.messages.length > 0} />
+                  <RecentPage onNewChat={newChat} onSessionRejected={() => { void auth.retry({ background: true }) }} />
                 ) : <HomePage conversation={conversation} onOpenChat={openChat} />}
         </ApplicationPageLayout>
       </NotificationProvider>
