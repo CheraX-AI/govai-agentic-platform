@@ -1,0 +1,160 @@
+# Operator supplies the referenced configuration, Secrets and reviewed image.
+# This file creates only the notification runtime and its private Service.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: govai-notification
+  namespace: govai
+  labels:
+    app.kubernetes.io/name: govai-notification
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 300
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: govai-notification
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: govai-notification
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: notification
+          # Replace with the runtime image pinned to its reviewed digest.
+          image: registry.invalid/govai/notification-service:REPLACE_WITH_REVIEWED_IMAGE
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 5003
+          envFrom:
+            - configMapRef:
+                name: govai-notification-config
+            - configMapRef:
+                name: govai-notification-database
+            - secretRef:
+                name: govai-notification-runtime
+          env:
+            - name: NOTIFICATION_ENV
+              value: production
+            - name: NOTIFICATION_LISTEN_ADDRESS
+              value: "0.0.0.0:5003"
+            - name: NOTIFICATION_DB_USER
+              value: govai_notifications_app
+            - name: NOTIFICATION_DB_SSLMODE
+              value: verify-full
+            - name: NOTIFICATION_DB_CA_FILE
+              value: /etc/govai/trust/database-ca.pem
+            - name: RABBITMQ_SCHEME
+              value: amqps
+            - name: RABBITMQ_PORT
+              value: "5671"
+            - name: RABBITMQ_VHOST
+              value: govai
+            - name: RABBITMQ_CA_FILE
+              value: /etc/govai/trust/rabbitmq-ca.pem
+            - name: API_TLS_CERT_FILE
+              value: /etc/govai/tls/tls.crt
+            - name: API_TLS_KEY_FILE
+              value: /etc/govai/tls/tls.key
+            - name: NOTIFICATION_AUTH_CA_FILE
+              value: /etc/govai/trust/auth-ca.pem
+            - name: NOTIFICATION_TOKEN_CA_FILE
+              value: /etc/govai/trust/identity-ca.pem
+          # Liveness checks only the process; dependency outages affect readiness.
+          startupProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /health
+              port: https
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /health
+              port: https
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              scheme: HTTPS
+              path: /api/ready
+              port: https
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: listener-tls
+              mountPath: /etc/govai/tls
+              readOnly: true
+            - name: trust
+              mountPath: /etc/govai/trust
+              readOnly: true
+      volumes:
+        - name: listener-tls
+          secret:
+            secretName: govai-notification-tls
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        - name: trust
+          configMap:
+            name: govai-notification-trust
+            defaultMode: 0444
+            items:
+              - key: database-ca.pem
+                path: database-ca.pem
+              - key: rabbitmq-ca.pem
+                path: rabbitmq-ca.pem
+              - key: auth-ca.pem
+                path: auth-ca.pem
+              - key: identity-ca.pem
+                path: identity-ca.pem
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: govai-notification
+  namespace: govai
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: govai-notification
+  ports:
+    - name: https
+      port: 5003
+      targetPort: https
