@@ -376,7 +376,19 @@ def test_every_failure_shares_one_base_class():
 
 # Factory
 
-def test_missing_chromadb_settings_are_a_config_error(tmp_path, monkeypatch):
+@pytest.fixture
+def offline_embedding_client(monkeypatch):
+    # Factory error tests exercise ChromaDB setup, not NVIDIA model discovery.
+    # Keep real settings validation; replace only the unrelated external client.
+    monkeypatch.setattr(
+        "app.retrieval.retriever.create_embedder",
+        lambda settings: make_fake_embedder(model=settings.model),
+    )
+
+
+def test_missing_chromadb_settings_are_a_config_error(
+    tmp_path, monkeypatch, offline_embedding_client
+):
 
     # Valid NVIDIA settings, but no ChromaDB settings
     for name in ["CHROMA_HOST", "CHROMA_PORT", "CHROMA_COLLECTION"]:
@@ -397,7 +409,9 @@ def test_missing_embedding_settings_are_a_config_error(tmp_path, monkeypatch):
         create_retriever(env_file=env_file)
 
 
-def test_unreachable_database_is_unavailable(tmp_path, monkeypatch):
+def test_unreachable_database_is_unavailable(
+    tmp_path, monkeypatch, offline_embedding_client
+):
 
     # Nothing listens on port 1, so no running ChromaDB is needed
     for name in list(make_env()) + ["CHROMA_HOST", "CHROMA_PORT", "CHROMA_COLLECTION"]:
