@@ -6,6 +6,7 @@ import anyio
 from fastapi.responses import StreamingResponse
 
 from langchain_core.messages import HumanMessage
+from app.api.blocks import answer_blocks
 from app.api.schemas import to_chat_response
 from app.graph.constants import FAILURE_UNAVAILABLE
 
@@ -17,11 +18,14 @@ def stream_frame(kind, **values):
 
 class StreamState:
     """Shared bounds and final-answer integrity for sync and async iteration."""
-    def __init__(self, conversation_id):
+    def __init__(self, conversation_id, structured=False):
         self.conversation_id = conversation_id
+        self.structured = structured
         self.text = ""
         self.count = 0
         self.final = None
+        self.intent = None
+        self.failure = None
 
     def accept(self, mode, data):
         if mode == "custom":
@@ -36,19 +40,25 @@ class StreamState:
             for update in data.values():
                 if not isinstance(update, dict) or update.get("failure") == FAILURE_UNAVAILABLE:
                     raise ValueError("No completed answer")
+                if update.get("intent") is not None:
+                    self.intent = update["intent"]
                 if update.get("messages"):
                     self.final = to_chat_response(update["messages"][-1].content, self.conversation_id)
+                    self.failure = update.get("failure")
         return None
 
     def complete(self):
         final = self.final
         if final is None or len(final.answer.encode("utf-8")) > 32768 or (self.text and final.answer != self.text):
             raise ValueError("Invalid completed answer")
-        return stream_frame("complete", reply=final.model_dump(exclude_none=True))
+        # Blocks go only in the final reply; text frames stay plain
+        if self.structured:
+            final = to_chat_response(final.answer, self.conversation_id, answer_blocks(final.answer, self.intent, self.failure))
+        return stream_frame("complete", reply=final.model_dump(mode="json", exclude_none=True))
 
 
-def stream_answer(graph, body, metadata):
-    state = StreamState(body.conversation_id)
+def stream_answer(graph, body, metadata, structured=False):
+    state = StreamState(body.conversation_id, structured)
     try:
         for mode, data in graph.stream(
             {"messages": [HumanMessage(content=body.message)]},
@@ -64,14 +74,14 @@ def stream_answer(graph, body, metadata):
         yield stream_frame("error")
 
 
-async def astream_answer(graph, body, metadata):
+async def astream_answer(graph, body, metadata, structured=False):
     """Cancellation-aware iteration with the same validated v1 wire contract."""
     iterator = graph.astream(
         {"messages": [HumanMessage(content=body.message)]},
         config={"metadata": metadata, "configurable": {"govai_stream": True}},
         stream_mode=["custom", "updates"],
     )
-    state = StreamState(body.conversation_id)
+    state = StreamState(body.conversation_id, structured)
     try:
         async for mode, data in iterator:
             frame = state.accept(mode, data)
