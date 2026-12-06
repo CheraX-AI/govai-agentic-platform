@@ -1,4 +1,6 @@
-"""Conversation history routes core-service calls: list, read and delete a citizen's conversations."""
+"""Conversation history routes core-service calls: list, read and delete a citizen's
+conversations.
+"""
 
 import logging
 
@@ -17,6 +19,7 @@ from app.api.schemas import (
     TurnsPage,
 )
 from app.conversations.models import ConversationNotFoundError
+from app.llm.safety import safe_saved_answer
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,7 @@ router = APIRouter(prefix=CONVERSATIONS_PATH)
 
 
 # Routes
+
 
 @router.get("")
 def list_conversations(
@@ -43,7 +47,9 @@ def list_conversations(
     try:
         summaries, next_offset = conversations.conversations(subject, offset, limit)
     except Exception as error:  # noqa: BLE001
+
         # Public boundary: return only the fixed service error.
+
         log_failure("conversation list failed", request_id, error)
         return unavailable(request_id)
 
@@ -78,13 +84,17 @@ def list_turns(
         return not_found(request_id)
 
     except Exception as error:  # noqa: BLE001
+
         # Public boundary: return only the fixed service error.
+
         log_failure("conversation turns failed", request_id, error)
         return unavailable(request_id)
 
     items = []
     for turn in turns:
-        items.append(TurnItem(**turn.model_dump(exclude={"turn_id"})))
+        fields = turn.model_dump(exclude={"turn_id"})
+        fields["answer"] = safe_saved_answer(turn.answer, turn.question)
+        items.append(TurnItem(**fields))
 
     page = TurnsPage(turns=items, next_before=next_before)
     response = json_response(page.model_dump(mode="json"), request_id)
@@ -111,8 +121,10 @@ def delete_conversation(
         return not_found(request_id)
 
     except Exception as error:  # noqa: BLE001
+
         # Public boundary: return only the fixed service error.
         # Nothing or only part was deleted; core-service retries the whole delete
+
         log_failure("conversation delete failed", request_id, error)
         return unavailable(request_id)
 
@@ -132,7 +144,9 @@ def delete_all_conversations(request: Request, subject: str = Depends(require_ci
     try:
         conversations.delete_all(subject)
     except Exception as error:  # noqa: BLE001
+
         # Public boundary: return only the fixed service error.
+
         log_failure("conversation delete all failed", request_id, error)
         return unavailable(request_id)
 
@@ -143,7 +157,9 @@ def delete_all_conversations(request: Request, subject: str = Depends(require_ci
 
 # Helper functions
 
+
 def log_failure(message, request_id, error):
 
     # Only the error type: its text could hold a database address
+
     logger.warning(message, extra={"request_id": request_id, "error_type": type(error).__name__})

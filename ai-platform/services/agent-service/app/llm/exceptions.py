@@ -5,6 +5,7 @@ MAX_ERROR_MESSAGE_LENGTH = 200
 
 # Errors
 
+
 class LLMError(Exception):
     """Base class for LLM errors."""
 
@@ -29,13 +30,19 @@ class LLMRequestError(LLMError):
     """Azure OpenAI rejected the request, e.g. an unknown deployment or the content filter."""
 
 
+class UnsafeOutputError(LLMRequestError):
+    """Generated content was rejected; its text must never enter the error message."""
+
+
 # Public functions
+
 
 def error_summary(error):
     """Classify failures without copying provider text, including its first line."""
 
     # Even a shortened first line can echo an entire personal identifier or token.
     # Keep the diagnostic category, never the external error body.
+
     return type(error).__name__[:MAX_ERROR_MESSAGE_LENGTH]
 
 
@@ -43,10 +50,12 @@ def format_validation_error(error):
     """Turn a Pydantic error into one line of field names and reasons."""
 
     # Show the field and the reason, but never the input value (it may be the API key)
+
     messages = []
     for detail in error.errors():
 
         # Join the field path, e.g. "LLM_TEMPERATURE"
+
         parts = []
         for part in detail["loc"]:
             parts.append(str(part))
@@ -55,6 +64,7 @@ def format_validation_error(error):
         messages.append(f"{field}: {detail['msg']}")
 
     # Put every problem on one line
+
     message = "; ".join(messages)
 
     return message

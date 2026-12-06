@@ -4,9 +4,7 @@ The FastAPI/LangGraph integration suite remains tests/test_streaming.py.
 """
 
 import ast
-import contextlib
 import json
-import logging
 import re
 import unittest
 from pathlib import Path
@@ -29,7 +27,9 @@ def definitions(path, names, namespace):
         ],
         type_ignores=[],
     )
+
     # Only selected definitions from fixed repository files are executed, never user text.
+
     exec(compile(selected, str(path), "exec"), namespace)  # noqa: S102
     return namespace
 
@@ -52,44 +52,28 @@ class StreamingAlgorithms(unittest.TestCase):
                         publish(raw[:end])
                     return raw.strip()
 
-                scope = SimpleNamespace(
-                    department_id=None, service_id=None, scope_id="synthetic"
-                )
+                scope = SimpleNamespace(department_id=None, service_id=None, scope_id="synthetic")
                 ns = definitions(
                     "app/agents/knowledge_agent/agent.py",
-                    {"KnowledgeAgent", "remove_citations", "stable_partial_text"},
+                    {"KnowledgeAgent", "remove_citations"},
                     {
                         "re": re,
                         "CITATION_PATTERN": re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]"),
-                        "MIN_SEARCH_LENGTH": 3,
                         "AVAILABLE_DOCUMENTS_SCOPE": scope,
-                        "PROMPT_VERSION": "synthetic",
-                        "logger": logging.getLogger("synthetic"),
-                        "KnowledgeAnswer": lambda **kwargs: SimpleNamespace(**kwargs),
-                        "clean_question": lambda s: s,
-                        "build_rag_messages": lambda *args: [],
                         "build_trace_config": lambda *args: None,
                         "stream_llm": stream,
+                        "checked_output": lambda text: text,
                         "LLMError": Failure,
-                        # The merged answer() also takes a deadline and a rewritten search query; neither changes streaming
-                        "unlimited": lambda: SimpleNamespace(
-                            step=lambda name: contextlib.nullcontext(),
-                            remaining=lambda: float("inf"),
-                        ),
-                        "build_search_query": lambda question, search_query=None, context=None: (
-                            question
-                        ),
-                        "SAVE_RESERVE_SECONDS": 2,
-                        "ANSWER_MIN_SECONDS": 6,
                     },
                 )
-                rag = SimpleNamespace(retrieve=lambda *args, **kwargs: [object()])
                 output = []
-                answer = ns["KnowledgeAgent"](None, rag, scope).answer(
-                    "Synthetic question", on_text=output.append
-                )
+
+                # This dependency-free unit tests the streaming algorithm only.
+                # Real input/document screening is covered by integration tests.
+
+                answer = ns["KnowledgeAgent"](None, None, scope).stream_answer([], output.append)
                 self.assertEqual("".join(output), ns["remove_citations"](raw))
-                self.assertEqual(answer.answer, "".join(output))
+                self.assertEqual(ns["remove_citations"](answer), "".join(output))
                 self.assertLess(len(output), 2048)
 
     def test_provider_closes_on_consumer_failure(self):
@@ -104,6 +88,7 @@ class StreamingAlgorithms(unittest.TestCase):
 
         # This isolated check tests iterator cleanup, not masking. Real SDK payload
         # privacy is tested separately in test_pii_boundary.py.
+
         ns = definitions(
             "app/llm/provider.py",
             {"stream_llm"},
@@ -112,12 +97,15 @@ class StreamingAlgorithms(unittest.TestCase):
                 "to_llm_error": lambda error: error,
                 "prepare_messages": lambda messages: messages,
                 "prepare_config": lambda config: config,
+                "check_reply_metadata": lambda reply: None,
+                "check_completion": lambda provider, completed: None,
+                "checked_output": lambda text: text,
             },
         )
         provider = SimpleNamespace(chat_model=SimpleNamespace(stream=stream))
         output = []
         self.assertEqual(ns["stream_llm"](provider, [], output.append), "First second")
-        self.assertEqual(output, ["First", "First second"])
+        self.assertEqual(output, ["First second"])
 
         def fail(text):
             raise Failure("consumer closed")
@@ -132,6 +120,7 @@ class StreamingAlgorithms(unittest.TestCase):
             {"stream_answer", "StreamState", "stream_frame"},
             {
                 "FAILURE_UNAVAILABLE": "unavailable",
+                "checked_output": lambda text: text,
                 "json": json,
                 "HumanMessage": lambda **kw: SimpleNamespace(**kw),
                 "to_chat_response": lambda answer, id: SimpleNamespace(
@@ -154,9 +143,7 @@ class StreamingAlgorithms(unittest.TestCase):
                         "knowledge_agent": {
                             "messages": [
                                 SimpleNamespace(
-                                    content="Other"
-                                    if self.mode == "mismatch"
-                                    else "Synthetic"
+                                    content="Other" if self.mode == "mismatch" else "Synthetic"
                                 )
                             ],
                             "failure": None,
@@ -167,9 +154,7 @@ class StreamingAlgorithms(unittest.TestCase):
         body = SimpleNamespace(message="Synthetic question", conversation_id=None)
         for mode in ["success", "error", "mismatch"]:
             frames = [json.loads(s) for s in ns["stream_answer"](Graph(mode), body, {})]
-            self.assertEqual(
-                frames[-1]["type"], "complete" if mode == "success" else "error"
-            )
+            self.assertEqual(frames[-1]["type"], "complete" if mode == "success" else "error")
             self.assertNotIn("private detail", str(frames))
 
 

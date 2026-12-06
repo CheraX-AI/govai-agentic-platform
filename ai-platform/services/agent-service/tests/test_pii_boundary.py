@@ -40,7 +40,9 @@ ORIGINALS = PERSONAL.split()
 # that HTTP request. No external endpoint, real credentials or citizen data are used.
 
 
-def provider_with_transport(payloads, reply="The approved guidance.", fail_first=False):
+def provider_with_transport(
+    payloads, reply="The approved guidance.", fail_first=False, complete=True
+):
     def receive(request):
         body = json.loads(request.content)
         payloads.append(body)
@@ -49,11 +51,14 @@ def provider_with_transport(payloads, reply="The approved guidance.", fail_first
         if body.get("stream"):
             chunks = [
                 {"id": "test", "choices": [{"index": 0, "delta": {"content": reply}}]},
-                {
-                    "id": "test",
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                },
             ]
+            if complete:
+                chunks.append(
+                    {
+                        "id": "test",
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    }
+                )
             stream = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
             return httpx2.Response(
                 200,
@@ -167,21 +172,19 @@ def test_other_ai_operations_use_the_same_outbound_boundary(operation):
     if operation == "intent":
         IntentRouter(provider).decide("How do I renew? " + PERSONAL)
     elif operation == "context":
-        ContextExtractor(provider).extract(
-            ConversationContext(), "How do I renew? " + PERSONAL
-        )
+        ContextExtractor(provider).extract(ConversationContext(), "How do I renew? " + PERSONAL)
     else:
         Summarizer(provider, 100).summarize(None, [[HumanMessage(content=PERSONAL)]])
+
     # These operations may remove personal values before the shared final boundary.
+
     assert payloads
     assert all(original not in str(payloads) for original in ORIGINALS)
 
 
 def test_unsupported_image_stops_before_any_http_call():
     payloads = []
-    message = HumanMessage(
-        content=[{"type": "image_url", "image_url": {"url": PERSONAL}}]
-    )
+    message = HumanMessage(content=[{"type": "image_url", "image_url": {"url": PERSONAL}}])
     with pytest.raises(LLMError, match="safely prepared"):
         invoke_llm(provider_with_transport(payloads), [message])
     assert payloads == []
@@ -213,9 +216,7 @@ def test_retrieval_transport_and_trace_hook_do_not_export_raw_question(asynchron
     client = KnowledgeRagClient(
         settings,
         http_client=httpx.Client(transport=transport, base_url=settings.base_url),
-        async_http_client=httpx.AsyncClient(
-            transport=transport, base_url=settings.base_url
-        ),
+        async_http_client=httpx.AsyncClient(transport=transport, base_url=settings.base_url),
     )
     if asynchronous:
         asyncio.run(client.aretrieve(PERSONAL))

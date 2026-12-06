@@ -329,9 +329,146 @@ that disposable test network; it is not deployment guidance. A cluster marker
 and explicit test flag guard database setup. The runner removes only its generated
 test containers/network afterward and never reads real `.env` files. Ordinary unit
 runs skip these tests. Python CI includes a separate job for this acceptance suite;
-remote execution remains unverified until the GA-219 changes are pushed.
+remote execution results must be checked separately from local test results.
 
 Redis is absent rather than tested. Standalone Studio/Chainlit, externally
 installed telemetry agents and deployment-level log collectors need separate
 review before receiving citizen data. GA-220 through GA-223 still require their
 own implementations and acceptance. No shared server changes are made here.
+
+## GA-220: instruction boundaries and local injection screening
+
+The Knowledge Agent previously combined retrieved passages and remembered context
+with its system instructions. `agent-service/app/agents/knowledge_agent/prompts.py`
+now keeps fixed application policy in the system message and puts reference data
+in a separate user message. Source titles, passages and summaries cannot create
+new system/developer messages. Earlier history accepts only human and assistant
+text; replayed tool calls, extra metadata and other message roles are discarded.
+The prompt version is `v12` because the provider message layout changed.
+
+`agent-service/app/llm/safety.py` contains bounded local screening rules shared by
+the graph and standalone Knowledge Agent. The input-safety node runs before
+intent classification, context rewriting, retrieval and answer generation. Known
+instruction overrides, role spoofing, secret extraction and selected tool-abuse
+patterns receive a fixed refusal without an external call. English screening and fixed English safety replies are implemented for this
+sprint. Sinhala, Tamil and transliterated attack rules, localized replies and
+native-speaker review are deferred to Sprint 3.
+
+The rules inspect a normalized copy, preserving original citizen text. Up to two
+bounded decoding rounds handle HTML entities, URL encoding and Base64 instructions;
+it never executes decoded content. Text longer than 32,000 characters and excessive
+encoded candidates are rejected. Explicit quoted explanation questions are
+handled separately, while instructions outside those quotes are still screened.
+These rules are not a comprehensive semantic attack detector: novel wording,
+other encodings, deeper encoding layers and unfamiliar transliterations may be missed,
+and legitimate security discussions may be flagged. Preserve regression examples
+for misses and false positives; do not interpret a negative result as trusted text.
+
+Retrieved passages, document titles and file labels are screened before answer
+generation. Suspect chunks are excluded whole, with source identifiers and the
+remaining evidence unchanged. If all retrieved chunks are rejected, the answer
+model is skipped and a fixed English response is returned. Suspicious remembered
+turns are not replayed, and suspicious derived context is omitted as a whole.
+Existing encrypted source storage remains subject to GA-219 retention controls.
+
+The intent router, context extractor and summarizer already use fixed system
+instructions followed by a user message containing their input data. Regression
+tests inspect their actual SDK request bodies, as well as normal and streaming
+answer requests, using an intercepted local transport. Fixtures include direct
+English instructions, forged role headers, encoded instructions and benign quoted
+examples. Other-script text remains in transport and role-separation tests only;
+that does not establish multilingual attack detection. No live model, real personal data or
+external credentials are required for these tests.
+
+From `ai-platform/services/agent-service`:
+
+```text
+python -m pytest tests/test_input_safety.py tests/test_prompt_trust.py
+python -m pytest tests/test_english_safety.py
+python -m pytest tests/test_knowledge_prompts.py tests/test_workflow.py
+python -m pytest tests/test_output_safety.py tests/test_streaming.py
+python -m pytest tests/test_cancellation.py tests/test_conversations_api.py
+```
+
+The versioned English corpus pairs recognizable override, extraction, forged-role,
+encoded and mixed-request attacks with legitimate service questions, scam reports,
+negative warnings, quoted explanations and topic changes. It tests capitalization,
+actual graph routing, intercepted SDK payloads, retrieved evidence and remembered
+context. English command rules respect sentence boundaries so a benign command
+and a separate negative warning do not become one supposed attack. Explanation
+handling removes only the quoted example from the inspection copy; asking to
+execute it keeps the original text in scope for screening. Benign encoded examples
+are not decoded into commands after the explanation has been recognized.
+
+These expected outcomes describe the synthetic corpus, not a measured detection
+rate for real citizens or unseen adversarial inputs. New misses and false positives
+must become regression fixtures. Sinhala/Tamil attack detection, localized safety replies and native-language
+review are deferred to Sprint 3. GA-218 multilingual PII masking stays unchanged.
+
+This stage verifies message construction, not model resistance to every attack.
+Document tags and user roles do not make hostile text harmless. GA-220 remains
+in progress: broader adversarial/false-positive evaluation, native-language review
+and action/URL validation coordinated with GA-289 still need
+implementation or acceptance. No executable tools are attached by the tested
+calls; this does not certify every interactive action in the wider application.
+Relevance and factual grounding remain separate GA-221/GA-222 work.
+
+### GA-289 coordination boundary
+
+The teammate handoff reports GA-289 at research stage: GA-292 is intended to
+prepare reviewed resource records, and GA-296 must finalize the action contract
+and independent backend resolution. Its proposed presentation version 2 is an
+illustration, not a supported schema. Do not implement against those field names.
+
+This checkout has a text-only agent response and no presentation validator or
+GA-289 preview cards. Regression tests verify that unknown structured action
+fields are not serialized by that response and structured stream events release
+only an error. The teammate's UI fallback and disabled preview actions cannot be
+verified here. Ordinary HTTPS links remain possible in answer text; these tests
+do not certify their destinations or make every rendered link non-clickable.
+
+Future integration must resolve and authorize records server-side before any
+action is exposed, including during streaming. Model-supplied IDs, URLs and
+verification flags do not establish trust. Missing, stale, unauthorized or
+unverified evidence must not create an action, and an address alone must not
+create a precise map pin. Integration acceptance remains pending GA-292/GA-296.
+
+### Output release and streaming
+
+The provider holds a response until generation finishes and local output checks
+pass. Recognizable active HTML, unsafe URI schemes, Markdown images, private-key
+headers and internal policy headers are rejected with content-free errors. Checks
+use bounded entity/percent decoding and a normalized inspection copy; accepted
+text is not rewritten. Unexpected model tool calls and responses marked truncated
+or content-filtered are not released. Citation cleanup is checked again because
+removing a marker must not assemble an unsafe link.
+
+The graph also checks parsed intent replies before they can become successful
+conversation turns. Provider failures produce a fixed reply rather than leaked
+model text. Replayed answers and history responses receive current display checks
+without changing the encrypted stored records.
+
+The NDJSON transport independently buffers custom text events until final answer
+validation succeeds. It releases at most one combined `text` event followed by
+`complete`; advice with no text events still uses `complete`. Late errors,
+rejected content or mismatched final text emit only an `error` event. Cancellation
+continues to close the upstream iterator even before the first displayed text.
+Incomplete streams are never returned as successful answers.
+
+This deliberately delays the first displayed text until generation and checks
+finish. It adds no safety-model call, but changes perceived streaming latency;
+live latency and proxy behavior still require deployment acceptance. Local timing
+checks measure validator CPU time separately from model generation.
+
+These are conservative pattern checks, not a complete HTML sanitizer, malware
+detector, semantic safety classifier or secret detector. Benign code examples may
+be rejected, and novel encodings or disclosures may be missed. An accepted HTTPS
+link is not certified official: verified destinations remain GA-289 coordination.
+The UI must retain its safe Markdown/HTML rendering policy. Do not claim all
+output is safe or factually grounded because these local checks passed.
+
+Screening adds no model calls or network requests. Performance checks should
+measure questions and representative retrieval batches separately from live
+provider latency. Report median and slower-request timings rather than using
+flaky wall-clock assertions in unit tests. A required safety check must not be
+bypassed to meet a latency target.

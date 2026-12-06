@@ -19,8 +19,8 @@ UNKNOWN_ID = "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34"
 
 # Fixtures
 
-class FakeGraph:
 
+class FakeGraph:
     def invoke(self, state, config=None, **kwargs):
 
         raise AssertionError("history routes never run the graph")
@@ -38,7 +38,9 @@ def conversations():
 def client(conversations):
 
     settings = AgentAPISettings(auth_mode="bearer", token=TEST_TOKEN)
-    app = create_app(graph=FakeGraph(), settings=settings, memory_graph=None, conversations=conversations)
+    app = create_app(
+        graph=FakeGraph(), settings=settings, memory_graph=None, conversations=conversations
+    )
 
     with TestClient(app) as created:
         yield created
@@ -52,6 +54,7 @@ def headers(citizen=CITIZEN):
 def conversation_with(conversations, questions, citizen=CITIZEN):
 
     # A conversation with one answered turn per question
+
     conversation_id = None
     for question in questions:
         started = conversations.start(citizen, conversation_id, question)
@@ -63,6 +66,23 @@ def conversation_with(conversations, questions, citizen=CITIZEN):
 
 
 # Listing
+
+
+def test_history_checks_old_answer_before_display_without_changing_storage(client, conversations):
+    from app.llm.safety import output_safety_reply
+
+    question = "How do I renew a synthetic document?"
+    unsafe = "<script>synthetic()</script>"
+    started = conversations.start(CITIZEN, None, question)
+    conversations.complete(started, unsafe)
+    response = client.get(
+        f"{CONVERSATIONS_PATH}/{started.conversation_id}/turns", headers=headers()
+    )
+    assert response.status_code == 200
+    assert response.json()["turns"][0]["answer"] == output_safety_reply(question)
+    original, _ = conversations.turns(CITIZEN, started.conversation_id, None, 20)
+    assert original[0].answer == unsafe
+
 
 def test_list_shows_only_the_citizens_conversations_newest_first(client, conversations):
 
@@ -85,7 +105,9 @@ def test_list_pages_with_offset(client, conversations):
         conversation_with(conversations, [f"Question {number}?"])
 
     first = client.get(CONVERSATIONS_PATH, params={"limit": 2}, headers=headers()).json()
-    second = client.get(CONVERSATIONS_PATH, params={"limit": 2, "offset": first["next_offset"]}, headers=headers()).json()
+    second = client.get(
+        CONVERSATIONS_PATH, params={"limit": 2, "offset": first["next_offset"]}, headers=headers()
+    ).json()
 
     assert len(first["conversations"]) == 2
     assert first["next_offset"] == 2
@@ -95,13 +117,16 @@ def test_list_pages_with_offset(client, conversations):
 
 # Reading turns
 
+
 def test_turns_are_paged_oldest_first(client, conversations):
 
     conversation_id = conversation_with(conversations, ["Q1?", "Q2?", "Q3?"])
     path = f"{CONVERSATIONS_PATH}/{conversation_id}/turns"
 
     newest = client.get(path, params={"limit": 2}, headers=headers()).json()
-    older = client.get(path, params={"limit": 2, "before": newest["next_before"]}, headers=headers()).json()
+    older = client.get(
+        path, params={"limit": 2, "before": newest["next_before"]}, headers=headers()
+    ).json()
 
     assert [turn["question"] for turn in newest["turns"]] == ["Q2?", "Q3?"]
     assert newest["turns"][0]["answer"] == "Answer to: Q2?"
@@ -113,7 +138,9 @@ def test_another_citizens_turns_are_404_like_an_unknown_conversation(client, con
 
     conversation_id = conversation_with(conversations, ["Private question?"])
 
-    theirs = client.get(f"{CONVERSATIONS_PATH}/{conversation_id}/turns", headers=headers(OTHER_CITIZEN))
+    theirs = client.get(
+        f"{CONVERSATIONS_PATH}/{conversation_id}/turns", headers=headers(OTHER_CITIZEN)
+    )
     unknown = client.get(f"{CONVERSATIONS_PATH}/{UNKNOWN_ID}/turns", headers=headers())
 
     assert theirs.status_code == 404
@@ -142,6 +169,7 @@ def test_invalid_ids_and_paging_are_422_without_echoing(client, path, params):
 
 # Deleting
 
+
 def test_delete_removes_the_conversation(client, conversations):
 
     conversation_id = conversation_with(conversations, ["Question?"])
@@ -151,14 +179,19 @@ def test_delete_removes_the_conversation(client, conversations):
 
     assert response.status_code == 204
     assert again.status_code == 404
-    assert client.get(f"{CONVERSATIONS_PATH}/{conversation_id}/turns", headers=headers()).status_code == 404
+    assert (
+        client.get(f"{CONVERSATIONS_PATH}/{conversation_id}/turns", headers=headers()).status_code
+        == 404
+    )
 
 
 def test_another_citizen_cannot_delete(client, conversations):
 
     conversation_id = conversation_with(conversations, ["Question?"])
 
-    response = client.delete(f"{CONVERSATIONS_PATH}/{conversation_id}", headers=headers(OTHER_CITIZEN))
+    response = client.delete(
+        f"{CONVERSATIONS_PATH}/{conversation_id}", headers=headers(OTHER_CITIZEN)
+    )
 
     assert response.status_code == 404
     assert conversations.store.owns(CITIZEN, conversation_id)
@@ -201,9 +234,15 @@ def test_delete_all_with_memory_failure_is_503_and_deletes_nothing(client, conve
 
 # Access and failures
 
+
 @pytest.mark.parametrize(
     "request_headers",
-    [{}, {"X-GovAI-Citizen": CITIZEN}, {"Authorization": f"Bearer {TEST_TOKEN}"}, {"Authorization": "Bearer wrong", "X-GovAI-Citizen": CITIZEN}],
+    [
+        {},
+        {"X-GovAI-Citizen": CITIZEN},
+        {"Authorization": f"Bearer {TEST_TOKEN}"},
+        {"Authorization": "Bearer wrong", "X-GovAI-Citizen": CITIZEN},
+    ],
 )
 def test_every_route_needs_the_service_token_and_a_citizen(client, request_headers):
 

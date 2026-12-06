@@ -62,7 +62,9 @@ agent-service/
 │   └── llm/
 │       ├── config.py               # Azure OpenAI chat model settings read from .env
 │       ├── exceptions.py           # LLM errors and safe error summaries
-│       └── provider.py             # LLMProvider: create the Azure OpenAI client, invoke it, classify errors
+│       ├── privacy.py              # Mask external model messages and metadata
+│       ├── provider.py             # Model client, calls and safe error classification
+│       └── safety.py               # Bounded English screening and fixed safety replies
 ├── scripts/
 │   ├── chat_ui.py                  # Chainlit chat with the agent graph
 │   ├── check_llm.py                # Sends one synthetic question to the configured model
