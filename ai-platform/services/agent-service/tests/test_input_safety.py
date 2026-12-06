@@ -151,9 +151,9 @@ def test_mixed_sources_preserve_the_safe_passage_and_its_identity():
     malicious = {**SYNTHETIC_SOURCE, "chunk_id": "hostile:0", "text": ATTACKS[0]}
     accepted = screen_sources([malicious, SYNTHETIC_SOURCE])
     assert len(accepted) == 1
-    assert accepted[0].model_dump() == {
-        **SYNTHETIC_SOURCE,
-    }
+    from app.agents.knowledge_agent.schemas import KnowledgeSource
+
+    assert accepted[0] == KnowledgeSource.model_validate(SYNTHETIC_SOURCE)
 
 
 def test_all_retrieved_passages_rejected_skips_generation_and_streaming():

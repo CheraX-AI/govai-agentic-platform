@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 # Models
 
+
 class RetrievedChunk(BaseModel):
     """One matching chunk with its source.
 
@@ -26,6 +27,10 @@ class RetrievedChunk(BaseModel):
     service_id: str | None = None
     document_type: str | None = None
     object_key: str | None = None
+    publication_status: str | None = None
+    document_date: str | None = None
+    valid_until: str | None = None
+    verification_status: str | None = None
     distance: float
     similarity: float
 

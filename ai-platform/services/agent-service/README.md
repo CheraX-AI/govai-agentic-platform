@@ -53,6 +53,7 @@ agent-service/
 │   ├── agents/
 │   │   └── knowledge_agent/
 │   │       ├── agent.py            # KnowledgeAgent: retrieve, prompt, LLM, remove [n] markers
+│   │       ├── relevance.py        # Recheck a calibrated distance and evidence metadata
 │   │       ├── schemas.py          # KnowledgeSource, ServiceScope, KnowledgeAnswer
 │   │       ├── prompts.py          # Builds the chat messages from SYSTEM_PROMPT, the documents and the chat; LangSmith run config
 │   │       ├── system_prompt.py    # SYSTEM_PROMPT: the only instruction that shapes the chat reply
@@ -67,6 +68,7 @@ agent-service/
 │       └── safety.py               # Bounded English screening and fixed safety replies
 ├── scripts/
 │   ├── chat_ui.py                  # Chainlit chat with the agent graph
+│   ├── evaluate_retrieval.py       # Evaluate saved retrieval scores without network calls
 │   ├── check_llm.py                # Sends one synthetic question to the configured model
 │   ├── check_privacy_postgres.py    # Isolated local PostgreSQL privacy regression checks
 │   ├── prune_memory.py             # Bounded retention; dry run unless --apply is supplied

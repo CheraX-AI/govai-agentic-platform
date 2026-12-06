@@ -472,3 +472,75 @@ measure questions and representative retrieval batches separately from live
 provider latency. Report median and slower-request timings rather than using
 flaky wall-clock assertions in unit tests. A required safety check must not be
 bypassed to meet a latency target.
+
+## GA-221: English retrieval relevance preparation
+
+The inspected collection configuration uses cosine distance: lower is closer;
+`similarity = 1 - distance`. `Retriever` already restricts searches to `published`
+documents and supports `max_distance`. The agent's sync and async HTTP clients
+now pass an optional measured cutoff, then independently reject out-of-range,
+non-finite or inconsistent scores and missing publication/revision/model metadata.
+The model identity comes from the retrieval response envelope, not a chunk field.
+The content-based `document_id` identifies a PDF revision; it does not prove that
+its contents are current, legally correct or approved by a government authority.
+
+No score has been selected or installed. These non-secret agent settings are optional:
+
+| Setting | Meaning |
+| --- | --- |
+| `KNOWLEDGE_MAX_DISTANCE` | Measured finite cosine-distance limit, greater than 0 and at most 2 |
+| `KNOWLEDGE_EMBEDDING_MODEL` | Exact deployment identity returned by retrieval; required with the cutoff |
+
+With no cutoff, existing non-empty retrieval remains compatible and is **not**
+calibrated GA-221 acceptance. Empty retrieval now returns the existing
+`INSUFFICIENT_KNOWLEDGE_REPLY` without answer generation in plain and streamed
+paths. With the gate enabled, missing or mismatched metadata also leaves no usable
+evidence. Greetings and graph memory routing are unchanged; service follow-ups
+retain existing query rewriting and active-service context. Passing evidence uses
+the existing answer prompt and formatting. This gate adds no model/network call.
+
+`tests/relevance_english.json` contains 16 draft questions: 8 relevant, 4 unrelated
+and 4 borderline. Expected handbook passages include PDF page/section references
+and SHA-256 file identities. They are test expectations, not verified legal advice.
+Both handbooks are unofficial compilations; their approval and presence in the
+new collection still require team review. Questions labelled unrelated are negative
+only for this two-handbook scope, not proof about every document in a larger corpus.
+Overlapping land/TIN questions and unresolved fees/turnaround times are explicitly
+borderline. Topical similarity alone does not establish factual support (GA-222).
+No question fixtures contain real citizen personal data or invented retrieval scores.
+
+Local deterministic checks, from `ai-platform/services/agent-service`:
+
+```text
+python -m pytest tests/test_relevance.py tests/test_knowledge_rag_client.py
+python -m pytest tests/test_knowledge_agent.py tests/test_request_deadline.py
+```
+
+After the teammate's Azure embedding branch is available and paid re-embedding
+has separate approval and completion, use the new collection only. Do not compare
+new query vectors with the old NVIDIA collection. Record the actual deployment,
+collection snapshot, document IDs, chunk IDs/pages, publication state and raw
+cosine distances for each reviewed question. Use fresh held-out paraphrases too;
+do not choose and claim validation on the same examples. Report false acceptances,
+false rejections and borderline decisions. If useful and irrelevant score ranges
+overlap, a single cutoff may be insufficient; document this instead of hiding it.
+
+`scripts/evaluate_retrieval.py` evaluates saved observations entirely offline:
+
+```text
+python scripts/evaluate_retrieval.py --results measured-results.json --max-distance MEASURED_VALUE
+```
+
+The observations JSON has `metric` (`cosine_distance`), `embedding_model`,
+`collection` and `cases`. Each case has the fixture's `id` and `results`; each
+result has `distance`, `document_id` (PDF content hash), `page_number` and
+`publication_status`. Include every case exactly once, even if its results are
+empty. Use reviewed synthetic questions only; omit passage text and request data.
+The diagnostic report compares selected document/page evidence and counts errors.
+It does not select or write deployment settings, approve documents, validate claim
+truth, or turn the draft fixture into acceptance. Review borderline cases manually.
+
+Pending: team review of expected passages and approved corpus, integration with
+`feat/knowledge-azure-embeddings`, new-collection measurements, cutoff calibration,
+held-out evaluation and deployment acceptance. Sinhala/Tamil relevance evaluation
+is deferred to Sprint 3. No VM, private configuration or paid API was used here.

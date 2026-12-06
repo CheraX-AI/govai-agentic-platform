@@ -15,6 +15,13 @@ class KnowledgeSource(BaseModel):
     department_id: str | None = None
     service_id: str | None = None
     similarity: float | None = None
+    distance: float | None = None
+    document_id: str | None = None
+    publication_status: str | None = None
+    embedding_model: str | None = None
+    document_date: str | None = None
+    valid_until: str | None = None
+    verification_status: str | None = None
 
 
 class ServiceScope(BaseModel):

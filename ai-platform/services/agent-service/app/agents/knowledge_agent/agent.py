@@ -20,6 +20,7 @@ from app.agents.knowledge_agent.validation import (
 )
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, load_context, redact_text
 from app.deadline import unlimited
+from app.graph.constants import INSUFFICIENT_KNOWLEDGE_REPLY
 from app.llm.exceptions import LLMError
 from app.llm.provider import (
     astream_llm,
@@ -114,6 +115,12 @@ class KnowledgeAgent:
             return self.build_answer(safety_reply(question, documents=True))
         sources = accepted
 
+        # Service guidance needs passing evidence. Small-talk and memory routing
+        # remain separate graph paths; never relax this check for a follow-up.
+
+        if len(question) >= MIN_SEARCH_LENGTH and not sources:
+            return self.build_answer(INSUFFICIENT_KNOWLEDGE_REPLY)
+
         # Build the messages and ask the model, labelled for LangSmith
 
         messages = build_rag_messages(question, sources, history, context)
@@ -156,6 +163,8 @@ class KnowledgeAgent:
         accepted = screen_sources(sources)
         if sources and not accepted:
             return self.build_answer(safety_reply(question, documents=True))
+        if len(question) >= MIN_SEARCH_LENGTH and not accepted:
+            return self.build_answer(INSUFFICIENT_KNOWLEDGE_REPLY)
         messages = build_rag_messages(question, accepted, history)
 
         # Even alternate adapters cannot publish unchecked partial text here.

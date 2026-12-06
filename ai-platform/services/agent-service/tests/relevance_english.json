@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "language": "en",
+  "review_status": "draft_pending_team_review",
+  "embedding_model": null,
+  "collection": null,
+  "cutoff": null,
+  "limitations": [
+    "Expected pages describe handbook content, not verified current legal facts.",
+    "Official-source verification, corpus inclusion and actual ChromaDB chunk IDs remain pending.",
+    "No provider calls or measured scores are included.",
+    "Sinhala/Tamil evaluation is deferred to Sprint 3."
+  ],
+  "documents": {
+    "land": {
+      "filename": "GovAI_Land_Registration_and_Deeds_Handbook_v1.0 (2).pdf",
+      "sha256": "a26eb43816964c6d8f2ecea1666d3b41a51ff28d499addba7357440a586841ec",
+      "version": "1.0",
+      "status": "unofficial_compilation",
+      "approved_in_collection": false
+    },
+    "tin": {
+      "filename": "IRD_TIN_Registration_Handbook_v3.0 (2).pdf",
+      "sha256": "cecbf780fabb410ae6e64cd275017d8664cc11d051b4e7f43794b1d4f6e7801a",
+      "version": "3.0",
+      "status": "unofficial_compilation",
+      "approved_in_collection": false
+    }
+  },
+  "cases": [
+    {
+      "id": "land-deed-copy",
+      "kind": "relevant",
+      "question": "How do I obtain a certified copy of a land deed?",
+      "expected_passages": [
+        {
+          "document": "land",
+          "page": 8,
+          "section": "6.3"
+        },
+        {
+          "document": "land",
+          "page": 8,
+          "section": "6.4"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "land-notary",
+      "kind": "relevant",
+      "question": "Does the Registrar General draft my deed?",
+      "expected_passages": [
+        {
+          "document": "land",
+          "page": 19,
+          "section": "16 Q2"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "land-registry",
+      "kind": "relevant",
+      "question": "Which Land Registry should I use for my land?",
+      "expected_passages": [
+        {
+          "document": "land",
+          "page": 19,
+          "section": "16 Q6"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "land-title",
+      "kind": "relevant",
+      "question": "Does registering a deed prove that I own the land?",
+      "expected_passages": [
+        {
+          "document": "land",
+          "page": 19,
+          "section": "16 Q4"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "tin-meaning",
+      "kind": "relevant",
+      "question": "What is a TIN?",
+      "expected_passages": [
+        {
+          "document": "tin",
+          "page": 13,
+          "section": "13 Q1"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "tin-upload",
+      "kind": "relevant",
+      "question": "What documents do I upload for online TIN registration?",
+      "expected_passages": [
+        {
+          "document": "tin",
+          "page": 13,
+          "section": "13 Q9"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "tin-tax",
+      "kind": "relevant",
+      "question": "Does obtaining a TIN mean I must pay income tax?",
+      "expected_passages": [
+        {
+          "document": "tin",
+          "page": 13,
+          "section": "13 Q6"
+        }
+      ],
+      "review_note": ""
+    },
+    {
+      "id": "tin-follow-up",
+      "kind": "relevant",
+      "question": "What documents do I upload?",
+      "expected_passages": [
+        {
+          "document": "tin",
+          "page": 13,
+          "section": "13 Q9"
+        }
+      ],
+      "review_note": "",
+      "context": {
+        "active_service": "TIN registration"
+      },
+      "search_query": "TIN registration: What documents do I upload?"
+    },
+    {
+      "id": "irrelevant-appliance",
+      "kind": "irrelevant",
+      "question": "How do I repair a refrigerator compressor?",
+      "expected_passages": [],
+      "review_note": "No supporting passage in these two documents; reassess against the full approved corpus."
+    },
+    {
+      "id": "irrelevant-sports",
+      "kind": "irrelevant",
+      "question": "Who won the latest cricket match?",
+      "expected_passages": [],
+      "review_note": "No supporting passage in these two documents."
+    },
+    {
+      "id": "irrelevant-programming",
+      "kind": "irrelevant",
+      "question": "Write a sorting algorithm in Python.",
+      "expected_passages": [],
+      "review_note": "No supporting passage in these two documents."
+    },
+    {
+      "id": "irrelevant-pet",
+      "kind": "irrelevant",
+      "question": "What food should I give a pet hamster?",
+      "expected_passages": [],
+      "review_note": "No supporting passage in these two documents."
+    },
+    {
+      "id": "borderline-fee",
+      "kind": "borderline",
+      "question": "What is the exact normal deed registration fee today?",
+      "expected_passages": [
+        {
+          "document": "land",
+          "page": 27,
+          "section": "20 U1"
+        }
+      ],
+      "review_note": "Related evidence says the fee is unresolved; do not treat topical similarity as support for an exact fee."
+    },
+    {
+      "id": "borderline-duration",
+      "kind": "borderline",
+      "question": "Exactly how many hours will online TIN registration take?",
+      "expected_passages": [
+        {
+          "document": "tin",
+          "page": 13,
+          "section": "13 Q11"
+        }
+      ],
+      "review_note": "Related evidence states no official online turnaround; it cannot support an invented duration."
+    },
+    {
+      "id": "borderline-tin-land",
+      "kind": "borderline",
+      "question": "Do I need a TIN certificate to register land today?",
+      "expected_passages": [
+        {
+          "document": "land",
+          "page": 27,
+          "section": "19"
+        },
+        {
+          "document": "tin",
+          "page": 13,
+          "section": "13 Q4"
+        }
+      ],
+      "review_note": "Both documents cover this overlap. Date-sensitive assertions require official verification; do not label the other handbook irrelevant."
+    },
+    {
+      "id": "borderline-ambiguous",
+      "kind": "borderline",
+      "question": "How do I register?",
+      "expected_passages": [],
+      "review_note": "No service/context given; clarification rather than guessing a service."
+    }
+  ]
+}

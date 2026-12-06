@@ -16,11 +16,13 @@ from app.agents.knowledge_agent.validation import (
     InvalidQuestionError,
 )
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, ConversationContext
+from app.graph.constants import INSUFFICIENT_KNOWLEDGE_REPLY
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
 from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
 
 # Fakes
+
 
 class FakeRagClient:
     """Answers like KnowledgeRagClient.retrieve and records each call."""
@@ -31,10 +33,17 @@ class FakeRagClient:
         self.error = error
         self.calls = []
 
-    def retrieve(self, question, department_id=None, service_id=None, request_id=None, time_left=None):
+    def retrieve(
+        self, question, department_id=None, service_id=None, request_id=None, time_left=None
+    ):
 
         self.calls.append(
-            {"question": question, "department_id": department_id, "service_id": service_id, "request_id": request_id}
+            {
+                "question": question,
+                "department_id": department_id,
+                "service_id": service_id,
+                "request_id": request_id,
+            }
         )
         if self.error is not None:
             raise self.error
@@ -59,6 +68,7 @@ class RecordingChatModel(FakeListChatModel):
 def make_source(number):
 
     # Synthetic sources with different titles and pages
+
     source = KnowledgeSource(
         **{
             **SYNTHETIC_SOURCE,
@@ -71,8 +81,12 @@ def make_source(number):
     return source
 
 
-def make_agent(sources=(), replies=("The answer [1].",), rag_error=None, scope=AVAILABLE_DOCUMENTS_SCOPE):
-    """An agent with a fake RAG client and a fake chat model; returns the agent, client, and model."""
+def make_agent(
+    sources=(), replies=("The answer [1].",), rag_error=None, scope=AVAILABLE_DOCUMENTS_SCOPE
+):
+    """An agent with a fake RAG client and a fake chat model; returns the agent, client, and
+    model.
+    """
 
     rag_client = FakeRagClient(sources=sources, error=rag_error)
     chat_model = RecordingChatModel(responses=list(replies))
@@ -83,6 +97,7 @@ def make_agent(sources=(), replies=("The answer [1].",), rag_error=None, scope=A
 
 
 # Answering
+
 
 def test_answer_uses_the_retrieved_documents():
 
@@ -96,22 +111,26 @@ def test_answer_uses_the_retrieved_documents():
     assert chat_model.calls == 1
 
 
-def test_no_documents_still_goes_to_the_model():
+def test_no_documents_returns_fixed_reply_without_an_answer_model_call():
 
-    # The system prompt decides what to say when the knowledge base has nothing
+    # No evidence means deterministic fallback before generation.
+
     agent, rag_client, chat_model = make_agent(sources=[], replies=["I couldn't find that."])
 
     answer = agent.answer(SYNTHETIC_QUESTION)
 
-    assert answer.answer == "I couldn't find that."
+    assert answer.answer == INSUFFICIENT_KNOWLEDGE_REPLY
     assert len(rag_client.calls) == 1
-    assert chat_model.calls == 1
+    assert chat_model.calls == 0
 
 
 def test_short_message_skips_the_search_and_goes_to_the_model():
 
     # "hi" is too short for the knowledge service, so the model answers it without documents
-    agent, rag_client, chat_model = make_agent(sources=[make_source(1)], replies=["Hello! How can I help?"])
+
+    agent, rag_client, chat_model = make_agent(
+        sources=[make_source(1)], replies=["Hello! How can I help?"]
+    )
 
     answer = agent.answer("hi")
 
@@ -127,13 +146,23 @@ def test_default_scope_searches_every_document():
     agent.answer(SYNTHETIC_QUESTION, request_id="abc123")
 
     assert rag_client.calls == [
-        {"question": SYNTHETIC_QUESTION, "department_id": None, "service_id": None, "request_id": "abc123"}
+        {
+            "question": SYNTHETIC_QUESTION,
+            "department_id": None,
+            "service_id": None,
+            "request_id": "abc123",
+        }
     ]
 
 
 def test_a_narrower_scope_filters_the_search():
 
-    scope = ServiceScope(scope_id="test_scope", description="Synthetic services", department_id="TEST", service_id="TEST_SERVICE")
+    scope = ServiceScope(
+        scope_id="test_scope",
+        description="Synthetic services",
+        department_id="TEST",
+        service_id="TEST_SERVICE",
+    )
     agent, rag_client, _ = make_agent(sources=[make_source(1)], scope=scope)
 
     answer = agent.answer(SYNTHETIC_QUESTION)
@@ -156,6 +185,7 @@ def test_question_is_cleaned_before_retrieval():
 def test_unsearchable_question_is_rejected_before_retrieval(question):
 
     # These cannot be answered, so neither the knowledge service nor the model is called
+
     agent, rag_client, chat_model = make_agent()
 
     with pytest.raises(InvalidQuestionError):
@@ -168,7 +198,10 @@ def test_unsearchable_question_is_rejected_before_retrieval(question):
 def test_retrieval_errors_reach_the_caller():
 
     # No answer is made without the documents
-    agent, _, chat_model = make_agent(rag_error=KnowledgeServiceUnavailableError("Knowledge service is not reachable"))
+
+    agent, _, chat_model = make_agent(
+        rag_error=KnowledgeServiceUnavailableError("Knowledge service is not reachable")
+    )
 
     with pytest.raises(KnowledgeServiceUnavailableError):
         agent.answer(SYNTHETIC_QUESTION)
@@ -185,9 +218,12 @@ def test_search_uses_the_rewritten_query_and_the_model_gets_the_question():
 
     agent, rag_client, chat_model = make_agent(sources=[make_source(1)])
 
-    agent.answer("How much does it cost?", context=PASSPORT_CONTEXT, search_query="passport renewal fee")
+    agent.answer(
+        "How much does it cost?", context=PASSPORT_CONTEXT, search_query="passport renewal fee"
+    )
 
     # Only the search is rewritten; the model answers the citizen's own words
+
     assert rag_client.calls[0]["question"] == "passport renewal fee"
     assert chat_model.sent[-1].content == "How much does it cost?"
 
@@ -223,7 +259,9 @@ def test_rewritten_query_with_personal_details_is_cleaned_before_the_search():
 
     agent, rag_client, _ = make_agent(sources=[])
 
-    agent.answer("Is my form done?", search_query="passport status for synthetic@example.test 0771234567")
+    agent.answer(
+        "Is my form done?", search_query="passport status for synthetic@example.test 0771234567"
+    )
 
     searched = rag_client.calls[0]["question"]
     assert searched == "passport status for"
@@ -252,6 +290,7 @@ def test_long_rewritten_query_is_shortened_before_the_search():
 def test_service_prefix_that_would_make_the_search_too_long_is_left_out():
 
     # The knowledge service refuses text over its limit, so the question goes alone
+
     question = "x" * MAX_QUESTION_LENGTH
     agent, rag_client, _ = make_agent(sources=[])
 
@@ -272,9 +311,12 @@ def test_short_message_is_not_searched_even_with_a_rewritten_query():
 
 # Removing document numbers
 
+
 def test_model_document_numbers_are_removed():
 
-    agent, _, _ = make_agent(sources=[make_source(1), make_source(3)], replies=["First [3], then [1]. Also [1, 3]."])
+    agent, _, _ = make_agent(
+        sources=[make_source(1), make_source(3)], replies=["First [3], then [1]. Also [1, 3]."]
+    )
 
     answer = agent.answer(SYNTHETIC_QUESTION)
 
@@ -284,6 +326,7 @@ def test_model_document_numbers_are_removed():
 def test_answer_of_only_document_numbers_is_an_llm_error():
 
     # Nothing would be left to show the citizen
+
     agent, _, _ = make_agent(sources=[make_source(1)], replies=["[1]"])
 
     with pytest.raises(LLMError):
