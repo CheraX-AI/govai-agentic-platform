@@ -1,0 +1,26 @@
+{
+  "_comment": "Required and optional documents.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "document_checklist",
+        "title": "Documents to bring",
+        "items": [
+          {
+            "text": "Synthetic ID card",
+            "required": true
+          },
+          {
+            "text": "Old test certificate",
+            "required": false,
+            "note": "Only if you have one."
+          }
+        ]
+      }
+    ]
+  }
+}

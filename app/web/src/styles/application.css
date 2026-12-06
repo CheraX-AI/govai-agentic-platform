@@ -103,13 +103,20 @@
 .drawer-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; }
 .drawer-heading h2 { font: 600 16px 'GovAI Inter', sans-serif; }
 .drawer-heading button { border: 1px solid var(--border); background: white; border-radius: 8px; padding: 10px; }
-.menu-toggle { height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; font-size: 13px; }
+/* Mobile and tablet top bar: round menu and theme buttons around the GovAI title. */
+.menu-toggle { flex: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface, #fff); color: #4b5563; cursor: pointer; }
+.menu-toggle:hover { background: var(--muted); }
+.top-bar-brand { display: none; }
 .skip-link { position: fixed; top: -100px; left: 16px; z-index: 5; padding: 12px; background: white; }
 .skip-link:focus { top: 8px; }
 .unknown-preview { padding: 32px; }
 /* Proposed responsive adaptation: no approved tablet/mobile frames supplied. */
 @media (max-width: 900px) {
-  .menu-toggle { display: block; }
+  .menu-toggle { display: grid; }
+  .top-bar-slim { height: 64px; gap: 12px; }
+  .top-bar-brand { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .top-bar-brand strong { font-size: 17px; font-weight: 700; color: inherit; }
+  .top-bar-brand small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--tertiary, #6b7280); }
   .desktop-sidebar { display: none; }
   .application-content { padding: 16px 24px 32px; }
   .home-content { justify-content: safe center; }
@@ -163,3 +170,5 @@
 .theme-toggle:hover { background: var(--muted); }
 .notification-light .theme-toggle, .notification-light .top-bar-slim { display: none; }
 @media (max-width: 900px) { .notification-light .top-bar-slim { display: flex; } }
+/* Round theme button on mobile and tablet; desktop keeps the plain icon button. */
+@media (max-width: 900px) { .theme-toggle { width: 40px; height: 40px; border: 1px solid var(--border); border-radius: 50%; } }

@@ -19,6 +19,9 @@ func (h *WebSessionHandler) isPath(path string) bool {
 	if path == "/api/v1/web/chat" {
 		return h.chat != nil
 	}
+	if path == "/api/v1/web/conversations" {
+		return h.conversations != nil
+	}
 
 	switch path {
 	case "/api/v1/web/login",

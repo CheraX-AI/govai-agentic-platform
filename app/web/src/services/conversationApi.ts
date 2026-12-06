@@ -1,15 +1,17 @@
 // Reads and deletes saved chats through the auth-service conversations route.
 import { ownedWebCSRF, WebAuthError, withWebSession } from './browserAuthAdapter.ts'
 import { isConversationId } from './chatApi.ts'
+import { readBlocks } from '../../../shared/chat/blocks.ts'
+import type { Block } from '../../../shared/chat/blocks.ts'
 
 export type ConversationSummary = { id: string; title: string; createdAt: number; lastTurnAt: number }
 export type ConversationPage = { conversations: ConversationSummary[]; nextOffset?: number }
-export type SavedTurn = { seq: number; question: string; answer: string; createdAt: number; answeredAt?: number }
+export type SavedTurn = { seq: number; question: string; answer: string; createdAt: number; answeredAt?: number; blocks?: Block[] }
 export type TurnPage = { turns: SavedTurn[]; nextBefore?: number }
 
-// kind 'missing' means this server has no history route yet; 'session' means log in again.
+// kind 'missing' means this server has no history route yet; 'gone' means the chat was deleted or is not yours; 'session' means log in again.
 export class HistoryError extends Error {
-  kind: 'missing' | 'session' | 'unavailable'
+  kind: 'missing' | 'gone' | 'session' | 'unavailable'
   constructor(kind: HistoryError['kind'], message: string) { super(message); this.kind = kind }
 }
 
@@ -19,6 +21,12 @@ const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const time = (value: unknown) => typeof value === 'string' && value.length <= 40 ? Date.parse(value) : NaN
 const count = (value: unknown, max: number) => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max
+
+// The code of a small JSON error body, if it has one.
+function errorCode(text: string): unknown {
+  if (text.length > 4096) return undefined
+  try { const body: unknown = JSON.parse(text); return record(body) ? body.code : undefined } catch { return undefined }
+}
 
 async function request(payload: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
   const base = new URL(import.meta.env?.VITE_AUTH_API_URL ?? 'https://localhost:5001')
@@ -43,6 +51,10 @@ async function request(payload: Record<string, unknown>, signal: AbortSignal): P
     }
   })
   if (response.status === 401) throw ended()
+  // A 404 naming conversation_not_found is one missing chat; any other 404 or 405 means no history route.
+  if (response.status === 404 && errorCode(await response.text().catch(() => '')) === 'conversation_not_found') {
+    throw new HistoryError('gone', 'This chat is no longer available.')
+  }
   if (response.status === 404 || response.status === 405) {
     throw new HistoryError('missing', 'Chat history is not available on this server yet.')
   }
@@ -64,7 +76,7 @@ export function readConversationPage(value: unknown): ConversationPage {
     if (!record(item) || !isConversationId(item.id)) throw unavailable()
     const createdAt = time(item.created_at), lastTurnAt = time(item.last_turn_at)
     if (!Number.isFinite(createdAt) || !Number.isFinite(lastTurnAt)) throw unavailable()
-    const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, 200) : 'Untitled chat'
+    const title = typeof item.title === 'string' && item.title.trim() ? [...item.title.trim()].slice(0, 200).join('') : 'Untitled chat'
     return { id: item.id, title, createdAt, lastTurnAt }
   })
   if (value.next_offset != null && !count(value.next_offset, 10_050)) throw unavailable()
@@ -79,7 +91,8 @@ export function readTurnPage(value: unknown): TurnPage {
     const createdAt = time(item.created_at)
     const answeredAt = item.answered_at == null ? undefined : time(item.answered_at)
     if (!Number.isFinite(createdAt) || (answeredAt !== undefined && !Number.isFinite(answeredAt))) throw unavailable()
-    return { seq: item.seq as number, question: item.question, answer: item.answer, createdAt, ...(answeredAt !== undefined ? { answeredAt } : {}) }
+    const blocks = readBlocks(item.blocks)
+    return { seq: item.seq as number, question: item.question, answer: item.answer, createdAt, ...(answeredAt !== undefined ? { answeredAt } : {}), ...(blocks.length ? { blocks } : {}) }
   })
   if (value.next_before != null && !count(value.next_before, 1_000_000)) throw unavailable()
   return { turns, ...(value.next_before != null ? { nextBefore: value.next_before as number } : {}) }

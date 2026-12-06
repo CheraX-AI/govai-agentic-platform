@@ -1,0 +1,26 @@
+{
+  "answer": "Bring your ID card and a photo.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "document_checklist",
+      "title": "Documents to bring (synthetic)",
+      "items": [
+        {
+          "text": "Synthetic ID card",
+          "required": true
+        },
+        {
+          "text": "Two passport photos",
+          "required": true,
+          "note": "Taken within six months."
+        },
+        {
+          "text": "Old test certificate",
+          "required": false,
+          "note": "Only if you have one."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "answer": "Visit the synthetic test office.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "office_details",
+      "name": "Synthetic Test Office",
+      "address": "1 Test Road, Colombo",
+      "phone": "+94 11 000 0000",
+      "email": "test@example.gov.lk",
+      "hours": "Mon–Fri 8.30–4.15",
+      "website": "https://www.test.gov.lk/services",
+      "map_url": "https://www.google.com/maps/place/Colombo"
+    }
+  ]
+}

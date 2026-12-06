@@ -1,6 +1,8 @@
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
+import { useAui } from '@assistant-ui/react'
 import type { Conversation } from '../chat/useConversation'
-import { ChatComposer } from '../components/chat/ChatComposer'
+import { AssistantComposer } from '../components/chat/AssistantComposer'
 
 // Outline icons drawn in the current text colour, so each chip can tint its own.
 const icons: Record<string, ReactNode> = {
@@ -19,6 +21,14 @@ export default function HomePage({ conversation, onOpenChat }: {
   conversation: Conversation
   onOpenChat: () => void
 }) {
+  const aui = useAui()
+  // A question sent from Home continues on the chat page.
+  const sent = useRef(conversation.messages.length)
+  const { messages } = conversation
+  useEffect(() => {
+    if (messages.length > sent.current && messages.at(-1)?.sender === 'citizen') onOpenChat()
+    sent.current = messages.length
+  }, [messages, onOpenChat])
   return (
     <>
       <div className="home-hero">
@@ -43,7 +53,7 @@ export default function HomePage({ conversation, onOpenChat }: {
         <p className="home-subtitle">Ask about any government service in Sri Lanka — documents, applications, fees and more.</p>
       </div>
       <div className="home-chat-entry">
-        <ChatComposer conversation={conversation} onSend={onOpenChat} />
+        <AssistantComposer conversation={conversation} />
         <p className="guidance-disclaimer">
           GovAI can make mistakes. Check important details with the relevant government office.
         </p>
@@ -60,7 +70,7 @@ export default function HomePage({ conversation, onOpenChat }: {
             key={icon}
             onClick={() => {
               // Fill the input so the citizen can finish the question before sending.
-              conversation.setDraft(prompt)
+              aui.composer.setText(prompt)
               requestAnimationFrame(() => {
                 const input = document.getElementById('chat-message') as HTMLTextAreaElement | null
                 input?.focus()

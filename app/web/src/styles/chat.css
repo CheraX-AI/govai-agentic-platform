@@ -26,7 +26,7 @@
   width: 100%;
 }
 
-.chat-error button, .chat-latest {
+.chat-latest {
   min-height: 40px;
   padding: 8px 16px;
   border: 1px solid #e5e7eb;
@@ -63,7 +63,7 @@
   gap: 16px;
   color: var(--chat-muted);
   font-size: 13px;
-  margin: 0 0 24px;
+  margin: 0 0 16px;
 }
 
 .chat-date::before, .chat-date::after {
@@ -74,7 +74,7 @@
 }
 
 .chat-message {
-  margin: 0 0 32px;
+  margin: 0 0 12px;
   overflow-wrap: anywhere;
 }
 
@@ -101,46 +101,14 @@
   white-space: pre-wrap;
 }
 
+/* Citizen messages: GovAI maroon bubble with white text. */
 .citizen .message-bubble {
   max-width: 70%;
-  padding: 10px 18px;
-  border-radius: 22px;
-  background: #f3f4f6;
+  padding: 9px 16px;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--brand, #a30f2d);
+  color: #fff;
   line-height: 1.6;
-}
-
-.chat-sources {
-  border: 1px solid #e5e7eb;
-  border-radius: 14px;
-  padding: 4px 16px;
-  margin-top: 16px;
-  background: white;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.chat-sources summary {
-  display: flex;
-  align-items: center;
-  font-weight: 600;
-  cursor: pointer;
-  min-height: 40px;
-}
-
-.chat-sources small {
-  display: block;
-  color: var(--chat-muted);
-  font-weight: 400;
-}
-
-.chat-sources ul {
-  padding: 0 0 12px 20px;
-}
-
-.chat-sources a {
-  text-underline-offset: .2em;
-  text-decoration-thickness: .08em;
-  text-decoration-skip-ink: auto;
 }
 
 .chat-feedback {
@@ -149,18 +117,41 @@
   min-height: 22px;
 }
 
+/* Errors: one short line with an icon and a small retry button. */
 .chat-error {
-  padding: 14px 16px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 6px 6px 6px 12px;
   background: #fef2f2;
   border: 1px solid #fecaca;
-  border-radius: 14px;
-  font-size: 15px;
-  line-height: 1.6;
+  border-radius: 999px;
+  color: #991b1b;
+  font-size: 13px;
+  line-height: 1.4;
 }
 
+.chat-error p { margin: 0; }
+.chat-error-icon { flex: none; }
+
 .chat-error button {
-  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--brand, #a30f2d);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
+
+.chat-error button:hover { background: #fde8ec; }
 
 .chat-latest {
   position: absolute;
@@ -185,6 +176,13 @@
   color: var(--chat-text);
   margin-bottom: 12px;
 }
+
+/* Empty chat: welcome and input box sit together in the middle of the page. */
+.chat-page.empty { justify-content: center; padding-bottom: 8vh; }
+.chat-page.empty .conversation-wrapper { flex: none; min-height: 0; }
+.chat-page.empty .conversation-scroll { height: auto; overflow: visible; padding-block: 0 16px; }
+.chat-page.empty .chat-welcome { margin-top: 0; }
+.chat-page.empty .chat-feedback { min-height: 0; }
 
 .chat-bottom {
   flex: none;
@@ -377,19 +375,6 @@
     min-height: 480px;
   }
 }
-
-/* GA-201 progressive response states retained in the current Dev layout. */
-.chat-typing { display: inline-flex; gap: 10px; align-items: center; }
-.chat-typing-dots { color: #8b1a2e; letter-spacing: 3px; animation: chat-pulse 1.2s ease-in-out infinite; }
-.chat-retry-note { font-size: 12px; line-height: 1.6; color: #666; }
-@keyframes chat-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .chat-typing-dots { animation: none; } }
-
-/* Messages and composer share one centred conversation column. */
-
-/* Partial output remains plain text until the complete reply is validated. */
-.chat-partial { color: #142033; padding: 16px 0; font-family: "GovAI Inter", sans-serif; font-size: 15px; line-height: 1.65; }
-.chat-partial > p { color: #666; font-size: 13px; margin: 0 0 8px; }
 
 .conversation-column { width: 100%; max-width: var(--chat-column, 850px); margin-inline: auto; }
 

@@ -1,0 +1,23 @@
+{
+  "_comment": "Download from a gov.lk subdomain.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "download",
+        "items": [
+          {
+            "title": "Test form TF-1",
+            "url": "https://forms.test.gov.lk/tf1.pdf",
+            "file_type": "PDF",
+            "description": "Synthetic form.",
+            "size": "120 KB"
+          }
+        ]
+      }
+    ]
+  }
+}

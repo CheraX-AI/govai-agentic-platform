@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.api.auth import require_citizen
+from app.api.blocks import answer_blocks
 from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
 from app.api.responses import busy, json_response, not_found, read_request_id, unavailable
@@ -106,7 +107,7 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
                 # Memory-off mode returns no conversation ID, matching the JSON path.
                 stateless = body.model_copy(update={"conversation_id": None})
                 return CancellableStreamingResponse(
-                    astream_answer(request.app.state.graph, stateless, metadata), media_type=STREAM_MEDIA,
+                    astream_answer(request.app.state.graph, stateless, metadata, settings.structured_blocks), media_type=STREAM_MEDIA,
                     headers={"X-Request-ID": request_id, "Cache-Control": "no-store", "X-Accel-Buffering": "no"},
                 )
             response = answer_without_memory(request.app.state, body, metadata, deadline)
@@ -182,7 +183,7 @@ def answer_without_memory(state, body, metadata, deadline):
         log_graph_failure(request_id, error)
         return unavailable(request_id)
 
-    reply = build_reply(result, None, request_id)
+    reply = build_reply(result, None, request_id, state.settings.structured_blocks)
     if reply is None:
         return unavailable(request_id)
 
@@ -214,7 +215,8 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
 
     # A quick repeat of an answered question gets the stored answer; the model is not asked again
     if started.replayed_answer is not None:
-        reply = ChatResponse(answer=started.replayed_answer, conversation_id=started.conversation_id)
+        blocks = answer_blocks(started.replayed_answer) if state.settings.structured_blocks else None
+        reply = to_chat_response(started.replayed_answer, started.conversation_id, blocks)
         response = json_response(reply.model_dump(exclude_none=True), request_id)
         return response
 
@@ -227,7 +229,7 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
         conversations.fail(started)
         return unavailable(request_id)
 
-    reply = build_reply(result, started.conversation_id, request_id)
+    reply = build_reply(result, started.conversation_id, request_id, state.settings.structured_blocks)
     if reply is None:
         conversations.fail(started)
         return unavailable(request_id)
@@ -268,7 +270,7 @@ def run_in_conversation(state, started, question, metadata, deadline):
     return result
 
 
-def build_reply(result, conversation_id, request_id):
+def build_reply(result, conversation_id, request_id, structured=False):
 
     # The RAG or the LLM failed: a status code, so core-service does not show it as an answer
     if result.get("failure") == FAILURE_UNAVAILABLE:
@@ -276,8 +278,10 @@ def build_reply(result, conversation_id, request_id):
         return None
 
     try:
-        # An answer, or advice on how to ask (an empty or too long question)
-        reply = to_chat_response(reply_text(result), conversation_id)
+        # An answer, or advice on how to ask (an empty or too long question), with blocks when they are on
+        text = reply_text(result)
+        blocks = answer_blocks(text, result.get("intent"), result.get("failure")) if structured and text else None
+        reply = to_chat_response(text, conversation_id, blocks)
 
     except ValueError as error:
         # e.g. an empty answer; Pydantic's message holds the answer, so log only the type

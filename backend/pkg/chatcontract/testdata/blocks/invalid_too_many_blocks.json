@@ -1,0 +1,63 @@
+{
+  "_comment": "13 blocks.",
+  "valid": false,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Block 0"
+      },
+      {
+        "type": "text",
+        "text": "Block 1"
+      },
+      {
+        "type": "text",
+        "text": "Block 2"
+      },
+      {
+        "type": "text",
+        "text": "Block 3"
+      },
+      {
+        "type": "text",
+        "text": "Block 4"
+      },
+      {
+        "type": "text",
+        "text": "Block 5"
+      },
+      {
+        "type": "text",
+        "text": "Block 6"
+      },
+      {
+        "type": "text",
+        "text": "Block 7"
+      },
+      {
+        "type": "text",
+        "text": "Block 8"
+      },
+      {
+        "type": "text",
+        "text": "Block 9"
+      },
+      {
+        "type": "text",
+        "text": "Block 10"
+      },
+      {
+        "type": "text",
+        "text": "Block 11"
+      },
+      {
+        "type": "text",
+        "text": "Block 12"
+      }
+    ]
+  }
+}

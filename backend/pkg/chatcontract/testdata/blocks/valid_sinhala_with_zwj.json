@@ -1,0 +1,17 @@
+{
+  "_comment": "Sinhala words that need ZWJ and ZWNJ stay valid.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "notice",
+        "level": "info",
+        "title": "අවශ්‍ය ලේඛන",
+        "text": "ශ්‍රී ලංකා රජයේ සේවා‌ සඳහා අවශ්‍ය ලියකියවිලි."
+      }
+    ]
+  }
+}

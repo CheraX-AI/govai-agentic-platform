@@ -1,39 +1,31 @@
-.message-templates { font-family: 'GovAI Inter', sans-serif; min-width: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
-.template-bubble { background: #f5f5f5; border: 1px solid #ececec; border-radius: 6px 24px 24px 24px; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; color: #142033; }
+.message-templates { font-family: 'GovAI Inter', 'Noto Sans Sinhala', 'Noto Sans Tamil', sans-serif; min-width: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
+/* GovAI replies: compact ash-grey bubble that fits its text. */
+.template-bubble { display: flex; flex-direction: column; gap: 12px; width: fit-content; max-width: 85%; padding: 9px 16px; border-radius: 18px 18px 18px 4px; background: #f1f2f4; color: var(--chat-text, #1f2328); }
+@media (max-width: 600px) { .template-bubble { max-width: 92%; } }
 .message-templates h3 { font-size: 17px; line-height: 1.5; margin: 0 0 10px; font-weight: 650; }
 .message-templates p { margin: 0 0 8px; white-space: pre-wrap; }
 .message-templates p:last-child { margin-bottom: 0; }
 .message-templates ul, .message-templates ol { padding-left: 24px; margin: 8px 0; }
 .message-templates li { padding-block: 3px; }
 .message-templates button { font: inherit; cursor: pointer; }
-.message-templates button:focus-visible, .template-table-scroll:focus-visible, .template-dialog textarea:focus-visible { outline: 3px solid #891b30; outline-offset: 3px; }
+.message-templates button:focus-visible, .template-table-scroll:focus-visible { outline: 3px solid #891b30; outline-offset: 3px; }
 .template-table-scroll { overflow-x: auto; max-width: 100%; }
 .template-table-scroll table { width: 100%; min-width: 420px; border-collapse: collapse; text-align: left; }
 .template-table-scroll th, .template-table-scroll td { padding: 12px; min-width: 130px; border: 1px solid #e5e7eb; vertical-align: top; }
 .template-table-scroll th { background: #f8fafc; }
 .template-table-scroll caption { text-align: left; color: #666; padding-bottom: 8px; font-size: 13px; }
-.template-inline-citation { min-height: 44px; min-width: 44px; border: 1px solid #f1d5dd; color: #891b30; background: #fcf3f5; border-radius: 8px; padding: 4px 8px; }
-.template-sources { border-top: 1px solid #e5e7eb; padding-top: 12px; }
-.message-templates .template-sources h3 { font-size: 13px; color: #666; margin-bottom: 6px; }
-.template-sources button { display: block; min-height: 44px; text-align: left; width: 100%; border: 0; background: transparent; padding: 8px 0; font-size: 13px; color: #666; overflow-wrap: anywhere; }
-.template-sources span { color: #891b30; font-weight: 650; }
-.template-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; color: #666; font-size: 12px; }
-.template-controls button { min-height: 44px; border: 0; padding: 8px 4px; background: transparent; color: #891b30; }
-.template-dialog { width: min(580px, calc(100vw - 32px)); max-height: calc(100svh - 48px); overflow: auto; margin: auto; border: 1px solid #e5e7eb; border-radius: 18px; padding: 24px; color: #142033; font: inherit; overflow-wrap: anywhere; }
-.template-dialog::backdrop { background: #14203366; }
-.template-dialog h2 { font-size: 22px; margin: 0 0 16px; }
-.template-dialog h3, .template-dialog p { margin-block: 12px; }
-.template-dialog-close { display: block; margin-left: auto; min-height: 44px; border: 1px solid #e5e7eb; border-radius: 8px; background: white; padding: 8px 16px; }
-.template-dialog textarea { width: 100%; min-height: 220px; resize: vertical; padding: 12px; font: inherit; border: 1px solid #d9dee5; border-radius: 8px; }
-.template-missing-citation { color: #666; text-decoration: underline dotted; text-underline-offset: 3px; }
-.message-templates .template-evidence-unavailable { color: #666; font-size: 12px; border-top: 1px solid #e5e7eb; padding-top: 12px; }
-.source-evidence-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.source-evidence-choices button { min-width: 44px; min-height: 44px; border: 1px solid #e5e7eb; padding: 8px 12px; border-radius: 10px; color: #891b30; background: white; }
-.source-evidence-choices button[aria-pressed='true'] { background: #fcf3f5; border-color: #a30f2d; }
-.source-evidence dl { margin: 16px 0; }
-.source-evidence dt { font-size: 12px; font-weight: 600; color: #666; }
-.source-evidence dd { margin: 5px 0 0; }
-.source-evidence-preview { background: #f8fafc; padding: 14px; border-radius: 12px; font-size: 13px; line-height: 1.6; }
-.template-dialog .source-evidence-preview p { margin: 8px 0 0; }
-.template-source-url { overflow-wrap: anywhere; user-select: text; }
-@media(max-width:600px) { .template-bubble { padding: 14px; } }
+
+/* Small icon actions (copy) under citizen and GovAI messages. */
+.message-actions { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+.message-actions button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #6b7280; cursor: pointer; }
+.message-actions button:hover { background: #f1f1f3; color: #1f2328; }
+.message-actions button:focus-visible { outline: 3px solid #891b30; outline-offset: 2px; }
+.template-controls { margin-left: -4px; }
+.citizen-actions { margin-right: -4px; }
+
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-bubble { background: #2f2f2f; color: #ececec; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-table-scroll :where(th, td) { border-color: #333; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-table-scroll th { background: #1a1a1a; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-table-scroll caption { color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .message-actions button { color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .message-actions button:hover { background: #212121; color: #ececec; }

@@ -1,0 +1,30 @@
+/* Sidebar "Recent chats" row with an arrow that lists recent chats beneath it. */
+/* min-width: 0 stops long titles widening the sidebar column. */
+.sidebar-recent, .sidebar-recent-list li { min-width: 0; }
+.sidebar-recent-row { position: relative; display: flex; align-items: center; }
+.sidebar-recent-row > .navigation-item { padding-right: 40px; }
+.sidebar-recent-toggle {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+  border: 0; border-radius: 8px; background: transparent; color: #6b7280; cursor: pointer;
+}
+.sidebar-recent-toggle:hover { background: #e2e2e6; color: var(--sidebar-ink, #1f2328); }
+.sidebar-recent-toggle svg { transition: transform .15s ease; }
+.sidebar-recent-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .sidebar-recent-toggle svg { transition: none; } }
+
+.sidebar-recent-list { margin: 2px 0 6px 20px; padding-left: 10px; border-left: 1px solid #e2e2e6; }
+.sidebar-recent-list ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+.sidebar-recent-list a {
+  display: block; padding: 6px 8px; border-radius: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--sidebar-ink, #1f2328); font-size: 13px; text-decoration: none;
+}
+.sidebar-recent-list a:hover { background: #ececef; }
+.sidebar-recent-list a.active { background: #f9e4e7; color: var(--brand, #a30f2d); font-weight: 500; }
+.sidebar-recent-note { margin: 0; padding: 6px 8px; color: #8a8a8f; font-size: 13px; }
+
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-recent-toggle { color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) :where(.sidebar-recent-toggle:hover, .sidebar-recent-list a:hover) { background: #212121; color: #ececec; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-recent-list { border-left-color: #2f2f2f; }
+[data-theme='dark'] .application-layout:where(:not(.notification-light)) .sidebar-recent-list a { color: var(--sidebar-ink); }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .sidebar-recent-list a.active { background: #3a1820; color: #f28b9c; }
