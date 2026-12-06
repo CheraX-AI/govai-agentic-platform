@@ -616,6 +616,276 @@ not establish current document approval or freshness. Sinhala/Tamil evaluation r
 off until the remaining data/contract and product decisions are reviewed.
 
 
+### English paraphrase evaluation baseline
+
+`agent-service/tests/grounding_english.json` contains 28 fictional examples across
+age eligibility, fees/refunds, permit conditions, deadlines, processing time,
+required documents and approval authority. Each group includes a complete copy,
+a supported rewrite and two misleading changes. Labels are draft synthetic
+expectations requiring team review, not claims about actual government services.
+
+From `ai-platform/services/agent-service`, run:
+
+```text
+python -m scripts.evaluate_grounding
+python -m pytest tests/test_grounding_evaluation.py
+```
+
+The current extractive baseline accepts seven copies, rejects fourteen unsupported
+answers and also rejects seven supported paraphrases. The last count is a known
+functionality gap, not a successful semantic validation result. A zero exit code
+only means no unsupported answer was accepted in this diagnostic run; it does not
+mean paraphrase support is finished. The report shows all four outcome counts.
+
+A future candidate can be evaluated using saved decisions without integrating it
+into the runtime or calling an external service:
+
+```text
+python -m scripts.evaluate_grounding --results candidate-decisions.json
+```
+
+The input schema is `{"validator":"candidate-name","fixture_sha256":"<digest>",
+"cases":[{"id":"age-copy","accepted":true},...]}`. Include exactly one boolean
+decision for every fixture ID. Use the fixture digest printed by the baseline
+report; modified cases or labels require a new evaluation. Duplicate, missing or
+unknown cases, stale fixture digests and coerced booleans are rejected. Reports
+print counts and case IDs only. Invalid input exits 2; accepting any unsupported
+claim exits 1. The input must contain synthetic decisions, not citizen content.
+
+These tools do not change runtime validation, enable grounding or select a model.
+Saved decisions alone do not prove that a candidate generated them correctly.
+Before selecting a semantic validator, independently review the labels, expand
+the cases and test a held-out set. Measure actual integration behavior, missed
+unsupported claims, false rejections and response time. A second generative-model
+opinion, shared words or matching numeric values alone must not be treated as proof
+that an answer preserves all source conditions. No production-latency or general
+semantic-safety claim follows from these offline examples. General paraphrases
+remain rejected by the runtime until a suitable approach is implemented and tested.
+
+### Local semantic-model comparison (6 December 2026)
+
+The paraphrase fixtures are synthetic, not derived exclusively from the two
+available handbooks. `grounding_english.json` has 28 development examples;
+`grounding_english_holdout.json` has 24 separate examples prepared before scoring
+them. Both sets have draft labels requiring independent review. Once examined,
+the separate set is no longer an untouched holdout for future tuning. Collect
+fresh held-out examples before evaluating a revised approach.
+
+Neither set establishes accuracy on the complete GovAI collection. As the planned
+document collection grows, GA-221 retrieval evaluation and GA-222 answer validation
+must include reviewed examples from every approved document, different service
+types, conditional answers, conflicting versions and unsupported questions. The
+earlier two-handbook retrieval fixture is a starting set, not corpus acceptance.
+Do not derive runtime rules or a universal threshold from those two PDFs.
+
+`agent-service/scripts/benchmark_grounding.py` compares a predownloaded local
+three-class entailment model with the real fixture evaluator. It supports the
+official `cross-encoder/nli-MiniLM2-L6-H768` and `cross-encoder/nli-deberta-v3-base`
+quantized AVX2 ONNX files. Optional experiment packages were `onnxruntime==1.32.0`
+and `tokenizers==0.23.3`; they were installed only in the workspace test environment,
+not added to application requirements or images. No citizen data, live model API,
+VM, credentials or paid embedding operations were involved.
+
+The local model directory contains `model.onnx`, `tokenizer.json`, `config.json`
+and `manifest.json`. The manifest identifies the model, full repository revision
+and SHA-256 hashes of those three files. The runner verifies hashes and the exact
+contradiction/entailment/neutral label order before loading. Hashes establish
+consistency with the supplied manifest, not independent authenticity of a model.
+Only use reviewed model artifacts from the named official repositories; no remote
+Python or automatic downloads run in this tool. Oversized token pairs are rejected
+without truncation, and malformed model results fail the experiment.
+
+From the agent-service directory, with the optional packages installed locally:
+
+```text
+python -m scripts.benchmark_grounding --model-directory <local-model-folder> --threshold 0.9
+python -m scripts.benchmark_grounding --model-directory <local-model-folder> --threshold 0.9 --bidirectional
+python -m scripts.benchmark_grounding --model-directory <local-model-folder> --threshold 0.9 --bidirectional --fixture tests/grounding_english_holdout.json
+python -m pytest tests/test_grounding_benchmark.py tests/test_grounding_evaluation.py
+```
+
+The threshold `0.9` was an experimental comparison point, not a calibrated runtime
+cutoff. Directional mode asks whether the passage entails the answer. Bidirectional
+mode also asks whether the answer entails the complete passage, to help detect
+omitted qualifications. Neither method establishes full factual equivalence.
+
+Observed results, CPU execution with one inference thread and three repeats per
+example; valid rewrite counts below exclude exact copied passages:
+
+| Candidate / mode | Fixture | Valid rewrites accepted | Unsupported answers accepted | Median / p95 ms per pair |
+| --- | --- | --- | --- | --- |
+| MiniLM, directional | Development | 7/7 | 4/14 | 33.0 / 77.5 |
+| MiniLM, bidirectional | Development | 4/7 | 2/14 | 52.0 / 108.1 |
+| MiniLM, bidirectional | Separate examples | 3/6 | 1/12 | 56.1 / 163.3 |
+| DeBERTa, bidirectional | Development | 7/7 | 2/14 | 143.2 / 302.1 |
+| DeBERTa, bidirectional | Separate examples | 6/6 | 1/12 | 139.4 / 339.9 |
+
+MiniLM revision: `b95119ce93d3e065de6214e38cd4a97b0f2f2c6d`.
+DeBERTa revision: `6c749ce3425cd33b46d187e45b92bbf96ee12ec7`.
+Reports also record tokenizer/model/config hashes and fixture digests. Startup
+excluding dependency imports and file hashing was approximately 0.25-0.29 seconds
+for MiniLM and 1.19-1.27 seconds for DeBERTa. Pair timings include tokenization and
+classification and, in bidirectional mode, both directions. These short synthetic
+inputs do not measure full request latency, loaded-server concurrency, long RAG
+passages or university VM performance; multi-claim answers require further checks.
+
+Both candidates failed safety examples. MiniLM's forward mode missed a permit
+condition, a guarantee, working/calendar-day distinction and both/either distinction.
+Its bidirectional mode still missed the latter two and an age exemption boundary.
+DeBERTa accepted an altered deadline and age boundaries even with high entailment
+scores. Raising a threshold on these observed examples is not a demonstrated fix.
+Both candidates remain excluded from runtime; the existing extractive validator
+and disabled-by-default grounding setting are unchanged.
+
+The next experiment below adds explicit critical-fact comparisons alongside the
+semantic candidate. Independent label review, broader qualification handling and
+new adversarial cases are still needed. Do not treat number equality, source
+citation presence or model agreement as proof of full support. No general
+paraphrase validator or additional model service is approved by these experiments.
+
+### Critical-fact experiment
+
+`agent-service/app/agents/knowledge_agent/grounding_facts.py` compares recognized
+English numeric facts before the offline candidate is allowed to run. It is kept
+next to the existing grounding code but is imported only by the benchmark, not by
+the live agent. No enabling flag, deployment dependency or runtime behavior was
+changed. The original extractive validator is still the only runtime implementation.
+
+The new layer compares exact decimal values, signs, recognized currencies, units,
+explicit calendar dates and supported comparison boundaries. It can distinguish
+`at least 18` from `older than 18` and `under 16` from `16 or younger`. It recognizes
+selected equivalent forms such as thousands separators, `10%`/`10 percent`, full
+English/ISO dates and working/business days. These normalization choices need
+domain review before deployment. There are no handbook-specific IDs, fee amounts
+or legal rules in the implementation.
+
+Ambiguous or unsupported number formats, written quantities, non-ASCII numerals,
+partial/slash dates, ranges, invalid dates and oversized inputs cause abstention.
+The experiment does not silently drop or guess these facts. This is conservative
+and will reject some legitimate paraphrases, including unchanged unsupported forms.
+That behavior does not affect the existing runtime's exact-copy acceptance.
+
+Matching signatures are necessary only within the experiment, not sufficient proof
+of support. The helper cannot independently bind every amount to its semantic role
+or prove negation, eligibility exceptions, obligations or permissions. Unit tests
+explicitly demonstrate that swapped fee/deposit amounts and changed nonnumeric
+conditions can share a signature. Bidirectional NLI remains a separate check, with
+its known limitations. These examples must not be described as general factual
+validation or automatic approval of source content.
+
+Run from the agent-service directory using the local candidate files:
+
+```text
+python -m scripts.benchmark_grounding --model-directory <local-model-folder> --threshold 0.9 --bidirectional --critical-facts
+python -m scripts.benchmark_grounding --model-directory <local-model-folder> --threshold 0.9 --bidirectional --critical-facts --fixture tests/grounding_english_holdout.json
+python -m scripts.benchmark_grounding --model-directory <local-model-folder> --threshold 0.9 --bidirectional --critical-facts --fixture tests/grounding_english_critical.json
+python -m pytest tests/test_grounding_facts.py tests/test_grounding_benchmark.py
+```
+
+The additional `grounding_english_critical.json` fixture has 24 synthetic cases
+covering strict age boundaries, currency, full calendar dates, working days,
+percentages and numeric roles/refund conditions. Twenty were written before its
+first model evaluation; four value-role cases were subsequently added as further
+adversarial probes. All labels remain draft. None is evidence of actual government
+rules or an untouched future acceptance set.
+
+The combined DeBERTa bidirectional candidate plus these checks observed:
+
+| Fixture | Supported copies/rewrites accepted | Unsupported answers rejected | Unsupported answers accepted |
+| --- | --- | --- | --- |
+| Development (28) | 14/14 | 14/14 | 0 |
+| Separate examples (24) | 12/12 | 12/12 | 0 |
+| Critical-fact probes (24) | 12/12 | 12/12 | 0 |
+
+All 76 outcomes matched the synthetic labels at the existing experimental `0.9`
+cutoff. This closes the specific observed examples, not the GA-222 acceptance task.
+The threshold was not calibrated on a representative corpus, and the examples have
+now been seen. No claim of general accuracy, production readiness or complete
+condition coverage follows from this result.
+
+The benchmark skips per-example model inference when facts fail and returns a
+null model score, rather than inventing a negative probability. It measures these
+fast rejections separately from checks that still run the model. In the latest
+local run, median fast rejections were approximately 0.05-0.15 ms; median
+model-checked pairs were 138-205 ms, with p95 283-397 ms. Model-checked pair timings
+include the fact comparison, tokenization and both NLI directions. Mixed medians
+must not be presented as typical valid-answer latency because fast rejections
+reduce them. Startup, long inputs, multi-claim answers, concurrency and university
+deployment resource limits still need separate evaluation. No new paid calls or
+external inference requests are introduced by the experiment.
+
+Before runtime integration: independent fixture review; broader critical-fact and
+qualification coverage; fresh examples from the approved document collection as
+it grows; source-review/freshness ownership; a measured latency/resource budget;
+and fail-closed integration tests for sync, async, streaming and saved references.
+Do not enable free paraphrases or add the model to a deployment just because these
+offline checks pass. GA-222 remains incomplete and grounding remains off by default.
+
+### Longer-input and concurrency profile
+
+`agent-service/scripts/profile_grounding.py` measures a resident local candidate
+with 1, 4 or 8 claims per request and 1 or 2 concurrent requests. Synthetic pair
+sizes were 93, 255 and 471 model tokens, including both source and claim. Every
+claim is checked even after model rejection, to expose full validation work.
+Reports separate scheduling/queue time, service time and total completion time.
+Inputs are repeated fictional sentences, not an approved corpus or application
+load test. Three/six samples per scenario are exploratory, not stable production
+p95 estimates. One inference thread was used in the shared resident session.
+
+Selected total medians on this computer, measured on 6 December 2026:
+
+| Pair tokens | Claims | One request | Two concurrent requests |
+| --- | --- | --- | --- |
+| 93 | 1 | 0.329 s | 0.348 s |
+| 93 | 8 | 2.628 s | 2.750 s |
+| 255 | 1 | 0.950 s | 1.034 s |
+| 255 | 8 | 7.841 s | 8.534 s |
+| 471 | 1 | 2.168 s | 2.483 s |
+| 471 | 8 | 17.525 s | 19.752 s |
+
+The existing extractive validator was measured separately with copied passages,
+valid synthetic review metadata and server-built citations (ten/twenty samples
+per scenario). Its largest eight-passage workload had a total median of 11.1 ms
+for one request and 22.5 ms with concurrency. This includes synthetic draft
+construction, parsing, output checks and citation construction. These behaviors
+are different: exact-copy validation does not validate a free paraphrase.
+
+Run from agent-service with the existing optional local candidate files:
+
+```powershell
+python -m scripts.profile_grounding `
+  --model-directory <local-model-folder> `
+  --output <local-report.json> --repeats 3
+
+python -m scripts.profile_grounding `
+  --model-directory <local-model-folder> `
+  --output <local-extractive-report.json> --repeats 10 --extractive-only
+
+python -m pytest tests/test_grounding_profile.py
+```
+
+The reference mode loads local model context to construct comparable input sizes,
+but performs no inference during its measured checks. Model loading and warmup
+are excluded from request timings. Neither mode includes retrieval, generation,
+database persistence, HTTP, browser work or inter-service network delay. These
+are not university VM measurements or response-time guarantees. The local knowledge
+splitter uses 1000 characters with 200-character overlap, not 1000 model tokens;
+actual content/tokenization determines pair length. Oversized evidence must still
+fail closed rather than be truncated to fit this candidate's 512-token pair limit.
+
+Local code defaults to a 25-second overall request budget, which callers can
+shorten. Deployed values were not inspected. Up to 19.8 seconds of validation
+alone could consume much of that budget. No team-approved validation delay or
+resource budget is known. Keep the CPU semantic candidate outside runtime and
+retain the existing extractive implementation while evaluating the trade-off.
+
+Independent review and approved-corpus evaluation are still pending. The team
+must identify approved document titles/revisions and an independent reviewer.
+The two earlier handbook records remain `approved_in_collection=false` in the
+local retrieval fixture. A hidden-label synthetic review packet does not change
+that status. Extend coverage across the rest of the intended document collection
+as approved sources become available; full corpus acceptance is not established.
+
 ### Saved citation snapshots and history
 
 `agent-service/app/conversations/citations.py` defines a bounded, versioned snapshot.

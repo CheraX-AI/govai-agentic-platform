@@ -711,6 +711,23 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
 
 ## Tests
 
+`scripts/profile_grounding.py` measures bounded synthetic validation workloads and
+the existing extractive reference. Its regression checks are in
+`tests/test_grounding_profile.py`; measured costs and limits are documented in the
+AI platform README. This does not benchmark the university deployment.
+
+GA-222's draft English paraphrase examples live in `tests/grounding_english.json`.
+Run `python -m scripts.evaluate_grounding` for an offline baseline and
+`python -m pytest tests/test_grounding_evaluation.py` for its regression checks.
+See `ai-platform/README.md` for result interpretation and candidate input format.
+This evaluates the existing extractive validator; it does not enable paraphrases.
+`tests/grounding_english_holdout.json` provides separate synthetic cases, and
+`scripts/benchmark_grounding.py` measures locally supplied experimental NLI models.
+See the AI platform README for the failed candidate results and corpus limitations.
+`app/agents/knowledge_agent/grounding_facts.py` adds critical-fact checks to that
+offline experiment only, tested in `tests/test_grounding_facts.py` and against
+`tests/grounding_english_critical.json`. The runtime still accepts whole passages.
+
 ```powershell
 pytest
 ```
