@@ -165,6 +165,10 @@ func Encode(reply Reply) ([]byte, error) {
 		return nil, ErrResponse
 	}
 
+	if checkBlocks(reply.BlocksVersion, reply.Blocks) != nil {
+		return nil, ErrResponse
+	}
+
 	if reply.Sources == nil {
 		reply.Sources = []Source{}
 	}

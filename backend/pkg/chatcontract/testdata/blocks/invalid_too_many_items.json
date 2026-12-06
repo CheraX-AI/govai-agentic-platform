@@ -1,0 +1,79 @@
+{
+  "_comment": "21 steps.",
+  "valid": false,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "steps",
+        "items": [
+          {
+            "text": "Step 0"
+          },
+          {
+            "text": "Step 1"
+          },
+          {
+            "text": "Step 2"
+          },
+          {
+            "text": "Step 3"
+          },
+          {
+            "text": "Step 4"
+          },
+          {
+            "text": "Step 5"
+          },
+          {
+            "text": "Step 6"
+          },
+          {
+            "text": "Step 7"
+          },
+          {
+            "text": "Step 8"
+          },
+          {
+            "text": "Step 9"
+          },
+          {
+            "text": "Step 10"
+          },
+          {
+            "text": "Step 11"
+          },
+          {
+            "text": "Step 12"
+          },
+          {
+            "text": "Step 13"
+          },
+          {
+            "text": "Step 14"
+          },
+          {
+            "text": "Step 15"
+          },
+          {
+            "text": "Step 16"
+          },
+          {
+            "text": "Step 17"
+          },
+          {
+            "text": "Step 18"
+          },
+          {
+            "text": "Step 19"
+          },
+          {
+            "text": "Step 20"
+          }
+        ]
+      }
+    ]
+  }
+}

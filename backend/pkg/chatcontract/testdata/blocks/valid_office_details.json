@@ -1,0 +1,21 @@
+{
+  "_comment": "Office with gov.lk website and Google Maps link.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "office_details",
+        "name": "Synthetic Test Office",
+        "address": "1 Test Road, Colombo",
+        "phone": "+94 11 000 0000",
+        "email": "test@example.gov.lk",
+        "hours": "Mon-Fri 8.30-4.15",
+        "website": "https://www.test.gov.lk/services",
+        "map_url": "https://www.google.com/maps/place/Test"
+      }
+    ]
+  }
+}

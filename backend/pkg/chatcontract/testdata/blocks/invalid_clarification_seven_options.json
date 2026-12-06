@@ -1,0 +1,38 @@
+{
+  "_comment": "Seven options are too many.",
+  "valid": false,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "clarification",
+        "question": "Which?",
+        "options": [
+          {
+            "label": "0"
+          },
+          {
+            "label": "1"
+          },
+          {
+            "label": "2"
+          },
+          {
+            "label": "3"
+          },
+          {
+            "label": "4"
+          },
+          {
+            "label": "5"
+          },
+          {
+            "label": "6"
+          }
+        ]
+      }
+    ]
+  }
+}

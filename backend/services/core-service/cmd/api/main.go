@@ -17,6 +17,7 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/config"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/database"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/history"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -101,11 +102,26 @@ func run() error {
 
 	defer agent.Close()
 
+	// Saved chats use the same agent host and token; without a conversations URL the routes stay off
+	var saved history.Agent
+	if agentConfig.History != nil {
+		historyAgent, err := history.NewHTTP(*agentConfig.History, &http.Client{Transport: agentTransport})
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		defer historyAgent.Close()
+		saved = historyAgent
+	} else {
+		slog.Warn("conversation history routes are off: KNOWLEDGE_AGENT_URL does not end in /api/v1/chat")
+	}
+
 	// Mount protected chat routes and start the HTTPS server.
 	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), httpapi.Settings{
 		Origins:       c.Origins,
 		Timeout:       c.RequestTimeout,
 		MaxConcurrent: c.MaxConcurrent,
+		History:       saved,
 	})
 	if err != nil {
 		return err
