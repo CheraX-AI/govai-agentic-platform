@@ -1,4 +1,4 @@
-"""Synthetic streaming tests; no NVIDIA, retrieval server or private data."""
+"""Synthetic streaming tests; no Azure OpenAI, retrieval server or private data."""
 import json
 from types import SimpleNamespace
 import pytest

@@ -1,6 +1,6 @@
 # GovAI knowledge service (RAG): internal retrieval API for agent-service.
 #
-# Settings (NVIDIA, ChromaDB, SeaweedFS) come from the environment at runtime,
+# Settings (Azure OpenAI, ChromaDB, SeaweedFS) come from the environment at runtime,
 # never from the image. See ai-platform/docker-compose.ai.yml.
 
 FROM python:3.13-slim

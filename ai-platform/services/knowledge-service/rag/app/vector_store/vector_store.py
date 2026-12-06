@@ -352,7 +352,7 @@ def create_vector_store(settings, create_if_missing=True):
             settings=Settings(anonymized_telemetry=False),
         )
 
-        # The service always supplies its own NVIDIA vectors, so no embedding function is set
+        # The service always supplies its own vectors, so no embedding function is set
         if create_if_missing:
             collection = client.get_or_create_collection(
                 name=settings.collection,

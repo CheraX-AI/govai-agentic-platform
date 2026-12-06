@@ -1,4 +1,4 @@
-"""Tests for app/retrieval/retriever.py with a fake NVIDIA client and a fake vector store.
+"""Tests for app/retrieval/retriever.py with a fake Azure OpenAI client and a fake vector store.
 
 No service is called: the fakes record what the Retriever sends and return
 fixed answers, so the filters, result building, and error handling can be
@@ -19,7 +19,7 @@ from app.retrieval.exceptions import (
 from app.retrieval.retriever import Retriever, create_retriever, to_retrieved_chunks
 from app.vector_store.exceptions import VectorStoreConnectionError, VectorStoreError
 from app.vector_store.vector_store import EmbeddingInfo, SearchResult
-from tests.helpers import DIMENSION, TEST_MODEL, make_env, make_fake_embedder, write_env_file
+from tests.helpers import DIMENSION, TEST_MODEL, make_env, make_fake_embedder, status_error, write_env_file
 
 PUBLISHED_ONLY = {"publication_status": "published"}
 
@@ -255,7 +255,7 @@ def test_no_match_is_an_empty_result_not_an_error():
     assert response.results == []
 
 
-def test_empty_collection_returns_no_results_without_calling_nvidia():
+def test_empty_collection_returns_no_results_without_calling_azure():
 
     embedder = make_fake_embedder()
     retriever = make_retriever(embedder=embedder, vector_store=EmptyVectorStore())
@@ -295,10 +295,10 @@ def test_invalid_top_k_is_rejected_before_any_call():
 
 def test_documents_from_another_model_are_rejected():
 
-    vector_store = FakeVectorStore(info=EmbeddingInfo(model="nvidia/other-model", dimension=DIMENSION))
+    vector_store = FakeVectorStore(info=EmbeddingInfo(model="other-model", dimension=DIMENSION))
     retriever = make_retriever(vector_store=vector_store)
 
-    with pytest.raises(RetrievalConfigError, match="nvidia/other-model"):
+    with pytest.raises(RetrievalConfigError, match="other-model"):
         retriever.retrieve("How do I get a TIN?")
 
     assert vector_store.searches == []
@@ -315,20 +315,20 @@ def test_query_vector_of_another_size_is_rejected():
     assert vector_store.searches == []
 
 
-# NVIDIA errors
+# Azure OpenAI errors
 
 def test_rejected_key_is_a_query_embedding_error():
 
-    embedder = make_fake_embedder(errors=[Exception("[401] Unauthorized")])
+    embedder = make_fake_embedder(errors=[status_error(401)])
     retriever = make_retriever(embedder=embedder)
 
     with pytest.raises(QueryEmbeddingError, match="rejected the API key"):
         retriever.retrieve("How do I get a TIN?")
 
 
-def test_nvidia_outage_is_a_query_embedding_error():
+def test_azure_outage_is_a_query_embedding_error():
 
-    errors = [Exception("[503] Service Unavailable")] * 3
+    errors = [status_error(503), status_error(503), status_error(503)]
     embedder = make_fake_embedder(errors=errors, max_retries=2)
     retriever = make_retriever(embedder=embedder)
 
@@ -378,7 +378,7 @@ def test_every_failure_shares_one_base_class():
 
 def test_missing_chromadb_settings_are_a_config_error(tmp_path, monkeypatch):
 
-    # Valid NVIDIA settings, but no ChromaDB settings
+    # Valid Azure OpenAI settings, but no ChromaDB settings
     for name in ["CHROMA_HOST", "CHROMA_PORT", "CHROMA_COLLECTION"]:
         monkeypatch.delenv(name, raising=False)
     env_file = write_env_file(tmp_path / ".env", make_env())

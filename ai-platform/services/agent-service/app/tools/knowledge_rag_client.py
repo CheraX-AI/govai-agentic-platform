@@ -209,7 +209,7 @@ def check_response(response):
     if 400 <= response.status_code < 500:
         raise KnowledgeServiceRequestError(f"Knowledge service rejected the request: {detail}")
 
-    # 5xx: the knowledge service, ChromaDB, or NVIDIA embeddings failed
+    # 5xx: the knowledge service, ChromaDB, or Azure OpenAI embeddings failed
     raise KnowledgeServiceUnavailableError(f"Knowledge service could not search: {detail}")
 
 
