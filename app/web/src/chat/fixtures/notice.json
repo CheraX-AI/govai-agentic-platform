@@ -1,0 +1,22 @@
+{
+  "answer": "Bring original documents.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "notice",
+      "level": "info",
+      "text": "Synthetic information notice."
+    },
+    {
+      "type": "notice",
+      "level": "important",
+      "title": "Important",
+      "text": "Synthetic important notice."
+    },
+    {
+      "type": "notice",
+      "level": "warning",
+      "text": "Synthetic warning: originals are required."
+    }
+  ]
+}

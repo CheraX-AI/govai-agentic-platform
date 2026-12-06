@@ -1,0 +1,14 @@
+{
+  "answer": "The known block below stays; the unknown one is dropped.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "video",
+      "url": "https://www.gov.lk/v.mp4"
+    },
+    {
+      "type": "text",
+      "text": "Only this known text block renders."
+    }
+  ]
+}

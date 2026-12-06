@@ -1,0 +1,24 @@
+{
+  "answer": "The normal fee is LKR 1,500.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "fees",
+      "title": "Fees (synthetic)",
+      "items": [
+        {
+          "label": "Normal service",
+          "amount": "1,500.00",
+          "currency": "LKR"
+        },
+        {
+          "label": "One-day service",
+          "amount": "5,000.00",
+          "currency": "LKR",
+          "note": "Synthetic value."
+        }
+      ],
+      "processing_time": "About two weeks"
+    }
+  ]
+}

@@ -19,13 +19,15 @@ gives the browser an HttpOnly session cookie, so no token ever reaches JavaScrip
 | Log in, stay logged in, log out | `/api/v1/web/login`, `/session`, `/csrf`, `/refresh`, `/logout` (cookie + `X-GovAI-Web`, CSRF token on POST) | `src/services/browserAuthAdapter.ts` |
 | Personal information and photo | `GET/PUT /api/v1/web/profile`, `/profile/photo` (cookie + browser header; CSRF on PUT) | `src/services/profileApi.ts` |
 | Chat on Home | `GET /api/v1/web/csrf`, then `POST /api/v1/web/chat` | `src/services/chatApi.ts` |
+| Chat history (list, open, delete) | `POST /api/v1/web/conversations` (cookie + CSRF) | `src/services/conversationApi.ts` |
 | Forgot / reset password | `POST /api/v1/auth/forgot-password`, `/reset-password` | `src/services/recoveryApi.ts` |
 
 Chat continues auth-service → core-service (`/api/chat/message`) → agent-api
-(`/api/v1/chat`) → knowledge-service. A chat answer is
-`{"answer": "...", "sources": [{"number": 1, "title": "...", "page": 3}]}`;
-`page` and `url` are optional. Home shows sources as `[1] Title, p. 3`, linked only
-when a source has a `url`.
+(`/api/v1/chat`) → knowledge-service. A chat answer is `{"answer": "...", "sources": [...]}`;
+sources are validated but not shown to citizens. When `AGENT_STRUCTURED_BLOCKS` is on in the
+agent, a reply may also carry `blocks_version: 1` and `blocks` (steps, checklists, office
+details, fees and more), validated by `../shared/chat/blocks.ts` and rendered by
+`src/components/chat/blocks`; otherwise the answer text is shown.
 
 ### Backend settings the web app depends on
 
@@ -58,7 +60,7 @@ URLs are normal paths (no `#`). Old `/#/login` style links are redirected.
 | `/home`, `/recent` | Redirect to `/app/home`, `/app/recent` |
 
 Not available yet (no backend): the header's user name (`/web/session` returns only an ID),
-chat history, phone login, CAPTCHA, notifications, language switching, My requests,
+phone login, CAPTCHA, notifications, language switching, My requests,
 Services, Help and the other settings categories. These stay hidden or disabled.
 The Settings profile screen is implemented; GovAI Plus plan management remains disabled.
 
@@ -134,12 +136,14 @@ Source: https://www.figma.com/design/IuwQ09eZ1P5ctrc1vkVgEz/?node-id=613-2372
 ```powershell
 npm run build                                   # TypeScript + production bundle
 npm run lint                                    # Oxlint
+npm run typecheck                               # TypeScript only
+npm test                                        # Vitest: chat runtime, blocks, history
 node scripts/check-auth-state.mjs               # routes, return allowlist
 node scripts/check-login.mjs                    # email/NIC login validation
 node scripts/check-registration.mjs             # registration rules + registration API client
 node scripts/check-recovery.mjs                 # recovery NIC validation
 node scripts/integration/check-profile-api.mjs  # profile fields, CSRF, photos, conflicts
-node scripts/integration/check-chat-api.mjs     # chat client: CSRF, sources, errors
+node scripts/integration/check-chat-api.mjs     # chat client: CSRF, reply validation, errors
 node scripts/integration/check-web-auth-api.mjs # session client transport and errors
 node scripts/integration/check-recovery-api.mjs # recovery client and receipt validation
 node scripts/integration/check-reset-api.mjs    # current reset policy, token handling and client
@@ -149,9 +153,9 @@ node scripts/integration/check-reset-api.mjs    # current reset policy, token ha
 
 The existing `Modify_Code-structure` branch retains its commits and main's real authentication, pathname routing, recovery, and API services. GA-21's presentation was selectively ported: `ChatComposer`, `ChatMessage`, `ConversationView`, `ChatPage` and `styles/chat.css`. Its mock authentication, demo controls, synthetic user, mock services, hash router and full-history request contract were not imported.
 
-`routing/ApplicationRoutes.tsx` owns one local `chat/useConversation.ts` state for Home, Chat and Recent. Home sends into `/app/chat`; Recent links to the current in-tab conversation without claiming saved history. New chat resets it. Logout, identity change, confirmed session failure, public departure and reload clear local messages and cancel pending work. Existing session checking withholds protected UI; a successful same-identity recheck retains the in-memory conversation. The hook calls the destination's unchanged `services/chatApi.ts` with just the newest message. No request/response mapper, new API endpoint, backend setup or auth changes were added by this reconciliation.
+`routing/ApplicationRoutes.tsx` owns one local `chat/useConversation.ts` state for Home, Chat and Recent. Home sends into `/app/chat`. The chat UI runs on Assistant UI's `useExternalStoreRuntime` (`src/chat/assistant`) over that state; saved chats are listed in the Chat history panel and on Recent through one `chat/useConversationList.ts`. New chat resets it. Logout, identity change, confirmed session failure, public departure and reload clear local messages and cancel pending work. Existing session checking withholds protected UI; a successful same-identity recheck retains the in-memory conversation. The hook calls the destination's unchanged `services/chatApi.ts` with just the newest message. No request/response mapper, new API endpoint, backend setup or auth changes were added by this reconciliation.
 
-The UI distinguishes citizen/assistant messages, retains messages on errors, permits explicit retry with a duplicate-processing warning, supports cancellation/Enter/Shift+Enter/IME, follows new messages without forcing readers away from older messages, and preserves the reading anchor when the existing GA-21 header collapses. Sources use the existing service's numbered title/page/optional-HTTPS-URL contract. Missing URLs are plain text. Text is rendered by React, not raw HTML. There is no fallback to simulated answers.
+The UI distinguishes citizen/assistant messages, retains messages on errors, permits explicit retry with a duplicate-processing warning, supports cancellation/Enter/Shift+Enter/IME, follows new messages without forcing readers away from older messages, and preserves the reading anchor when the existing GA-21 header collapses. No sources or citations are shown. Text is rendered by React, not raw HTML. There is no fallback to simulated answers.
 
 Layout, typography, assets, login and account behavior retain main's behavior alongside the pushed GA-21 conversation presentation and the requested shared composer adjustments. Source/UI logic is in `src/chat`, `src/components/chat`, `src/pages/ChatPage.tsx`, and `src/styles/chat.css`; existing authentication code and `src/services` are unchanged. Synthetic chat replies exist only in the explicitly selected development preview under `src/dev`. Fixture-driven browser verification is maintained locally and is outside the proposed shared test set. Neither the preview nor local test responses are a fallback for the authenticated application.
 
@@ -163,7 +167,7 @@ running services and do not demonstrate live integration.
 
 Fixture-driven browser checks are retained locally, outside the proposed shared
 commit. Their coverage includes authentication/recovery navigation, protected routes,
-chat loading/errors/retry/cancellation, source rendering, keyboard/IME handling,
+chat loading/errors/retry/cancellation, keyboard/IME handling,
 composer geometry, scrolling and responsive menu focus. Those checks are not part
 of the shared commands above.
 
@@ -176,7 +180,7 @@ flags unset during frontend-only checks; no services are started by this cleanup
 
 Profile integration is documented in the GA-255 section below; live end-to-end checks remain outstanding.
 
-Limitations: no server-side conversation history, history CRUD, full-transcript context, attachments or voice. Live verification requires available configured services and legitimate test access, and is not part of this frontend-only reconciliation. The destination's existing API/auth behavior is intentionally unchanged; any transport/security improvements belong to the separately paused integration work.
+Limitations: no full-transcript context, attachments or voice. Live verification requires available configured services and legitimate test access, and is not part of this frontend-only reconciliation. The destination's existing API/auth behavior is intentionally unchanged; any transport/security improvements belong to the separately paused integration work.
 
 
 ## Isolated development chat preview
@@ -189,7 +193,7 @@ Only the login form's visible Retry session check button was removed. Automatic 
 
 ### Shared composer sizing and keyboard behavior
 
-`ChatComposer` is reused on Home, authenticated Chat and `/preview/chat?tools=1`. The one-line form is 56px high with 5px padding, centered 44px controls and readable 16px text. It uses width:100%, max-width:850px and automatic horizontal margins; the disclaimer sits directly below on the same centerline. The textarea grows automatically to 160px, then scrolls internally; it has no manual resize handle. Enter submits through the same form handler as Send, Shift+Enter inserts a newline, and composition/native-IME/229 guards prevent unfinished composition from submitting. Empty/whitespace and pending submissions are blocked both at the shared control and conversation-state boundary.
+`AssistantComposer` is reused on Home, authenticated Chat and `/preview/chat?tools=1`. The one-line form is 56px high with 5px padding, centered 44px controls and readable 16px text. It uses width:100%, max-width:850px and automatic horizontal margins; the disclaimer sits directly below on the same centerline. The textarea grows automatically to 160px, then scrolls internally; it has no manual resize handle. Enter submits through the same form handler as Send, Shift+Enter inserts a newline, and composition/native-IME/229 guards prevent unfinished composition from submitting. Empty/whitespace and pending submissions are blocked both at the shared control and conversation-state boundary.
 
 Local browser verification measures sizing, targets, alignment, growth, internal
 scrolling, resize and overflow at widths 1440/768/375/320, plus whitespace,

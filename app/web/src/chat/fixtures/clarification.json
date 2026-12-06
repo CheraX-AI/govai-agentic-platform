@@ -1,0 +1,21 @@
+{
+  "answer": "Which passport service do you mean?",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "clarification",
+      "question": "Which service do you mean?",
+      "options": [
+        {
+          "label": "New passport"
+        },
+        {
+          "label": "Renew a passport"
+        },
+        {
+          "label": "Lost passport"
+        }
+      ]
+    }
+  ]
+}

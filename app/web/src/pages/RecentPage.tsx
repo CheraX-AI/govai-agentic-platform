@@ -1,76 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  deleteConversation, groupByDate, HistoryError, listConversations,
-} from '../services/conversationApi'
+import { useEffect, useState } from 'react'
+import type { ConversationList } from '../chat/useConversationList'
+import { groupByDate } from '../services/conversationApi'
 import type { ConversationSummary } from '../services/conversationApi'
 import '../styles/recent.css'
 
-type Load = { status: 'loading' | 'ready' | 'error'; message?: string; missing?: boolean }
-
-export default function RecentPage({ onNewChat, onSessionRejected }: {
+// The full list of saved chats; it shares its list state with the chat history panel.
+export default function RecentPage({ list, onNewChat }: {
+  list: ConversationList
   onNewChat: () => void
-  onSessionRejected?: () => void
 }) {
-  const [items, setItems] = useState<ConversationSummary[]>([])
-  const [nextOffset, setNextOffset] = useState<number>()
-  const [load, setLoad] = useState<Load>({ status: 'loading' })
-  const [more, setMore] = useState(false)
   const [confirming, setConfirming] = useState<string>()
-  const [removing, setRemoving] = useState<string>()
-  const [notice, setNotice] = useState('')
-  const controller = useRef<AbortController | null>(null)
-  const rejected = useRef(onSessionRejected)
-  useEffect(() => { rejected.current = onSessionRejected }, [onSessionRejected])
-
-  const failed = useCallback((caught: unknown) => {
-    if (caught instanceof HistoryError && caught.kind === 'session') rejected.current?.()
-    return caught instanceof Error ? caught.message : 'Chat history is unavailable. Please try again later.'
-  }, [])
-
-  const fetchPage = useCallback(async (offset: number) => {
-    controller.current?.abort()
-    const current = new AbortController()
-    controller.current = current
-    if (offset === 0) setLoad({ status: 'loading' })
-    else setMore(true)
-    try {
-      const page = await listConversations(current.signal, offset)
-      if (controller.current !== current) return
-      setItems(previous => {
-        const known = new Set(offset === 0 ? [] : previous.map(item => item.id))
-        return [...(offset === 0 ? [] : previous), ...page.conversations.filter(item => !known.has(item.id))]
-      })
-      setNextOffset(page.nextOffset)
-      setLoad({ status: 'ready' })
-    } catch (caught) {
-      if (controller.current !== current || current.signal.aborted) return
-      if (offset === 0) setLoad({ status: 'error', message: failed(caught), missing: caught instanceof HistoryError && caught.kind === 'missing' })
-      else setNotice(failed(caught))
-    } finally {
-      if (controller.current === current) { controller.current = null; setMore(false) }
-    }
-  }, [failed])
-
-  useEffect(() => {
-    // Loading starts after mount, so the first state change is not synchronous within the effect.
-    const timer = setTimeout(() => void fetchPage(0))
-    return () => { clearTimeout(timer); controller.current?.abort() }
-  }, [fetchPage])
+  const { refresh, items, nextOffset, load, more, removing, notice } = list
+  // Opening the page always shows the latest list.
+  useEffect(() => { void refresh() }, [refresh])
 
   async function remove(item: ConversationSummary) {
-    setRemoving(item.id)
-    setNotice('')
-    try {
-      await deleteConversation(item.id, AbortSignal.timeout(15_000))
-      setItems(previous => previous.filter(entry => entry.id !== item.id))
-      setNextOffset(previous => previous === undefined ? undefined : Math.max(0, previous - 1))
-      setNotice(`Deleted “${item.title}”.`)
-    } catch (caught) {
-      setNotice(failed(caught))
-    } finally {
-      setRemoving(undefined)
-      setConfirming(undefined)
-    }
+    await list.remove(item)
+    setConfirming(undefined)
   }
 
   return (
@@ -84,7 +30,7 @@ export default function RecentPage({ onNewChat, onSessionRejected }: {
       </header>
       <p className="recent-notice" role="status">{notice}</p>
 
-      {load.status === 'loading' && (
+      {(load.status === 'loading' || load.status === 'idle') && (
         <ul className="recent-skeleton" aria-label="Loading your chats" aria-busy="true">
           {[0, 1, 2, 3].map(index => <li key={index} />)}
         </ul>
@@ -92,9 +38,9 @@ export default function RecentPage({ onNewChat, onSessionRejected }: {
 
       {load.status === 'error' && (
         <div className="recent-state">
-          <h2>{load.missing ? 'Chat history is coming soon' : 'We couldn’t load your chats'}</h2>
-          <p>{load.missing ? 'Saved chats will appear here once history is enabled on the server.' : load.message}</p>
-          {!load.missing && <button type="button" onClick={() => void fetchPage(0)}>Try again</button>}
+          <h2>{load.kind === 'missing' ? 'Chat history is coming soon' : 'We couldn’t load your chats'}</h2>
+          <p>{load.kind === 'missing' ? 'Saved chats will appear here once history is enabled on the server.' : load.message}</p>
+          {load.kind === 'unavailable' && <button type="button" onClick={() => void refresh()}>Try again</button>}
         </div>
       )}
 
@@ -138,7 +84,7 @@ export default function RecentPage({ onNewChat, onSessionRejected }: {
       ))}
 
       {load.status === 'ready' && nextOffset !== undefined && (
-        <button type="button" className="recent-more" disabled={more} onClick={() => void fetchPage(nextOffset)}>
+        <button type="button" className="recent-more" disabled={more} onClick={list.loadMore}>
           {more ? 'Loading…' : 'Show more chats'}
         </button>
       )}

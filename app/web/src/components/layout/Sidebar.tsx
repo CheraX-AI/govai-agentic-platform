@@ -1,11 +1,14 @@
 import { NavigationItem } from './NavigationItem'
+import { SidebarRecent } from './SidebarRecent'
+import type { RecentChats } from './SidebarRecent'
 import { SidebarAccount } from './SidebarAccount'
 
 export type ApplicationPage =
   | 'home' | 'recent' | 'chat' | 'profile' | 'notifications' | 'notification-settings'
 
-export function Sidebar({ page, onLogout, onNewChat, preview = false }: {
+export function Sidebar({ page, onLogout, onNewChat, recent, preview = false }: {
   preview?: boolean
+  recent?: RecentChats
   page: ApplicationPage
   onLogout: () => void
   onNewChat?: () => void
@@ -30,12 +33,14 @@ export function Sidebar({ page, onLogout, onNewChat, preview = false }: {
           newChat
           active={page === 'home'}
         />
-        <NavigationItem
-          label="Recent chats"
-          icon={page === 'recent' ? 'recent-active' : 'recent'}
-          href="/app/recent"
-          active={page === 'recent'}
-        />
+        {recent ? <SidebarRecent active={page === 'recent'} recent={recent} /> : (
+          <NavigationItem
+            label="Recent chats"
+            icon={page === 'recent' ? 'recent-active' : 'recent'}
+            href="/app/recent"
+            active={page === 'recent'}
+          />
+        )}
         <NavigationItem label="My requests" icon="requests" />
         <NavigationItem label="Services" icon="services" />
         <NavigationItem label="Artifacts" icon="artifacts" />
