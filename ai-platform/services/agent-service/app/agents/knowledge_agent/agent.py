@@ -3,9 +3,11 @@ name its sources.
 """
 
 import logging
+import os
 import re
 from pathlib import Path
 
+from app.agents.knowledge_agent.grounding import validate_grounded_answer
 from app.agents.knowledge_agent.prompts import (
     AVAILABLE_DOCUMENTS_SCOPE,
     PROMPT_VERSION,
@@ -29,7 +31,10 @@ from app.llm.provider import (
     stream_llm,
 )
 from app.llm.safety import checked_output, safety_reply, screen_sources, suspicious_text
-from app.tools.knowledge_rag_client import create_rag_client
+from app.tools.knowledge_rag_client import (
+    KnowledgeServiceConfigError,
+    create_rag_client,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,11 +59,20 @@ ANSWER_MIN_SECONDS = 6
 class KnowledgeAgent:
     """Answers questions from the documents the knowledge service returns."""
 
-    def __init__(self, provider, rag_client, service_scope=AVAILABLE_DOCUMENTS_SCOPE):
+    def __init__(
+        self, provider, rag_client, service_scope=AVAILABLE_DOCUMENTS_SCOPE, grounding_enabled=False
+    ):
 
         self.provider = provider
         self.rag_client = rag_client
         self.service_scope = service_scope
+        if grounding_enabled:
+            settings = getattr(rag_client, "settings", None)
+            if settings is None or settings.max_distance is None:
+                raise KnowledgeServiceConfigError(
+                    "Grounding requires a calibrated retrieval cutoff"
+                )
+        self.grounding_enabled = grounding_enabled
 
     def answer(
         self,
@@ -124,6 +138,8 @@ class KnowledgeAgent:
         # Build the messages and ask the model, labelled for LangSmith
 
         messages = build_rag_messages(question, sources, history, context)
+        if self.grounding_enabled and sources:
+            messages = build_rag_messages(question, sources, history, context, grounded=True)
         with deadline.step("answer"):
             if on_text is None:
                 answer_text = invoke_llm_in_time(
@@ -132,10 +148,27 @@ class KnowledgeAgent:
                     lambda: deadline.remaining() - SAVE_RESERVE_SECONDS,
                     config=build_trace_config(self.service_scope),
                 )
+            elif self.grounding_enabled and sources:
+                answer_text = stream_llm(
+                    self.provider,
+                    messages,
+                    lambda text: None,
+                    config=build_trace_config(self.service_scope),
+                )
             else:
                 answer_text = self.stream_answer(messages, on_text)
 
-        # Citizens are not shown where the answer came from, so drop any document numbers
+        # Structured claims are checked before text or citations leave this agent.
+
+        if self.grounding_enabled and sources:
+            validated = validate_grounded_answer(answer_text, sources)
+            if on_text:
+                on_text(validated.answer)
+            return self.build_answer(
+                validated.answer, validated.sources or None, validated.provenance or None
+            )
+
+        # The legacy path removes document numbers until grounding is enabled.
 
         answer_text = remove_citations(answer_text)
         if not answer_text:
@@ -166,6 +199,8 @@ class KnowledgeAgent:
         if len(question) >= MIN_SEARCH_LENGTH and not accepted:
             return self.build_answer(INSUFFICIENT_KNOWLEDGE_REPLY)
         messages = build_rag_messages(question, accepted, history)
+        if self.grounding_enabled and accepted:
+            messages = build_rag_messages(question, accepted, history, grounded=True)
 
         # Even alternate adapters cannot publish unchecked partial text here.
 
@@ -175,6 +210,13 @@ class KnowledgeAgent:
             lambda text: None,
             config=build_trace_config(self.service_scope),
         )
+        if self.grounding_enabled and accepted:
+            validated = validate_grounded_answer(raw, accepted)
+            if on_text:
+                on_text(validated.answer)
+            return self.build_answer(
+                validated.answer, validated.sources or None, validated.provenance or None
+            )
         answer_text = checked_output(remove_citations(raw))
         if on_text:
             on_text(answer_text)
@@ -199,7 +241,7 @@ class KnowledgeAgent:
 
         return answer_text
 
-    def build_answer(self, answer_text):
+    def build_answer(self, answer_text, sources=None, provenance=None):
 
         # The answer with the scope and prompt version that produced it
 
@@ -207,6 +249,8 @@ class KnowledgeAgent:
             answer=answer_text,
             scope=self.service_scope.scope_id,
             prompt_version=PROMPT_VERSION,
+            sources=sources,
+            provenance=provenance,
         )
 
         return answer
@@ -239,7 +283,12 @@ def create_knowledge_agent(env_file=ENV_FILE):
 
     provider = load_llm_provider(env_file=env_file)
 
-    agent = KnowledgeAgent(provider=provider, rag_client=rag_client)
+    mode = os.environ.get("AGENT_GROUNDING_ENABLED", "false").strip().lower()
+    if mode not in ("true", "false"):
+        raise KnowledgeServiceConfigError("AGENT_GROUNDING_ENABLED must be true or false")
+    agent = KnowledgeAgent(
+        provider=provider, rag_client=rag_client, grounding_enabled=mode == "true"
+    )
 
     return agent
 

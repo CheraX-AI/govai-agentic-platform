@@ -7,7 +7,7 @@ import anyio
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage
 
-from app.api.schemas import to_chat_response
+from app.api.schemas import answer_sources, to_chat_response
 from app.graph.constants import FAILURE_UNAVAILABLE
 from app.llm.safety import checked_output
 
@@ -26,6 +26,7 @@ class StreamState:
         self.text = ""
         self.count = 0
         self.final = None
+        self.knowledge_answer = None
 
     def accept(self, mode, data):
         if mode == "custom":
@@ -48,6 +49,8 @@ class StreamState:
                     continue
                 if not isinstance(update, dict) or update.get("failure") == FAILURE_UNAVAILABLE:
                     raise ValueError("No completed answer")
+                if "knowledge_answer" in update:
+                    self.knowledge_answer = update["knowledge_answer"]
                 if update.get("messages"):
                     self.final = to_chat_response(
                         update["messages"][-1].content, self.conversation_id
@@ -63,6 +66,7 @@ class StreamState:
         ):
             raise ValueError("Invalid completed answer")
         checked_output(final.answer)
+        final.sources = answer_sources({"knowledge_answer": self.knowledge_answer}, final.answer)
         return stream_frame("complete", reply=final.model_dump(exclude_none=True))
 
 

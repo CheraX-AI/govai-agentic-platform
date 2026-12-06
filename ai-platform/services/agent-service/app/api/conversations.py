@@ -18,6 +18,7 @@ from app.api.schemas import (
     TurnItem,
     TurnsPage,
 )
+from app.conversations.citations import saved_sources
 from app.conversations.models import ConversationNotFoundError
 from app.llm.safety import safe_saved_answer
 
@@ -92,12 +93,17 @@ def list_turns(
 
     items = []
     for turn in turns:
-        fields = turn.model_dump(exclude={"turn_id"})
+        fields = turn.model_dump(exclude={"turn_id", "citation_bundle"})
         fields["answer"] = safe_saved_answer(turn.answer, turn.question)
+        fields["sources"] = saved_sources(fields["answer"], turn.citation_bundle)
         items.append(TurnItem(**fields))
 
     page = TurnsPage(turns=items, next_before=next_before)
-    response = json_response(page.model_dump(mode="json"), request_id)
+    payload = page.model_dump(mode="json")
+    for item in payload["turns"]:
+        if item["sources"] is None:
+            del item["sources"]
+    response = json_response(payload, request_id)
 
     return response
 

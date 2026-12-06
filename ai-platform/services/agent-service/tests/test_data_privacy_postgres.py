@@ -1,6 +1,7 @@
 """GA-219 acceptance against a marked, disposable PostgreSQL test cluster only."""
 
 import os
+import runpy
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,19 +56,11 @@ def database():
             "NOCREATEROLE NOREPLICATION NOBYPASSRLS"
         )
         admin.execute(
-            sql.SQL("CREATE DATABASE {} OWNER govai_agent_owner").format(
-                sql.Identifier(name)
-            )
+            sql.SQL("CREATE DATABASE {} OWNER govai_agent_owner").format(sql.Identifier(name))
         )
+        admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
         admin.execute(
-            sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(
-                sql.Identifier(name)
-            )
-        )
-        admin.execute(
-            sql.SQL("GRANT CONNECT ON DATABASE {} TO govai_agent_app").format(
-                sql.Identifier(name)
-            )
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO govai_agent_app").format(sql.Identifier(name))
         )
     owner_url = f"postgresql://govai_agent_owner@privacy-postgres:5432/{name}"
     app_url = f"postgresql://govai_agent_app@privacy-postgres:5432/{name}"
@@ -83,9 +76,7 @@ def database():
 
 @pytest.fixture
 def owner(database):
-    with psycopg.connect(
-        database.owner_url, autocommit=True, row_factory=dict_row
-    ) as connection:
+    with psycopg.connect(database.owner_url, autocommit=True, row_factory=dict_row) as connection:
         connection.execute("TRUNCATE conversations CASCADE")
         connection.execute("TRUNCATE checkpoint_writes, checkpoint_blobs, checkpoints")
         yield connection
@@ -131,7 +122,9 @@ def answer(service):
 
 
 def assert_no_original(value):
+
     # Original encrypted source turns are checked separately by decrypting them.
+
     assert all(item not in str(value) for item in PERSONAL.split())
 
 
@@ -141,6 +134,79 @@ def age(owner, conversation_id):
         "WHERE id = %s",
         (conversation_id,),
     )
+
+
+def citation_answer(conversations):
+    from test_citation_persistence import grounded
+
+    result, bundle = grounded()
+    started = conversations.start("synthetic-owner", None, "Synthetic citation question?")
+    conversations.complete(started, result.answer, citation_bundle=bundle)
+    return started, result, bundle
+
+
+def test_citations_are_encrypted_atomic_owner_scoped_and_replayable(conversations, owner):
+    started, result, bundle = citation_answer(conversations)
+    row = owner.execute(
+        "SELECT status, answer_ciphertext, citations_ciphertext FROM conversation_turns "
+        "WHERE turn_id = %s",
+        (started.turn_id,),
+    ).fetchone()
+    assert row["status"] == "completed"
+    sealed = bytes(row["citations_ciphertext"])
+    assert bundle.references[0].document_id.encode() not in sealed
+    assert bundle.references[0].title.encode() not in sealed
+    turns, _ = conversations.turns("synthetic-owner", started.conversation_id, None, 20)
+    assert turns[0].answer == result.answer
+    assert turns[0].citation_bundle == bundle
+    replay = conversations.start(
+        "synthetic-owner", started.conversation_id, "Synthetic citation question?"
+    )
+    assert replay.replayed_citations == bundle
+    with pytest.raises(ConversationNotFoundError):
+        conversations.turns("different-owner", started.conversation_id, None, 20)
+
+    # Reapplying owner setup must preserve saved snapshots and runtime grants.
+
+    owner.execute(Path("scripts/memory_tables.sql").read_text(encoding="utf-8"))
+    assert (
+        conversations.turns("synthetic-owner", started.conversation_id, None, 20)[0][
+            0
+        ].citation_bundle
+        == bundle
+    )
+
+
+def test_citation_ciphertext_swaps_fail_without_losing_the_answer(conversations, owner):
+    first, result, _ = citation_answer(conversations)
+    second, _, _ = citation_answer(conversations)
+    owner.execute(
+        "UPDATE conversation_turns SET citations_ciphertext = "
+        "(SELECT citations_ciphertext FROM conversation_turns WHERE turn_id = %s) "
+        "WHERE turn_id = %s",
+        (first.turn_id, second.turn_id),
+    )
+    turns, _ = conversations.turns("synthetic-owner", second.conversation_id, None, 20)
+    assert turns[0].answer == result.answer
+    assert turns[0].citation_bundle is None
+
+
+def test_key_rotation_reseals_citation_snapshots_and_keeps_their_provenance(conversations, owner):
+    started, result, bundle = citation_answer(conversations)
+    rotation = runpy.run_path("scripts/reencrypt_memory.py")
+    new_ring = KeyRing(2, {1: KEY, 2: b"n" * 32})
+    assert rotation["reseal_turns"](owner, new_ring) == 1
+    assert rotation["reseal_titles"](owner, new_ring) == 1
+    assert rotation["count_old"](owner, 2) == 0
+    row = owner.execute(
+        "SELECT citations_ciphertext FROM conversation_turns WHERE turn_id = %s",
+        (started.turn_id,),
+    ).fetchone()
+    assert bytes(row["citations_ciphertext"])[0] == 2
+    conversations.store.ring = new_ring
+    turns, _ = conversations.turns("synthetic-owner", started.conversation_id, None, 20)
+    assert turns[0].answer == result.answer
+    assert turns[0].citation_bundle == bundle
 
 
 def row_count(owner, table, conversation_id):
@@ -164,17 +230,11 @@ def test_source_is_encrypted_and_derived_checkpoint_is_masked(owner, conversatio
     raw = owner.execute("SELECT * FROM conversation_turns").fetchall()
     assert_no_original(raw)
     for table in TABLES:
-        rows = owner.execute(
-            sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))
-        ).fetchall()
+        rows = owner.execute(sql.SQL("SELECT * FROM {}").format(sql.Identifier(table))).fetchall()
         assert_no_original(rows)
         if table != "checkpoints":
-            assert all(
-                row["type"] == "empty" or "+aesgcm-k1" in row["type"] for row in rows
-            )
-    checkpoint = conversations.checkpointer.get_tuple(
-        {"configurable": {"thread_id": cid}}
-    )
+            assert all(row["type"] == "empty" or "+aesgcm-k1" in row["type"] for row in rows)
+    checkpoint = conversations.checkpointer.get_tuple({"configurable": {"thread_id": cid}})
     assert_no_original(checkpoint.checkpoint["channel_values"])
     assert "[NIC]" in str(checkpoint.checkpoint["channel_values"])
     assert "private_question" not in checkpoint.metadata
@@ -194,9 +254,7 @@ def test_another_citizen_cannot_read_delete_or_replace_memory(owner, conversatio
     assert row_count(owner, "checkpoints", cid) > 0
 
 
-def test_plaintext_legacy_blob_is_discarded_and_source_turns_restore(
-    owner, conversations, caplog
-):
+def test_plaintext_legacy_blob_is_discarded_and_source_turns_restore(owner, conversations, caplog):
     cid = answer(conversations)
     changed = owner.execute(
         "UPDATE checkpoint_blobs SET type = 'json', blob = %s "
@@ -242,32 +300,23 @@ def test_legacy_inline_state_is_rebuilt_and_owner_cleanup_preserves_sources(
 def test_runtime_cannot_rewrite_encrypted_questions_or_create_tables(database, owner):
     with psycopg.connect(database.app_url, autocommit=True) as runtime:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
-            runtime.execute(
-                "UPDATE conversation_turns SET question_ciphertext = 'x'::bytea"
-            )
+            runtime.execute("UPDATE conversation_turns SET question_ciphertext = 'x'::bytea")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             runtime.execute("CREATE TABLE unauthorized_table (value text)")
 
 
-def test_retention_dry_run_then_removes_source_and_all_derived_rows(
-    owner, conversations
-):
+def test_retention_dry_run_then_removes_source_and_all_derived_rows(owner, conversations):
     cid = answer(conversations)
     age(owner, cid)
     assert prune_batch(owner, 30) == 1
     assert row_count(owner, "conversations", cid) == 1
     assert prune_batch(owner, 30, apply=True) == 1
     assert row_count(owner, "conversations", cid) == 0
-    assert (
-        owner.execute("SELECT count(*) AS n FROM conversation_turns").fetchone()["n"]
-        == 0
-    )
+    assert owner.execute("SELECT count(*) AS n FROM conversation_turns").fetchone()["n"] == 0
     assert all(row_count(owner, table, cid) == 0 for table in TABLES)
 
 
-def test_retention_skips_active_and_locked_conversations(
-    database, owner, conversations
-):
+def test_retention_skips_active_and_locked_conversations(database, owner, conversations):
     pending = conversations.start("synthetic-owner", None, PERSONAL)
     age(owner, pending.conversation_id)
     assert prune_batch(owner, 30, apply=True) == 0

@@ -1,15 +1,17 @@
-"""Re-seal stored questions, answers, contexts and titles that still use an old key, so that key can be removed.
+"""Re-seal stored questions, answers, contexts and titles that still use an old key, so that key
+can be removed.
 
 Usage (from the agent-service folder), after AGENT_MEMORY_DATA_KEY / _KEY_ID in .env name the
 new key and AGENT_MEMORY_OLD_DATA_KEYS still holds the old one:
 
-    $env:AGENT_MEMORY_OWNER_DATABASE_URL = "postgres://govai_agent_owner:<password>@127.0.0.1:5432/govai_agent?sslmode=disable"
-    python scripts/reencrypt_memory.py
+$env:AGENT_MEMORY_OWNER_DATABASE_URL =
+"postgres://govai_agent_owner:<password>@127.0.0.1:5432/govai_agent?sslmode=disable" python
+scripts/reencrypt_memory.py
 
-The owner login is needed because the runtime login may not rewrite questions. Safe to
-run again; when it reports 0 values left, remove the old key from .env. Checkpoints are
-not re-sealed: those on an old key are deleted, and the next question rebuilds them from
-the conversation turns.
+The owner login is needed because the runtime login may not rewrite questions. Safe to run
+again; when it reports 0 values left, remove the old key from .env. Checkpoints are not
+re-sealed: those on an old key are deleted, and the next question rebuilds them from the
+conversation turns.
 
 Exit codes: 0 done, 1 failed, 2 the owner URL or the memory settings are missing.
 """
@@ -19,6 +21,7 @@ import sys
 from pathlib import Path
 
 # Running "python scripts/reencrypt_memory.py" puts only scripts/ on the path, so add agent-service/
+
 SERVICE_ROOT = Path(__file__).resolve().parent.parent
 if str(SERVICE_ROOT) not in sys.path:
     sys.path.insert(0, str(SERVICE_ROOT))
@@ -42,6 +45,7 @@ BATCH_SIZE = 500
 def main():
 
     # The owner login, from the environment only; the keys come from .env
+
     owner_url = os.environ.get(OWNER_URL_VARIABLE, "").strip()
     try:
         settings = load_memory_settings()
@@ -56,7 +60,9 @@ def main():
     ring = build_key_ring(settings)
 
     try:
-        with psycopg.connect(owner_url, connect_timeout=5, row_factory=dict_row, autocommit=True) as connection:
+        with psycopg.connect(
+            owner_url, connect_timeout=5, row_factory=dict_row, autocommit=True
+        ) as connection:
             turns = reseal_turns(connection, ring)
             titles = reseal_titles(connection, ring)
             checkpoints = forget_old_checkpoints(connection, ring.current_id)
@@ -67,11 +73,15 @@ def main():
         return EXIT_FAILED
 
     except MemoryDataError:
-        print("A stored value cannot be decrypted with any key in the ring; add its old key to AGENT_MEMORY_OLD_DATA_KEYS.")
+        print(
+            "A stored value cannot be decrypted with any key in the ring; add its old key to "
+            "AGENT_MEMORY_OLD_DATA_KEYS."
+        )
         return EXIT_FAILED
 
     print(
-        f"Re-sealed {turns} turns and {titles} titles with key {ring.current_id}, deleted {checkpoints} "
+        f"Re-sealed {turns} turns and {titles} titles with key {ring.current_id}, "
+        f"deleted {checkpoints} "
         f"conversations' checkpoints on an old key; {left} values still use an old key."
     )
 
@@ -81,27 +91,52 @@ def main():
 def reseal_turns(connection, ring):
 
     # Turns where the question, the answer or the context still starts with another key ID
+
     total = 0
     while True:
         rows = connection.execute(
-            "SELECT turn_id::text AS turn_id, conversation_id::text AS conversation_id, question_ciphertext, "
-            "answer_ciphertext, context_ciphertext FROM conversation_turns WHERE get_byte(question_ciphertext, 0) <> %s "
-            "OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> %s) "
-            "OR (context_ciphertext IS NOT NULL AND get_byte(context_ciphertext, 0) <> %s) LIMIT %s",
-            (ring.current_id, ring.current_id, ring.current_id, BATCH_SIZE),
+            (
+                "SELECT turn_id::text AS turn_id, conversation_id::text AS conversation_id, "
+                "question_ciphertext, answer_ciphertext, context_ciphertext, "
+                "citations_ciphertext FROM conversation_turns WHERE "
+                "get_byte(question_ciphertext, 0) <> %s OR (answer_ciphertext IS NOT NULL AND "
+                "get_byte(answer_ciphertext, 0) <> %s) OR (context_ciphertext IS NOT NULL AND "
+                "get_byte(context_ciphertext, 0) <> %s) OR (citations_ciphertext IS NOT NULL AND "
+                "get_byte(citations_ciphertext, 0) <> %s) LIMIT %s"
+            ),
+            (ring.current_id, ring.current_id, ring.current_id, ring.current_id, BATCH_SIZE),
         ).fetchall()
         if not rows:
             return total
 
         for row in rows:
-            question = reseal(ring, row["question_ciphertext"], field_aad(row["conversation_id"], row["turn_id"], "question"))
-            answer = reseal(ring, row["answer_ciphertext"], field_aad(row["conversation_id"], row["turn_id"], "answer"))
-            context = reseal(ring, row["context_ciphertext"], field_aad(row["conversation_id"], row["turn_id"], "context"))
+            question = reseal(
+                ring,
+                row["question_ciphertext"],
+                field_aad(row["conversation_id"], row["turn_id"], "question"),
+            )
+            answer = reseal(
+                ring,
+                row["answer_ciphertext"],
+                field_aad(row["conversation_id"], row["turn_id"], "answer"),
+            )
+            context = reseal(
+                ring,
+                row["context_ciphertext"],
+                field_aad(row["conversation_id"], row["turn_id"], "context"),
+            )
+            citations = reseal(
+                ring,
+                row["citations_ciphertext"],
+                field_aad(row["conversation_id"], row["turn_id"], "citations"),
+            )
 
             connection.execute(
-                "UPDATE conversation_turns SET question_ciphertext = %s, answer_ciphertext = %s, context_ciphertext = %s "
-                "WHERE turn_id = %s",
-                (question, answer, context, row["turn_id"]),
+                (
+                    "UPDATE conversation_turns SET question_ciphertext = %s, answer_ciphertext = "
+                    "%s, context_ciphertext = %s, citations_ciphertext = %s WHERE turn_id = %s"
+                ),
+                (question, answer, context, citations, row["turn_id"]),
             )
 
         total += len(rows)
@@ -110,6 +145,7 @@ def reseal_turns(connection, ring):
 def reseal(ring, sealed, aad):
 
     # A missing value stays missing
+
     if sealed is None:
         return None
 
@@ -133,14 +169,18 @@ def reseal_titles(connection, ring):
         for row in rows:
             aad = field_aad(row["id"], "title")
             title = ring.seal(ring.unseal(row["title_ciphertext"], aad), aad)
-            connection.execute("UPDATE conversations SET title_ciphertext = %s WHERE id = %s", (title, row["id"]))
+            connection.execute(
+                "UPDATE conversations SET title_ciphertext = %s WHERE id = %s", (title, row["id"])
+            )
 
         total += len(rows)
 
 
 def forget_old_checkpoints(connection, current_id):
 
-    # Checkpoint values record their key in the type, e.g. "msgpack+aesgcm-k1"; "empty" holds no value
+    # Checkpoint values record their key in the type, e.g. "msgpack+aesgcm-k1"; "empty" holds no
+    # value
+
     current_type = f"%+{CIPHER_PREFIX}{current_id}"
 
     with connection.transaction():
@@ -163,11 +203,15 @@ def forget_old_checkpoints(connection, current_id):
 def count_old(connection, current_id):
 
     row = connection.execute(
-        "SELECT (SELECT count(*) FROM conversation_turns WHERE get_byte(question_ciphertext, 0) <> %s "
-        "OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> %s) "
-        "OR (context_ciphertext IS NOT NULL AND get_byte(context_ciphertext, 0) <> %s)) "
-        "+ (SELECT count(*) FROM conversations WHERE title_ciphertext IS NOT NULL AND get_byte(title_ciphertext, 0) <> %s) AS left",
-        (current_id, current_id, current_id, current_id),
+        (
+            "SELECT (SELECT count(*) FROM conversation_turns WHERE get_byte(question_ciphertext, "
+            "0) <> %s OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> "
+            "%s) OR (context_ciphertext IS NOT NULL AND get_byte(context_ciphertext, 0) <> %s) "
+            "OR (citations_ciphertext IS NOT NULL AND get_byte(citations_ciphertext, 0) <> %s)) "
+            "+ (SELECT count(*) FROM conversations WHERE title_ciphertext IS NOT NULL AND "
+            "get_byte(title_ciphertext, 0) <> %s) AS left"
+        ),
+        (current_id, current_id, current_id, current_id, current_id),
     ).fetchone()
 
     return row["left"]

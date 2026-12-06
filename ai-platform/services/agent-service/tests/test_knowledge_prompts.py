@@ -76,7 +76,7 @@ def test_system_prompt_keeps_every_policy(policy):
 
 def test_prompt_version_is_set():
 
-    assert PROMPT_VERSION == "v12"
+    assert PROMPT_VERSION == "v13"
 
 
 # Conversation context

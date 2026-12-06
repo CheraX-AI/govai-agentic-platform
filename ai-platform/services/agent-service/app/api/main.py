@@ -20,10 +20,11 @@ from app.api.responses import (
     read_request_id,
     unavailable,
 )
-from app.api.schemas import ChatRequest, ChatResponse, to_chat_response
+from app.api.schemas import ChatRequest, ChatResponse, answer_sources, to_chat_response
 from app.api.streaming import STREAM_MEDIA, CancellableStreamingResponse, astream_answer
 from app.context.extractor import create_context_extractor
 from app.context.summarizer import create_summarizer
+from app.conversations.citations import make_citation_bundle, saved_sources
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
@@ -275,9 +276,11 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
     # A quick repeat of an answered question gets the stored answer; the model is not asked again
 
     if started.replayed_answer is not None:
+        answer = safe_saved_answer(started.replayed_answer, body.message)
         reply = ChatResponse(
-            answer=safe_saved_answer(started.replayed_answer, body.message),
+            answer=answer,
             conversation_id=started.conversation_id,
+            sources=saved_sources(answer, getattr(started, "replayed_citations", None)),
         )
         response = json_response(reply.model_dump(exclude_none=True), request_id)
         return response
@@ -310,7 +313,16 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
             # waiting, so a retry replays it
 
             with deadline.step("save"):
-                conversations.complete(started, reply.answer, result.get("context"))
+                knowledge = result.get("knowledge_answer") or {}
+                bundle = make_citation_bundle(reply.answer, knowledge.get("provenance"))
+                if reply.sources and bundle is None:
+                    raise ValueError("Source references require saved provenance")
+                if bundle is None:
+                    conversations.complete(started, reply.answer, result.get("context"))
+                else:
+                    conversations.complete(
+                        started, reply.answer, result.get("context"), citation_bundle=bundle
+                    )
         except Exception as error:  # noqa: BLE001
 
             # Public boundary: return only the fixed service error.
@@ -363,7 +375,8 @@ def build_reply(result, conversation_id, request_id):
 
         # An answer, or advice on how to ask (an empty or too long question)
 
-        reply = to_chat_response(checked_output(reply_text(result)), conversation_id)
+        text = checked_output(reply_text(result))
+        reply = to_chat_response(text, conversation_id, answer_sources(result, text))
 
     except (ValueError, UnsafeOutputError) as error:
 

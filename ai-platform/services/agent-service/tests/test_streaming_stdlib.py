@@ -121,6 +121,7 @@ class StreamingAlgorithms(unittest.TestCase):
             {
                 "FAILURE_UNAVAILABLE": "unavailable",
                 "checked_output": lambda text: text,
+                "answer_sources": lambda result, answer: None,
                 "json": json,
                 "HumanMessage": lambda **kw: SimpleNamespace(**kw),
                 "to_chat_response": lambda answer, id: SimpleNamespace(

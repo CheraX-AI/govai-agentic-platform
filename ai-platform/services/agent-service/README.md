@@ -39,6 +39,7 @@ agent-service/
 │   │   └── summarizer.py           # Summarizer: folds older turns into the conversation summary, five at a time
 │   ├── conversations/
 │   │   ├── models.py               # Conversation, turn and start types; not-found and busy errors
+│   │   ├── citations.py            # Encrypted snapshot shape and historical reference labels
 │   │   ├── rules.py                # Turn rules: busy, reopen, replay, title
 │   │   ├── service.py              # ConversationService: start/finish turns, keep memory in step, history, delete
 │   │   ├── retention.py            # Owner-run retention and legacy checkpoint cleanup
@@ -52,8 +53,9 @@ agent-service/
 │   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize
 │   ├── agents/
 │   │   └── knowledge_agent/
-│   │       ├── agent.py            # KnowledgeAgent: retrieve, prompt, LLM, remove [n] markers
+│   │       ├── agent.py            # KnowledgeAgent: retrieve, generate and validate the answer
 │   │       ├── relevance.py        # Recheck a calibrated distance and evidence metadata
+│   │       ├── grounding.py        # Opt-in structured claims and server-built citations
 │   │       ├── schemas.py          # KnowledgeSource, ServiceScope, KnowledgeAnswer
 │   │       ├── prompts.py          # Builds the chat messages from SYSTEM_PROMPT, the documents and the chat; LangSmith run config
 │   │       ├── system_prompt.py    # SYSTEM_PROMPT: the only instruction that shapes the chat reply

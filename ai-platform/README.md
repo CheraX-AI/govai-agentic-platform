@@ -344,7 +344,7 @@ now keeps fixed application policy in the system message and puts reference data
 in a separate user message. Source titles, passages and summaries cannot create
 new system/developer messages. Earlier history accepts only human and assistant
 text; replayed tool calls, extra metadata and other message roles are discarded.
-The prompt version is `v12` because the provider message layout changed.
+The prompt version is `v13`, including the optional GA-222 answer contract.
 
 `agent-service/app/llm/safety.py` contains bounded local screening rules shared by
 the graph and standalone Knowledge Agent. The input-safety node runs before
@@ -473,6 +473,7 @@ provider latency. Report median and slower-request timings rather than using
 flaky wall-clock assertions in unit tests. A required safety check must not be
 bypassed to meet a latency target.
 
+
 ## GA-221: English retrieval relevance preparation
 
 The inspected collection configuration uses cosine distance: lower is closer;
@@ -544,3 +545,134 @@ Pending: team review of expected passages and approved corpus, integration with
 `feat/knowledge-azure-embeddings`, new-collection measurements, cutoff calibration,
 held-out evaluation and deployment acceptance. Sinhala/Tamil relevance evaluation
 is deferred to Sprint 3. No VM, private configuration or paid API was used here.
+
+
+## GA-222: opt-in extractive grounding checks
+
+This is a conservative local implementation, not completed production acceptance.
+`AGENT_GROUNDING_ENABLED` defaults to `false`; only `true` or `false` is accepted.
+Enabling it requires the GA-221 configured retrieval cutoff. No environment values
+or deployed services were changed. Legacy answers retain their existing behavior
+while the feature is off, so these checks must not be described as already
+protecting every production answer.
+
+When enabled, the Knowledge Agent requests internal JSON claims with passage text
+and retrieved chunk IDs. Fixed trusted instructions describe the contract; actual
+chunk IDs stay in the lower-trust evidence channel. Duplicate/unknown JSON fields,
+fabricated IDs, missing references, repeated source identities and unsupported
+claims produce the existing insufficient-information reply. The prompt version is
+`v13`. No second LLM call or external grounding service is added.
+
+The first validator requires each claim to match an entire retrieved passage,
+allowing whitespace differences only. This retains nearby conditions and negation
+and prevents an invented fee, date or contact from passing merely because it cites
+a real source. It does **not** support natural-language paraphrase verification.
+When enabled, answers are extractive source passages with numeric citations, which
+changes the normal generative answering style. Review that behavior before rollout.
+
+Evidence must carry `publication_status=published`, a document/revision ID, title,
+positive PDF page and `verification_status=reviewed`. Review status comes from the
+trusted knowledge-service record, never from an LLM `verified` flag. The retriever
+passes optional `document_date`, `valid_until` and `verification_status` metadata
+through without creating review approvals or guessing dates. Expired, malformed,
+future-dated or explicitly conflicting/stale evidence falls back. Missing document
+dates are flagged in the displayed answer, not interpreted as current approval.
+The existing ingestion pipeline does not yet establish these review fields for all
+records; the corpus owners must define and populate the approved review workflow.
+
+The server builds public source numbers, titles and pages from the actual matched
+records. The agent API and NDJSON completion return those existing chat-contract
+fields; model-supplied titles, page numbers or URLs are not accepted. Citations are
+attached only to the exact matching final reply, never a previous reply. Provider
+JSON and unchecked partial text are not streamed to the client. Rejected drafts
+release only the safe fallback; failed/truncated providers retain GA-220's errors.
+
+Active content and arbitrary destinations are rejected even if copied from a
+passage. Map, contact, form and official-link actions remain pending GA-289's
+independent record resolver. No action becomes trusted from an ID or a boolean.
+The current conflict check catches explicit conflict metadata and differing simple
+LKR/Rs fee sets across claims. It is intentionally conservative and can reject
+legitimate different fee types; it is not comprehensive semantic conflict detection.
+
+Local checks, from `ai-platform/services/agent-service`:
+
+```text
+python -m pytest tests/test_grounding.py
+python -m pytest tests/test_api.py tests/test_streaming.py tests/test_output_safety.py
+```
+
+Tests use synthetic records and intercepted real SDK serialization, including sync,
+async and streamed responses. They cover fabricated references, changed values,
+missing provenance, whole-passage/negation preservation, stale metadata, unsafe
+content and destination rejection, source-number mapping and late-release behavior.
+No actual model resistance or production latency is certified by these tests.
+
+Pending acceptance: reviewed source metadata and freshness ownership, semantic
+paraphrase/claim coverage and broader conflict evaluation, live model contract
+compliance, GA-221 calibration, GA-289 integration, and end-to-end browser rendering.
+Encrypted citation snapshots now accompany newly saved grounded answers (see
+below). Historical references are explicitly labelled as not reverified; they do
+not establish current document approval or freshness. Sinhala/Tamil evaluation remains Sprint 3 work. This mode stays
+off until the remaining data/contract and product decisions are reviewed.
+
+
+### Saved citation snapshots and history
+
+`agent-service/app/conversations/citations.py` defines a bounded, versioned snapshot.
+It binds citation metadata to the exact saved answer using SHA-256. Each reference
+retains its source chunk ID, content-based document revision ID, passage hash,
+title, page and available dates. The snapshot also records when validation happened.
+It does not retain a second copy of the passage or an LLM/provider response.
+
+`citations_ciphertext` is a nullable field on `conversation_turns`, capped at 16 KiB
+before encryption. The existing AES-256-GCM key ring encrypts it with distinct
+conversation/turn/field associated data. Answer, context and citation ciphertext
+are saved by one transaction guarded by pending status and attempt number. A stale
+attempt cannot save a new snapshot. A ciphertext copied to another conversation or
+turn cannot be decrypted; a snapshot with a different answer hash cannot be used.
+The runtime grants are extended only to update this field alongside its answer.
+
+Replay and history return source numbers, titles and pages only. Private IDs,
+hashes, dates and validation records are not serialized to public history. Source
+titles are prefixed `Saved reference (not reverified):` to distinguish the historical
+snapshot from current review. No retrieval/model call or silent live reapproval is
+made during replay. Old NULL snapshots stay absent; no migration invents citations.
+Unreadable or mismatched citation data is omitted while a readable answer remains
+available. Current output checks still apply, and changed fallback text cannot
+inherit citations from the old answer. Source records are not promoted into trusted
+system instructions when conversation memory is restored.
+
+Conversation deletion and retention already delete the containing turn, so they
+remove snapshots too. The existing `scripts/reencrypt_memory.py` now selects,
+reseals and counts citation ciphertext with the other encrypted fields. Keep old
+keys until the updated utility reports no old-key values; an older utility does
+not know about this column.
+
+Deployment sequence (not performed on the VM):
+
+1. Take the team's normal database backup.
+2. The database owner runs the existing `python scripts/setup_memory_tables.py`
+   against the intended agent database, using privately configured owner access.
+   Its additive, idempotent SQL adds the nullable column and narrow runtime grant.
+3. Deploy the updated agent only after setup; startup checks the new column even
+   when grounding is off, because history and turn queries include it.
+4. Check a new grounded answer, retry, owner history and cross-owner denial with
+   the approved deployment test account. Current-source revalidation is separate.
+
+Rollback may keep the additive column and data while restoring an older binary;
+that binary will not return these references. Do not drop the column or retire
+old encryption keys as a routine rollback. Backups require the corresponding key
+ring to recover encrypted snapshots. No existing ciphertext is rewritten by setup.
+
+Local acceptance uses the existing disposable-only runner:
+
+```text
+python -m pytest tests/test_citation_persistence.py
+python scripts/check_privacy_postgres.py --image govai-ci-agent-check:local
+```
+
+The database runner checks a fresh marked PostgreSQL cluster on an internal local
+Docker network, with no published ports or shared database URL. Its generated test
+containers/network are removed afterward. Tests cover actual SQL schema/grants,
+atomic answer/snapshot persistence, ownership, replay, per-turn ciphertext binding,
+idempotent setup and key rotation. These local results are not VM rollout evidence.
