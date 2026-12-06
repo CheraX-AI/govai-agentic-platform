@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Screen } from '../components/Screen';
+import { Screen } from '../components/layout/Screen';
 import { layout, typography } from '../layout';
 
 export const welcomeAssets = {

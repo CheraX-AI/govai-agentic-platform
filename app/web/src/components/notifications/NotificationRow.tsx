@@ -1,4 +1,4 @@
-import { Icon } from '../Icon'
+import { Icon } from '../ui/Icon'
 import { relativeTime } from '../../notifications/presentation'
 import type { CitizenNotification } from '../../notifications/types'
 

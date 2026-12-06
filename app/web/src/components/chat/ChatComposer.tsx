@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Icon } from '../Icon'
+import { Icon } from '../ui/Icon'
 import type { Conversation } from '../../chat/useConversation'
 
 // Shared by Home, authenticated Chat and the isolated development preview.

@@ -4,9 +4,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useCitizenProfile } from '../auth/useCitizenProfile';
 import type { ProfileApi } from '../services/profileApi';
-import { PersonalInformationForm } from '../components/PersonalInformationForm';
-import { ProfilePhotoCard } from '../components/ProfilePhotoCard';
-import { ChatBottomNavigation } from '../components/ChatBottomNavigation';
+import { PersonalInformationForm } from '../components/profile/PersonalInformationForm';
+import { ProfilePhotoCard } from '../components/profile/ProfilePhotoCard';
+import { ChatBottomNavigation } from '../components/chat/ChatBottomNavigation';
 import { layout } from '../layout';
 
 const navigationAssets = {

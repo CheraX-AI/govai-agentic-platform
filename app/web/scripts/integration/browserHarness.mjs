@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
-export const webRoot = fileURLToPath(new URL('../../', import.meta.url))
+export const webRoot = fileURLToPath(new URL('../..', import.meta.url))
 export const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 export const origin = process.env.GOVAI_WEB_TEST_URL || 'https://localhost:5173'
 if (new URL(origin).protocol !== 'https:') throw Error('Browser checks require HTTPS.')

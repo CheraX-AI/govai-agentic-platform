@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { AuthLayout } from '../components/auth/AuthLayout'
-import { PasswordField } from '../components/PasswordField'
-import { Button } from '../components/Button'
-import { StatusMessage } from '../components/StatusMessage'
+import { PasswordField } from '../components/ui/PasswordField'
+import { Button } from '../components/ui/Button'
+import { StatusMessage } from '../components/ui/StatusMessage'
 import { resetPassword, validateResetPasswords } from '../services/recoveryApi'
 
 export default function ResetPasswordPage({ token, onComplete }: { token: string; onComplete: () => void }) {

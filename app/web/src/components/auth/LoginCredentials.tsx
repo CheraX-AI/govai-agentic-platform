@@ -1,5 +1,5 @@
-import { InputField } from '../InputField'
-import { PasswordField } from '../PasswordField'
+import { InputField } from '../ui/InputField'
+import { PasswordField } from '../ui/PasswordField'
 
 type Props = {
   identifier: string

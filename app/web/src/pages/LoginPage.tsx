@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Icon } from '../components/Icon'
+import { Icon } from '../components/ui/Icon'
 import { AuthLayout } from '../components/auth/AuthLayout'
-import { Button } from '../components/Button'
+import { Button } from '../components/ui/Button'
 import { LoginCredentials } from '../components/auth/LoginCredentials'
-import { StatusMessage } from '../components/StatusMessage'
+import { StatusMessage } from '../components/ui/StatusMessage'
 import { validateNicEmailLogin } from '../validation/loginValidation'
 import { useAuth } from '../auth/AuthContext'
 

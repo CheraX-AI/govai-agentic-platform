@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Icon } from '../Icon'
+import { Icon } from '../ui/Icon'
 import { NotificationBell } from '../notifications/NotificationBell'
 
 // Reuse main's bottom-left account row and activate its notification control.

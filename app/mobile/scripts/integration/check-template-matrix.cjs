@@ -32,7 +32,7 @@ function flatten(node,result=[]) {
 }
 const style=value=>Array.isArray(value)?Object.assign({},...value.map(style)):value&&typeof value==='object'?value:{};
 const {parsePresentation,responseCopyText}=load('services/messageTemplates');
-const {MessageTemplateRenderer}=load('components/MessageTemplateRenderer');
+const {MessageTemplateRenderer}=load('components/chat/MessageTemplateRenderer');
 const matrix=JSON.parse(fs.readFileSync(path.join(__dirname,'template-matrix.fixture.json'),'utf8'));
 for(const fixture of matrix.cases){
   states=[];cursor=0;

@@ -1,4 +1,4 @@
-import { CheckEmailContent } from '../components/CheckEmailContent';
+import { CheckEmailContent } from '../components/auth/CheckEmailContent';
 
 type Props = { onBack: () => void; onDifferentNic: () => void; onLogin: () => void; onExit: () => void };
 export function CheckEmailPreviewScreen({ onBack, onDifferentNic, onLogin }: Props) {

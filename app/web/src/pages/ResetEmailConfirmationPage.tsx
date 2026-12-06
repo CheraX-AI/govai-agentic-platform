@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AuthLayout } from '../components/auth/AuthLayout'
-import { StatusMessage } from '../components/StatusMessage'
+import { StatusMessage } from '../components/ui/StatusMessage'
 import { requestRecovery } from '../services/recoveryApi'
 import type { RecoveryReceipt } from '../services/recoveryApi'
 import '../styles/recovery.css'

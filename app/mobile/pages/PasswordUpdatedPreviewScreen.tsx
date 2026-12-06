@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { Screen } from '../components/Screen';
+import { Screen } from '../components/layout/Screen';
 import { layout, typography } from '../layout';
 import { loginAssets } from './LoginScreen';
 import { registerAssets } from './RegisterScreen';

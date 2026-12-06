@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Screen } from '../components/Screen';
+import { Screen } from '../components/layout/Screen';
 import { layout, typography } from '../layout';
 
 export const loginAssets = {

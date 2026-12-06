@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Icon } from '../components/Icon'
+import { Icon } from '../components/ui/Icon'
 import { NotificationFeedback } from '../components/notifications/NotificationFeedback'
 import { NotificationRow } from '../components/notifications/NotificationRow'
 import { useNotifications } from '../notifications/context'

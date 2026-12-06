@@ -1,5 +1,5 @@
 import { StatusBar } from 'expo-status-bar';
-import { OnboardingProgress } from '../components/OnboardingProgress';
+import { OnboardingProgress } from '../components/onboarding/OnboardingProgress';
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

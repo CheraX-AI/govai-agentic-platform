@@ -10,7 +10,7 @@ import { responseCopyText } from '../../src/services/messageTemplates.ts'
 
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
-const root = fileURLToPath(new URL('../../', import.meta.url))
+const root = fileURLToPath(new URL('../..', import.meta.url))
 function hookHarness(service) {
   const slots = []; let cursor = 0
   const react = {

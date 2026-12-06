@@ -1,6 +1,6 @@
 import type { Conversation } from '../chat/useConversation'
 import { ChatComposer } from '../components/chat/ChatComposer'
-import { Icon } from '../components/Icon'
+import { Icon } from '../components/ui/Icon'
 
 const quickActions = [
   ['search', 'Find services', 'Which government service do I need to '],

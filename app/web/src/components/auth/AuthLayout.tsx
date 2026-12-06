@@ -1,6 +1,6 @@
 import type { ComponentPropsWithRef, ReactNode } from 'react'
-import { Brand } from '../Brand'
-import { Icon } from '../Icon'
+import { Brand } from '../ui/Brand'
+import { Icon } from '../ui/Icon'
 import '../../styles/login.css'
 
 type AuthLayoutProps = {

@@ -6,7 +6,7 @@ import AppRouter from './routing/AppRouter'
 // Vite eliminates this import and its synthetic service from production builds.
 
 const ChatPreview = import.meta.env.DEV ? lazy(() => import('./dev/ChatPreview')) : null
-const TemplateGallery = import.meta.env.DEV ? lazy(() => import('./dev/TemplateGallery')) : null
+const TemplateGallery = import.meta.env.DEV ? lazy(() => import('./components/chatTemplates/gallery/TemplateGallery')) : null
 
 const NotificationsPreview = import.meta.env.DEV
   ? lazy(() => import('./dev/NotificationsPreview')) : null

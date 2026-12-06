@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Icon } from '../Icon'
+import { Icon } from '../ui/Icon'
 import { useNotifications } from '../../notifications/context'
 import { NotificationFeedback } from './NotificationFeedback'
 import { NotificationRow } from './NotificationRow'

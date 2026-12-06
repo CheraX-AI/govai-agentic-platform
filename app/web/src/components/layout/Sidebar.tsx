@@ -1,5 +1,5 @@
 import { NavigationItem } from './NavigationItem'
-import { Icon } from '../Icon'
+import { Icon } from '../ui/Icon'
 import { SidebarAccount } from './SidebarAccount'
 
 export type ApplicationPage =

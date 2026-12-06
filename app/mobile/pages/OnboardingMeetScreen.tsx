@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
-import { OnboardingProgress } from '../components/OnboardingProgress';
+import { OnboardingProgress } from '../components/onboarding/OnboardingProgress';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Screen } from '../components/Screen';
+import { Screen } from '../components/layout/Screen';
 import { layout, typography } from '../layout';
 
 export const onboardingAssets = {

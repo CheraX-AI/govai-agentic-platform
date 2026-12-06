@@ -2,7 +2,7 @@ import './testTabSession.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { parsePresentation, parseSafeMarkdown } from '../../src/services/messageTemplates.ts'
-import { templateExamples } from '../../src/dev/templatePreviewData.ts'
+import { templateExamples } from '../../src/components/chatTemplates/gallery/examples.ts'
 import { sendChat } from '../../src/services/chatApi.ts'
 
 const fixture = JSON.parse(await readFile(new URL('./template-contract.fixture.json', import.meta.url), 'utf8'))
@@ -17,9 +17,18 @@ const boundary = structuredClone(fixture.presentation)
 boundary.blocks[0].markdown = '€'.repeat(4000)
 assert.ok(parsePresentation(boundary, fixture.sources))
 assert.deepEqual(templateExamples.map(e => e.id), ['T01','T02','T03','T04','T05','T06','T07','T08'])
-const designs = await readFile(new URL('../../src/dev/TemplateDesignCards.tsx', import.meta.url), 'utf8')
-assert.equal(designs.includes('dangerouslySetInnerHTML'), false)
-assert.equal((designs.match(/function T\d\dDesign/g) || []).length, 8)
+const templateNames = [
+  'T01StepByStepTemplate', 'T02OfficeLocationTemplate', 'T03OfficeDirectoryTemplate',
+  'T04ContactDetailsTemplate', 'T05OfficialWebsiteTemplate', 'T06DocumentTemplate',
+  'T07CombinedServiceTemplate', 'T08FallbackStatesTemplate',
+]
+const registry = await readFile(new URL('../../src/components/chatTemplates/registry.ts', import.meta.url), 'utf8')
+for (const [index, name] of templateNames.entries()) {
+  const source = await readFile(new URL(`../../src/components/chatTemplates/variants/${name}.tsx`, import.meta.url), 'utf8')
+  assert.ok(source.includes(`export function ${name}(`), `${name} is a standalone exported component`)
+  assert.ok(registry.includes(`{ id: 'T0${index + 1}', component: ${name} }`), 'stable ID resolves to the correct component')
+  assert.equal(source.includes('dangerouslySetInnerHTML'), false)
+}
 const markdown = parseSafeMarkdown('# Heading\n**Bold**\n1. First\n- Item\n| Option | Fee |\n| --- | --- |\n| Example | Unknown |')
 assert.equal(markdown[0].kind, 'heading')
 assert.equal(markdown.filter(p => p.kind === 'list').length, 2)

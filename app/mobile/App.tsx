@@ -1,15 +1,15 @@
 import { PersonalInformationScreen } from './pages/PersonalInformationScreen';
 import { parseResetLink, type RecoveryReceipt } from './services/recoveryApi';
 import { ResetPasswordForm } from './pages/ResetPasswordPreviewScreen';
-import { CheckEmailContent } from './components/CheckEmailContent';
+import { CheckEmailContent } from './components/auth/CheckEmailContent';
 import { useNativeSession } from './auth/useNativeSession';
-import { ChatHomeContent } from './components/ChatHomeContent';
+import { ChatHomeContent } from './components/chat/ChatHomeContent';
 import { useFonts } from 'expo-font';
 import { useEffect, useRef, useState } from 'react';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { WelcomeScreen, welcomeAssets } from './pages/WelcomeScreen';
-import { Screen } from './components/Screen';
+import { Screen } from './components/layout/Screen';
 import { OnboardingMeetScreen, onboardingAssets } from './pages/OnboardingMeetScreen';
 import { typography } from './layout';
 import { LoginScreen, loginAssets } from './pages/LoginScreen';

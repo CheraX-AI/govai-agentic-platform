@@ -6,7 +6,7 @@ import { resolve, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readChatStream, STREAM_MEDIA } from '../../src/services/chatStream.ts'
 import { sendChat, ChatError } from '../../src/services/chatApi.ts'
-const root=fileURLToPath(new URL('../../../',import.meta.url))
+const root=fileURLToPath(new URL('../../..',import.meta.url))
 const require=createRequire(import.meta.url),ts=require('typescript'),cache=new Map()
 function load(file){
  if(!extname(file))file+='.ts'

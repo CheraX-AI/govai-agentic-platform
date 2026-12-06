@@ -1,4 +1,4 @@
-import { ScrollableRegion } from '../ScrollableRegion'
+import { ScrollableRegion } from '../ui/ScrollableRegion'
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import type { ChatSource } from '../../services/chatApi'

@@ -45,7 +45,7 @@ let states = [], cursor = 0;
 const state = { useState(initial) { const index = cursor++; if (!(index in states)) states[index] = initial; return [states[index], value => { states[index] = value; }]; } };
 const jsx = (type, props) => ({ type, props: props || {} });
 const uiLoad = loader({ react: state, 'react/jsx-runtime': { jsx, jsxs: jsx }, 'react-native': { Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View', StyleSheet: { create: value => value } } });
-const { MessageTemplateRenderer } = uiLoad('components/MessageTemplateRenderer');
+const { MessageTemplateRenderer } = uiLoad('components/chat/MessageTemplateRenderer');
 function flatten(node, result = []) {
   if (node == null || typeof node === 'boolean') return result;
   if (Array.isArray(node)) { node.forEach(n => flatten(n, result)); return result; }
@@ -82,7 +82,7 @@ for (const block of contract.presentation.blocks) {
   assert.ok(rendered.find(n => n.type === 'View'), block.type);
   if (block.type === 'table') assert.ok(rendered.find(n => n.type === 'ScrollView' && n.props.horizontal));
 }
-const { templateExamples } = load('services/templatePreviewData');
+const { templateExamples } = uiLoad('services/templatePreviewData');
 assert.deepEqual(templateExamples.map(t => t.id), ['T01','T02','T03','T04','T05','T06','T07','T08']);
 for (const example of templateExamples) if (example.presentation) assert.ok(parsePresentation(example.presentation, []), example.id);
 

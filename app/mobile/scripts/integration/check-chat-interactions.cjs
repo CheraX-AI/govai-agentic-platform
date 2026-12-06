@@ -45,7 +45,7 @@ function flatten(node, result = []) {
   else flatten(node.props.children,result);
   return result;
 }
-const { ChatHomeContent } = load('components/ChatHomeContent');
+const { ChatHomeContent } = load('components/chat/ChatHomeContent');
 const { ChatError } = load('services/chatApi');
 const calls = [];
 const props = { mode: 'authenticated', onExit() {}, onSendChat: (text,signal,conversationId,progress) => new Promise((resolve,reject) => calls.push({ text, signal, conversationId, progress, resolve, reject })) };
@@ -116,7 +116,7 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   assert.equal(find(render(),'ChatComposer').props.onStop,undefined,'Stop absent after completion');
 
   // Exercise the actual native scrolling handlers with simulated geometry.
-  const { ChatConversation } = load('components/ChatConversation');
+  const { ChatConversation } = load('components/chat/ChatConversation');
   slots = []; let endCalls = 0;
   const follow = {current:{threadId:10,revision:1}};
   let thread = {id:10,title:'Synthetic thread',messages:[{id:1,role:'citizen',text:'Question'}]};
@@ -131,7 +131,7 @@ function sendQuestion(value) { find(render(),'ChatComposer').props.onChange(valu
   tree=scrollRender(); tree.find(node=>node.props?.accessibilityLabel==='Jump to latest messages').props.onPress();
   assert.equal(endCalls,2);
 
-  const { ChatComposer }=load('components/ChatComposer');
+  const { ChatComposer }=load('components/chat/ChatComposer');
   tree=flatten(ChatComposer({inputRef:{current:null},value:'',onChange(){},onSend(){},onFocus(){},onBlur(){},onLayout(){},onContentSizeChange(){},blocked:false,pending:false,conversation:true,error:'',assets:{plus:1,mic:1,send:1},live:true}));
   assert.equal(tree.find(node=>node.type==='ChatIcon'&&node.props.label==='Send message').props.disabled,true);
   assert.match(find(tree,'TextInput').props.accessibilityHint,/asks GovAI/);
