@@ -2,7 +2,7 @@
 
 Each test gets a new, empty test collection (see conftest.py). The stored
 vectors are small synthetic ones and the query vector comes from a fake
-embedder, so no NVIDIA call is made: a chunk's vector points along one axis,
+embedder, so no Azure OpenAI call is made: a chunk's vector points along one axis,
 and the query points along the axis of the chunk it should find.
 """
 
@@ -148,9 +148,9 @@ def test_empty_collection_has_no_results(vector_store):
 
 def test_documents_from_another_model_are_rejected(vector_store):
 
-    vector_store.store_document(make_status_document("doc-a", model="nvidia/other-model"))
+    vector_store.store_document(make_status_document("doc-a", model="other-model"))
 
-    with pytest.raises(RetrievalConfigError, match="nvidia/other-model"):
+    with pytest.raises(RetrievalConfigError, match="other-model"):
         make_retriever(vector_store, query_axis=0).retrieve("How do I get a TIN?")
 
 
@@ -192,7 +192,7 @@ def test_existing_collection_is_opened_for_search(chroma_settings, vector_store)
 
 def test_retriever_reports_a_missing_collection(chroma_settings, vector_store, tmp_path, monkeypatch):
 
-    # Valid fake NVIDIA settings, and a collection that does not exist
+    # Valid fake Azure OpenAI settings, and a collection that does not exist
     for name in list(make_env()) + CHROMA_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     values = make_env()

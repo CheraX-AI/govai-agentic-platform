@@ -1,4 +1,4 @@
-"""Tests for app/embeddings/exceptions.py: classifying NVIDIA API errors."""
+"""Tests for app/embeddings/exceptions.py: classifying Azure OpenAI API errors."""
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +12,7 @@ from app.embeddings.exceptions import (
     is_retryable,
     short_message,
 )
+from tests.helpers import TEST_ENDPOINT, connection_error, status_error
 
 
 # Status codes
@@ -19,16 +20,16 @@ from app.embeddings.exceptions import (
 @pytest.mark.parametrize(
     "error, expected_status",
     [
-        (Exception("[401] Unauthorized"), 401),
-        (Exception("[503] Service Unavailable\nRequestID: abc-123"), 503),
-        (Exception("Request failed with [401]"), None),
-        (Exception("no status code"), None),
+        (status_error(401), 401),
+        (status_error(503), 503),
+        (connection_error(), None),
+        (Exception("Error code: 401"), None),
         (TimeoutError("read timed out"), None),
     ],
 )
-def test_get_status_code_reads_the_nvidia_message(error, expected_status):
+def test_get_status_code_reads_the_openai_error(error, expected_status):
 
-    # The NVIDIA client puts the status only at the start of the message
+    # Only an openai.APIStatusError carries a status; the message text is never parsed
     status_code = get_status_code(error)
 
     assert status_code == expected_status
@@ -51,7 +52,7 @@ def test_client_status_codes_are_not_retryable(status_code):
     assert is_retryable(status_code) is False
 
 
-@pytest.mark.parametrize("error", [TimeoutError("read timed out"), ConnectionError("connection reset")])
+@pytest.mark.parametrize("error", [connection_error(), TimeoutError("read timed out"), ConnectionError("connection reset")])
 def test_network_errors_without_status_are_retryable(error):
     assert is_retryable(None, error) is True
 
@@ -68,27 +69,28 @@ def test_format_validation_error_hides_input_values():
     # Pydantic errors include the rejected input; the formatted message must not
     with pytest.raises(ValidationError) as error:
         EmbeddingSettings(
+            endpoint=TEST_ENDPOINT.replace("https", "http"),
             api_key="sk-secret-value-123456",
-            model="nvidia/test-embed-model",
+            model="text-embedding-3-small",
             batch_size=0,
             max_retries=1,
             retry_delay_seconds=0,
-            truncate="NONE",
         )
 
     message = format_validation_error(error.value)
 
-    assert "api_key" in message
+    assert "endpoint" in message
     assert "batch_size" in message
     assert "sk-secret-value-123456" not in message
+    assert "http://" not in message
 
 
 def test_short_message_joins_lines():
 
     # Multi-line provider errors become one line
-    message = short_message(Exception("[400] Bad Request\n\n   detail:  too long"))
+    message = short_message(Exception("Error code: 400\n\n   detail:  too long"))
 
-    assert message == "[400] Bad Request detail: too long"
+    assert message == "Error code: 400 detail: too long"
 
 
 def test_short_message_is_cut_to_the_limit():

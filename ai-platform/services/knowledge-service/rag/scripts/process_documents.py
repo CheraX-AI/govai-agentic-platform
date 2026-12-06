@@ -10,7 +10,7 @@ chunked, and embedded in memory, and stored in ChromaDB; no files are kept.
 Only documents whose chunks were all embedded are stored, so a partly embedded
 document never replaces a complete older version.
 
---dry-run only extracts and chunks, and prints the counts (no NVIDIA, no ChromaDB).
+--dry-run only extracts and chunks, and prints the counts (no Azure OpenAI, no ChromaDB).
 
 Exit codes: 0 everything succeeded, 1 some PDFs, chunks, or vector storage failed,
 2 invalid input, settings, storage, or vector database.
@@ -160,13 +160,13 @@ def parse_arguments(argv):
         help="Only published documents can be found by search; drafts are stored but hidden",
     )
     parser.add_argument("--env-file", default=DEFAULT_ENV_FILE, help="File with the embedding, storage, and ChromaDB settings")
-    parser.add_argument("--dry-run", action="store_true", help="Only extract and chunk; no NVIDIA, no ChromaDB")
+    parser.add_argument("--dry-run", action="store_true", help="Only extract and chunk; no Azure OpenAI, no ChromaDB")
 
     return parser.parse_args(argv)
 
 
 def load_embedder(args):
-    """Create the NVIDIA embedder, or return None for a dry run."""
+    """Create the Azure OpenAI embedder, or return None for a dry run."""
 
     if args.dry_run:
         return None
@@ -230,7 +230,7 @@ def print_summary(report, embedder, vector_store=None, store_results=()):
         embedded = 0
         for document in report.processed:
             embedded += document.embedded_chunk_count
-        print(f"Model:           nvidia / {embedder.settings.model}")
+        print(f"Model:           azure-openai / {embedder.settings.model}")
         print(f"Chunks embedded: {embedded}")
         print(f"Chunks failed:   {report.failed_chunk_count}")
 
@@ -262,7 +262,7 @@ def print_summary(report, embedder, vector_store=None, store_results=()):
                 print(f"  NOT STORED {document.source_file}: run again to embed the rest, then it is stored")
 
     if report.embedding_stopped:
-        print("  Embedding stopped: NVIDIA rejected the API key. Fix it and run again.")
+        print("  Embedding stopped: Azure OpenAI rejected the API key. Fix it and run again.")
 
 
 if __name__ == "__main__":

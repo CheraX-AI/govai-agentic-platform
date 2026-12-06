@@ -1,10 +1,10 @@
-"""Tests for embed_query in app/embeddings/embedding_service.py, with a fake NVIDIA client."""
+"""Tests for embed_query in app/embeddings/embedding_service.py, with a fake Azure OpenAI client."""
 
 import pytest
 
 from app.embeddings.embedding_service import embed_query
 from app.embeddings.exceptions import EmbeddingAuthError, InvalidEmbeddingError
-from tests.helpers import make_fake_embedder
+from tests.helpers import connection_error, make_fake_embedder, status_error
 
 
 def test_question_is_embedded_as_a_query():
@@ -13,7 +13,7 @@ def test_question_is_embedded_as_a_query():
 
     vector = embed_query(embedder, "How do I get a TIN?")
 
-    # The query input type is used, not the document (passage) one
+    # The question goes through embed_query, not embed_documents
     assert vector == [0.1, 0.2, 0.3]
     assert embedder.embedding_model.query_calls == ["How do I get a TIN?"]
     assert embedder.embedding_model.document_calls == []
@@ -21,7 +21,17 @@ def test_question_is_embedded_as_a_query():
 
 def test_server_error_is_retried():
 
-    embedder = make_fake_embedder(errors=[Exception("[503] Service Unavailable")], max_retries=2)
+    embedder = make_fake_embedder(errors=[status_error(503)], max_retries=2)
+
+    vector = embed_query(embedder, "TIN registration")
+
+    assert len(vector) > 0
+    assert len(embedder.embedding_model.query_calls) == 2
+
+
+def test_dropped_connection_is_retried():
+
+    embedder = make_fake_embedder(errors=[connection_error()], max_retries=2)
 
     vector = embed_query(embedder, "TIN registration")
 
@@ -31,7 +41,7 @@ def test_server_error_is_retried():
 
 def test_retries_stop_after_the_limit():
 
-    errors = [Exception("[500] Internal Server Error")] * 3
+    errors = [status_error(500), status_error(500), status_error(500)]
     embedder = make_fake_embedder(errors=errors, max_retries=2)
 
     with pytest.raises(Exception, match="500"):
@@ -43,7 +53,7 @@ def test_retries_stop_after_the_limit():
 
 def test_rejected_key_is_not_retried():
 
-    embedder = make_fake_embedder(errors=[Exception("[403] Forbidden")], max_retries=2)
+    embedder = make_fake_embedder(errors=[status_error(401)], max_retries=2)
 
     with pytest.raises(EmbeddingAuthError):
         embed_query(embedder, "TIN registration")
@@ -53,7 +63,7 @@ def test_rejected_key_is_not_retried():
 
 def test_bad_request_is_not_retried():
 
-    embedder = make_fake_embedder(errors=[Exception("[400] Bad Request")], max_retries=2)
+    embedder = make_fake_embedder(errors=[status_error(400)], max_retries=2)
 
     with pytest.raises(Exception, match="400"):
         embed_query(embedder, "TIN registration")

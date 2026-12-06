@@ -5,12 +5,12 @@ Usage (from the rag folder):
     python scripts/search_documents.py "How do I register for a TIN?" \
         --department-id IRD --service-id TIN_REGISTRATION --top-k 3
 
-The question is embedded with the same NVIDIA model as the documents, then the
+The question is embedded with the same Azure OpenAI model as the documents, then the
 closest chunks of published documents are printed with their similarity and
 source. --json prints the full result, as the Agent Orchestrator receives it.
 
 Exit codes: 0 search ran (with or without results), 2 invalid input or
-settings, or NVIDIA or ChromaDB unavailable.
+settings, or Azure OpenAI or ChromaDB unavailable.
 """
 
 import argparse
@@ -49,7 +49,7 @@ def main(argv=None):
         return EXIT_INVALID_INPUT
 
     try:
-        # Connect to NVIDIA and ChromaDB, then search
+        # Connect to Azure OpenAI and ChromaDB, then search
         retriever = create_retriever(env_file=args.env_file)
         response = retriever.retrieve(
             args.question,
