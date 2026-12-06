@@ -20,7 +20,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+    /* Shared chat tests resolve vitest from this app */
+    "paths": { "vitest": ["./node_modules/vitest"] }
   },
-  "include": ["src"]
+  "include": ["src", "../shared/chat"]
 }

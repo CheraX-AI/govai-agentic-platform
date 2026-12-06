@@ -2,9 +2,10 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH
+from app.api.blocks import BLOCKS_VERSION, MAX_REPLY_BYTES, Blocks, go_json_size
 
 # The same limit everywhere (chatcontract, the apps, the knowledge service): what the search accepts
 MAX_MESSAGE_LENGTH = MAX_QUESTION_LENGTH
@@ -19,6 +20,27 @@ MAX_OFFSET = 10000
 
 
 # Models
+
+class BlocksFields(BaseModel):
+    """Optional structured blocks; blocks and blocks_version come together, and the answer stays complete."""
+
+    # The same strict top-level fields as core-service's decoder
+    model_config = ConfigDict(extra="forbid")
+
+    blocks_version: StrictInt | None = None
+    blocks: Blocks | None = None
+
+    @model_validator(mode="after")
+    def check_blocks(self):
+
+        # Both or neither, and only version 1
+        if (self.blocks is None) != (self.blocks_version is None):
+            raise ValueError("blocks and blocks_version must be sent together")
+        if self.blocks_version is not None and self.blocks_version != BLOCKS_VERSION:
+            raise ValueError("unknown blocks_version")
+
+        return self
+
 
 class ChatRequest(BaseModel):
     """One citizen question, and the conversation it belongs to.
@@ -38,7 +60,7 @@ class ChatRequest(BaseModel):
     message_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
 
 
-class ChatResponse(BaseModel):
+class ChatResponse(BlocksFields):
     """The agent's reply and the conversation it belongs to; it does not name its documents."""
 
     answer: str = Field(min_length=1)
@@ -60,8 +82,8 @@ class ConversationsPage(BaseModel):
     next_offset: int | None = None
 
 
-class TurnItem(BaseModel):
-    """One answered question; seq orders the turns of a conversation."""
+class TurnItem(BlocksFields):
+    """One answered question; seq orders the turns of a conversation. Blocks are re-derived from the answer."""
 
     seq: int
     question: str
@@ -79,9 +101,15 @@ class TurnsPage(BaseModel):
 
 # Public functions
 
-def to_chat_response(reply, conversation_id=None):
-    """Build the response from the graph's reply text and the conversation ID."""
+def to_chat_response(reply, conversation_id=None, blocks=None):
+    """Build the response from the graph's reply text, the conversation ID and optional checked blocks."""
 
     response = ChatResponse(answer=reply, conversation_id=conversation_id)
+
+    # Blocks only when the whole reply still fits core-service's limit; the answer alone always goes
+    if blocks:
+        with_blocks = response.model_copy(update={"blocks_version": BLOCKS_VERSION, "blocks": blocks})
+        if go_json_size(with_blocks.model_dump(mode="json", exclude_none=True)) <= MAX_REPLY_BYTES:
+            response = with_blocks
 
     return response

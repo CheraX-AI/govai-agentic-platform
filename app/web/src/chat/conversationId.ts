@@ -9,6 +9,7 @@ export type ConversationIdTracker = {
   snapshot(): number
   save(snapshot: number, id: string | undefined): boolean
   clear(): void
+  adopt(id: string): void
 }
 
 export function createConversationIdTracker(): ConversationIdTracker {
@@ -37,6 +38,12 @@ export function createConversationIdTracker(): ConversationIdTracker {
 
     clear() {
       id = undefined
+      generation++
+    },
+
+    // Continues a saved chat: later questions are added to it
+    adopt(saved) {
+      id = saved
       generation++
     },
   }

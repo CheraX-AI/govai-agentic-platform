@@ -56,6 +56,9 @@ class AgentAPISettings(BaseModel):
         allow_inf_nan=False,
     )
 
+    # Structured answer blocks next to the answer; off until core-service and auth-service accept them
+    structured_blocks: bool = Field(default=False, alias="AGENT_STRUCTURED_BLOCKS")
+
     @model_validator(mode="after")
     def check_token(self):
 
@@ -107,6 +110,10 @@ def load_api_settings(environ=None, env_file=ENV_FILE):
     deadline = (environ.get("AGENT_REQUEST_DEADLINE_SECONDS") or "").strip()
     if deadline:
         values["AGENT_REQUEST_DEADLINE_SECONDS"] = deadline
+
+    structured_blocks = (environ.get("AGENT_STRUCTURED_BLOCKS") or "").strip()
+    if structured_blocks:
+        values["AGENT_STRUCTURED_BLOCKS"] = structured_blocks
 
     try:
         settings = AgentAPISettings.model_validate(values)

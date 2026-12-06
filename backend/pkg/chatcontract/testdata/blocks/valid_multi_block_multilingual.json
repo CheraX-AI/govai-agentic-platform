@@ -1,0 +1,41 @@
+{
+  "_comment": "Several blocks with Sinhala and Tamil text (ZWJ kept).",
+  "valid": true,
+  "reply": {
+    "answer": "ඔබට අවශ්‍ය ලේඛන பட்டியல்.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "text",
+        "text": "ඔබට අවශ්‍ය ලේඛන පහත දැක්වේ."
+      },
+      {
+        "type": "document_checklist",
+        "title": "අවශ්‍ය ලේඛන",
+        "items": [
+          {
+            "text": "ජාතික හැඳුනුම්පත",
+            "required": true
+          }
+        ]
+      },
+      {
+        "type": "steps",
+        "title": "படிகள்",
+        "items": [
+          {
+            "text": "விண்ணப்பப் படிவத்தை நிரப்பவும்."
+          },
+          {
+            "text": "அலுவலகத்தில் சமர்ப்பிக்கவும்."
+          }
+        ]
+      },
+      {
+        "type": "text",
+        "text": "Rates & times are synthetic; 3 < 5 is fine."
+      }
+    ]
+  }
+}

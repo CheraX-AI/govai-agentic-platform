@@ -1,0 +1,15 @@
+/* Session check screen: a quiet loader, or a retry card when the check fails. */
+.auth-status { min-height: 100svh; display: grid; place-items: center; padding: 24px; background: white; }
+.auth-status-loader { display: flex; flex-direction: column; align-items: center; gap: 20px; opacity: 0; animation: auth-status-in .3s ease-out .4s forwards; }
+.auth-status-spinner { width: 28px; height: 28px; border: 3px solid #f1d5da; border-top-color: var(--brand); border-radius: 50%; animation: auth-status-spin .8s linear infinite; }
+.auth-status-card { width: 100%; max-width: 400px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 32px; border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 2px 8px #00000008; text-align: center; }
+.auth-status-card h1 { font-size: 22px; line-height: 1.3; }
+.auth-status-card p { color: #666; font-size: 14px; line-height: 1.5; }
+.auth-status-card .primary-button { margin-top: 8px; min-height: 46px; padding-block: 11px; }
+.auth-status-link { color: var(--brand); font-size: 14px; }
+@keyframes auth-status-in { to { opacity: 1; } }
+@keyframes auth-status-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .auth-status-loader { animation: none; opacity: 1; }
+  .auth-status-spinner { animation-duration: 2.4s; }
+}

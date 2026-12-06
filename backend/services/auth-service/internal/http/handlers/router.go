@@ -186,6 +186,9 @@ func NewRouter(options RouterOptions) *gin.Engine {
 		if web.chat != nil {
 			router.POST("/api/v1/web/chat", web.Chat)
 		}
+		if web.conversations != nil {
+			router.POST("/api/v1/web/conversations", web.Conversations)
+		}
 
 		if web.profile != nil {
 			if web.profile.photo != nil {

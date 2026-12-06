@@ -74,7 +74,7 @@ function hookHarness(service){
  const slots=[];let cursor=0
  const react={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef(initial){const i=cursor++;return slots[i]??={current:initial}},useEffect(){cursor++},useCallback(fn){cursor++;return fn}}
  const modules=new Map()
- function loadHookModule(file){if(!extname(file))file+='.ts';if(modules.has(file))return modules.get(file).exports;const m={exports:{}};modules.set(file,m);compileFixture(file,ts,n=>n==='react'?react:n.endsWith('/chatApi')?{sendChat:service,ChatError}:loadHookModule(resolve(dirname(file),n)),m);return m.exports}
+ function loadHookModule(file){if(!extname(file))file+='.ts';if(modules.has(file))return modules.get(file).exports;const m={exports:{}};modules.set(file,m);compileFixture(file,ts,n=>n==='react'?react:n.endsWith('/chatApi')?{sendChat:service,ChatError}:n.endsWith('/conversationApi')?{HistoryError:class extends Error{},loadTurns:async()=>({turns:[]})}:loadHookModule(resolve(dirname(file),n)),m);return m.exports}
  const hook=loadHookModule(resolve(root,'web/src/chat/useConversation.ts')).useConversation
  return()=>{cursor=0;return hook(service)}
 }

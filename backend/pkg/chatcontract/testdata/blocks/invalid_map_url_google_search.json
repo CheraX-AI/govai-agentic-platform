@@ -1,0 +1,16 @@
+{
+  "_comment": "www.google.com outside /maps.",
+  "valid": false,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "office_details",
+        "name": "Office",
+        "map_url": "https://www.google.com/search?q=maps"
+      }
+    ]
+  }
+}

@@ -39,7 +39,7 @@ try{
  for(const [field,value] of Object.entries(values))await fill('register-'+field,value)
  await evaluate('document.querySelector("form").requestSubmit()');await until('document.body.innerText.includes("Request received")','registration without demo consent')
  assert.equal(registrationCalls,1);await clean()
- await go('/forgot-password');await evaluate('document.getElementById("recovery-email").click()');await fill('recovery-nic','991234567V');await evaluate('document.querySelector("form").requestSubmit()')
+ await go('/forgot-password');await fill('recovery-nic','991234567V');await evaluate('document.querySelector("form").requestSubmit()')
  await until('location.pathname==="/check-email"','recovery without fake robot gate');assert.equal(recoveryCalls,1);await clean()
  await go('/reset-password#token='+'A'.repeat(43));await until('Boolean(document.getElementById("reset-password"))','reset link')
  await clean()

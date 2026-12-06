@@ -1,13 +1,19 @@
-import type { ChatReply, ChatSource } from '../services/chatApi'
+// Chat message and service types shared by the conversation state and its UI.
+import type { ChatReply } from '../services/chatApi'
+import type { Block } from '../../../shared/chat/blocks.ts'
 
-export type SourceReference = ChatSource
+export type {
+  Block, BlockType, TextBlock, StepsBlock, DocumentChecklistBlock, OfficeDetailsBlock, DownloadBlock,
+  FeesBlock, ClarificationBlock, NoticeBlock, FollowUpQuestionsBlock,
+} from '../../../shared/chat/blocks.ts'
 
+// blocks are validated structured blocks; text stays the fallback when none are valid.
 export type Message = {
   id: string
   sender: 'citizen' | 'ai'
   text: string
   createdAt: number
-  sources?: SourceReference[]
+  blocks?: Block[]
 }
 
 // The UI accepts either the existing gateway service or an explicitly injected fixture.
@@ -20,14 +26,3 @@ export type ChatService = (
   messageId?: string,
   onText?: (text: string) => void,
 ) => Promise<ChatReply>
-
-export function safeSourceUrl(value: string): string | undefined {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && !!url.hostname && !url.username && !url.password
-      ? url.href
-      : undefined
-  } catch {
-    return undefined
-  }
-}

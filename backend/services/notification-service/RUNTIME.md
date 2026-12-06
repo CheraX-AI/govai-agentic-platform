@@ -10,6 +10,15 @@ Keycloak client secret, browser cookie or access to the auth database.
 The local tests use synthetic accounts and authorization values. No live credentials
 need to be inspected. Nothing in this guide authorizes changes to the shared VM.
 
+## Shared k3s deployment
+
+Keep notification-service as its own Deployment on the same cluster as auth/core.
+Deployment and separate migration Job templates, configuration resource names,
+TLS mounts and operator acceptance steps are documented in
+[the Kubernetes handoff](../../../infrastructure/kubernetes/README.md).
+These templates use the selected existing broker and dedicated notification
+database; they do not create or replace either store.
+
 ## Recipient contract
 
 POST /internal/notifications/recipient on auth-service accepts a strict JSON object
@@ -135,12 +144,13 @@ captures mail in Mailtrap; an actual personal inbox requires a configured live s
 
 ## Dev merge migration compatibility
 
-The merged auth database keeps registration-expiry migration 7 and uses notification
-migrations 9/10. The explicit owner-only auth migrate-outbox command upgrades exact
-legacy notification ledger entries 7/8 transactionally, preserving SQL checksums and
-stored events. Apply that command before registration expiry when upgrading an old
-notification database; API startup never changes migration history. The local fixture
-verifies legacy upgrade, both features together and repeated migration/readiness.
+At the current Dev revision, auth's canonical ledger uses notification outbox 7,
+notification checkpoints 8, citizen details 9 and registration expiry 10. The SQL
+filenames retain their historical prefixes. The explicit owner-only migrate-outbox
+command reconciles recognized historical checksums to these slots transactionally,
+preserving SQL, application timestamps and stored events. API startup never changes
+migration history. Unknown checksums fail closed; do not manually renumber SQL or
+edit the ledger. Coordinate baseline/details/expiry migrations with the auth owner.
 
 ## Citizen API and browser connection
 

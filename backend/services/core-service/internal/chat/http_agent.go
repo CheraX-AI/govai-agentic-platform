@@ -251,6 +251,10 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 	}
 
 	defer response.Body.Close()
+	if ctx.Err() != nil {
+		return chatcontract.Reply{}, ctx.Err()
+	}
+
 	switch {
 	case response.StatusCode == http.StatusOK:
 	// A 404 means "not this citizen's conversation" only when one was named; otherwise the URL is wrong

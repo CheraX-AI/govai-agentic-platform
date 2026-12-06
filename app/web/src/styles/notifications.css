@@ -10,8 +10,8 @@
   --notification-accent: #a30f2d;
   color: var(--notification-ink);
 }
-.sidebar-account .notification-bell { width: 36px; height: 36px; border-radius: 8px; }
-.sidebar-account .notification-bell img { width: 20px; height: 20px; }
+.sidebar-account .notification-bell { width: 32px; height: 32px; border-radius: 8px; }
+.sidebar-account .notification-bell img { width: 32px; height: 32px; }
 
 @font-face {
   font-family: 'GovAI Fraunces';

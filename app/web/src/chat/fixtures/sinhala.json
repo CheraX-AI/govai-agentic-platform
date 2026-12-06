@@ -1,0 +1,30 @@
+{
+  "answer": "ඔබට අවශ්‍ය ලේඛන පහත දැක්වේ.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "text",
+      "text": "ඔබට අවශ්‍ය ලේඛන පහත දැක්වේ."
+    },
+    {
+      "type": "document_checklist",
+      "title": "අවශ්‍ය ලේඛන",
+      "items": [
+        {
+          "text": "ජාතික හැඳුනුම්පත",
+          "required": true
+        },
+        {
+          "text": "උප්පැන්න සහතිකය",
+          "required": false
+        }
+      ]
+    },
+    {
+      "type": "follow_up_questions",
+      "items": [
+        "ගාස්තු කීයද?"
+      ]
+    }
+  ]
+}

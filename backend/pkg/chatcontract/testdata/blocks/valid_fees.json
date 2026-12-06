@@ -1,0 +1,29 @@
+{
+  "_comment": "Fees with string amounts.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "fees",
+        "title": "Test fees",
+        "items": [
+          {
+            "label": "Normal service",
+            "amount": "1,500.00",
+            "currency": "LKR"
+          },
+          {
+            "label": "One-day service",
+            "amount": "5000",
+            "currency": "LKR",
+            "note": "Synthetic value."
+          }
+        ],
+        "processing_time": "3 working days"
+      }
+    ]
+  }
+}

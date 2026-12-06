@@ -1,7 +1,8 @@
 @font-face { font-family: 'GovAI Inter'; src: url('/assets/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: 'GovAI Montserrat'; src: url('/assets/fonts/Montserrat.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
 :root {
-  font-family: 'GovAI Inter', 'Segoe UI', Arial, sans-serif;
+  /* Noto Sans Sinhala and Tamil load only for their scripts (unicode-range). */
+  font-family: 'GovAI Inter', 'Noto Sans Sinhala', 'Noto Sans Tamil', 'Segoe UI', Arial, sans-serif;
   color: #142033;
   background: white;
   font-synthesis: none;
@@ -15,7 +16,7 @@ body { margin: 0; }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled, input:disabled, select:disabled { cursor: not-allowed; }
-:focus-visible { outline: 3px solid #2166b1; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* Headings and the content area are focused by code (for screen readers on page
    change); they are not controls, so they get no focus ring */
 [tabindex="-1"]:focus { outline: none; }

@@ -1,0 +1,10 @@
+{
+  "answer": "Synthetic preview answer.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Synthetic preview text block with **bold** words.\n\n- First point\n- Second point"
+    }
+  ]
+}
