@@ -2,7 +2,7 @@
 
 The script reads PDFs only from SeaweedFS and stores embeddings in ChromaDB, so
 these tests upload synthetic PDFs to the real test bucket first and store into
-the test collection (see conftest.py). Tests that embed call the real NVIDIA API.
+the test collection (see conftest.py). Tests that embed call the real Azure OpenAI API.
 """
 
 import pytest
@@ -12,7 +12,7 @@ from app.storage.config import REQUIRED_VARIABLES as STORAGE_VARIABLES
 from app.vector_store.config import REQUIRED_VARIABLES as CHROMA_VARIABLES
 from scripts import process_documents as script
 from tests.helpers import (
-    TEST_NVIDIA_KEY,
+    TEST_API_KEY,
     chroma_env_values,
     make_env,
     storage_env_values,
@@ -77,7 +77,7 @@ def upload_pdf(store, folders, file_name, lines=PAGE_ONE_LINES):
 
 def write_full_env(folders, test_settings, chroma_settings, **overrides):
 
-    # Real NVIDIA settings, plus the test bucket and the test collection
+    # Real Azure OpenAI settings, plus the test bucket and the test collection
     values = storage_env_values(test_settings)
     values.update(chroma_env_values(chroma_settings))
     values.update(overrides)
@@ -99,7 +99,7 @@ def stored_document_ids(vector_store):
 
 def write_storage_only_env(folders, test_settings, **overrides):
 
-    # Storage settings without any NVIDIA settings
+    # Storage settings without any Azure OpenAI settings
     env_file = write_env_file(folders["env"], storage_env_values(test_settings, **overrides))
 
     return env_file
@@ -109,21 +109,21 @@ def write_storage_only_env(folders, test_settings, **overrides):
 
 def test_missing_key_fails_before_any_processing(store, test_settings, folders, capsys):
 
-    # No NVIDIA key is set, so the script stops before downloading the PDFs
+    # No Azure OpenAI settings are set, so the script stops before downloading the PDFs
     upload_pdf(store, folders, "tin_guide.pdf")
     write_storage_only_env(folders, test_settings)
 
     exit_code = run_script(folders)
 
     assert exit_code == script.EXIT_INVALID_INPUT
-    assert "NVIDIA_API_KEY is required" in capsys.readouterr().err
+    assert "AZURE_OPENAI_ENDPOINT is required" in capsys.readouterr().err
 
 
 def test_invalid_key_is_not_printed(store, test_settings, folders, capsys):
 
-    # A wrong key in the .env file is reported without showing its value
+    # An invalid setting is reported without showing the key's value
     upload_pdf(store, folders, "tin_guide.pdf")
-    values = make_env(NVIDIA_API_KEY="sk-secret-value-123456")
+    values = make_env(AZURE_OPENAI_API_KEY="sk-secret-value-123456", EMBEDDING_BATCH_SIZE="0")
     values.update(storage_env_values(test_settings))
     write_env_file(folders["env"], values)
 
@@ -158,7 +158,7 @@ def test_settings_come_from_the_env_file(store, test_settings, vector_store, chr
 
 def test_dry_run_only_extracts_and_chunks(store, test_settings, folders, capsys):
 
-    # No NVIDIA key and no ChromaDB are needed for a dry run
+    # No Azure OpenAI settings and no ChromaDB are needed for a dry run
     upload_pdf(store, folders, "tin_guide.pdf")
     write_storage_only_env(folders, test_settings)
 
@@ -281,16 +281,16 @@ def test_revised_pdf_replaces_the_old_version(store, test_settings, vector_store
 
 def test_rejected_key_gives_exit_code_one(store, test_settings, vector_store, chroma_settings, folders, capsys):
 
-    # NVIDIA rejects the key in the .env file
+    # Azure rejects the key in the .env file
     upload_pdf(store, folders, "tin_guide.pdf")
-    write_full_env(folders, test_settings, chroma_settings, NVIDIA_API_KEY=TEST_NVIDIA_KEY)
+    write_full_env(folders, test_settings, chroma_settings, AZURE_OPENAI_API_KEY=TEST_API_KEY)
 
     exit_code = run_script(folders)
 
     output = capsys.readouterr().out
     assert exit_code == script.EXIT_FAILURES
     assert "FAILED tin_guide.pdf: EmbeddingAuthError" in output
-    assert "NVIDIA rejected the API key" in output
+    assert "Azure OpenAI rejected the API key" in output
 
 
 def test_no_stored_pdfs_does_nothing(store, test_settings, folders, capsys):

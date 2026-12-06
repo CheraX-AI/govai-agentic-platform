@@ -1,6 +1,6 @@
-"""Embedding errors and the helpers that classify NVIDIA API failures."""
+"""Embedding errors and the helpers that classify Azure OpenAI API failures."""
 
-import re
+import openai
 
 MAX_ERROR_MESSAGE_LENGTH = 300
 
@@ -8,8 +8,8 @@ MAX_ERROR_MESSAGE_LENGTH = 300
 RETRYABLE_STATUS_CODES = {408, 429}
 AUTH_STATUS_CODES = {401, 403}
 
-# The NVIDIA client raises a plain Exception whose message starts with "[401] ..."
-STATUS_CODE_PATTERN = re.compile(r"^\[(\d{3})\]")
+# A dropped connection or a timeout (openai.APITimeoutError is an APIConnectionError)
+NETWORK_ERRORS = (openai.APIConnectionError, TimeoutError, ConnectionError)
 
 
 # Errors
@@ -37,23 +37,19 @@ class EmbeddingAuthError(EmbeddingError):
 # Public functions
 
 def get_status_code(error):
-    """Read the HTTP status code from an NVIDIA error, or None when it has none."""
+    """Read the HTTP status code from an Azure OpenAI error, or None when it has none."""
 
-    # The NVIDIA client puts the HTTP status at the start of the message
-    match = STATUS_CODE_PATTERN.match(str(error))
-
-    # No status code, e.g. a timeout or a dropped connection
-    if not match:
+    # openai.APIStatusError carries the status; a timeout or dropped connection has none
+    status_code = getattr(error, "status_code", None)
+    if not isinstance(status_code, int):
         return None
-
-    status_code = int(match.group(1))
 
     return status_code
 
 
 def is_auth_error(status_code):
 
-    # 401 and 403 mean NVIDIA rejected the API key
+    # 401 and 403 mean Azure rejected the API key
     auth_error = status_code in AUTH_STATUS_CODES
 
     return auth_error
@@ -72,7 +68,7 @@ def is_retryable(status_code, error=None):
         return False
 
     # Only network errors are retried; anything else would fail the same way again
-    retryable = isinstance(error, (TimeoutError, ConnectionError))
+    retryable = isinstance(error, NETWORK_ERRORS)
 
     return retryable
 
