@@ -120,6 +120,13 @@ jobs:
             context: ./backend
             dockerfile: backend/services/notification-service/Dockerfile
 
+          # Image for the k3s migration Job (infrastructure/kubernetes/notification-migrate.yaml).
+          - service: notification-migrate
+            image: govai-notification-migrate
+            context: ./backend
+            dockerfile: backend/services/notification-service/Dockerfile
+            target: migration
+
           - service: agent
             image: govai-agent-service
             context: ./ai-platform/services/agent-service
