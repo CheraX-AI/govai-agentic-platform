@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from scripts import evaluation_files
 from scripts.evaluate_grounding import (
     DEFAULT_FIXTURE,
     Fixture,
@@ -121,7 +122,12 @@ def test_cli_fails_on_unsafe_acceptance_without_printing_claims(
     wrong["accepted"] = True
     path = tmp_path / "decisions.json"
     path.write_text(json.dumps(rows), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["evaluate_grounding", "--results", str(path)])
+    fixture_path = tmp_path / "fixture.json"
+    fixture_path.write_text(json.dumps(fixture), encoding="utf-8")
+    monkeypatch.setattr(evaluation_files, "DATA_ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", [
+        "evaluate_grounding", "--results", str(path), "--fixture", str(fixture_path)
+    ])
     with pytest.raises(SystemExit) as error:
         main()
     assert error.value.code == 1
@@ -135,6 +141,7 @@ def test_cli_fails_on_unsafe_acceptance_without_printing_claims(
 def test_cli_invalid_input_never_echoes_values(raw, tmp_path, monkeypatch, capsys):
     path = tmp_path / "invalid.json"
     path.write_text(raw, encoding="utf-8")
+    monkeypatch.setattr(evaluation_files, "DATA_ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["evaluate_grounding", "--fixture", str(path)])
     with pytest.raises(SystemExit) as error:
         main()

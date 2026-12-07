@@ -2,6 +2,8 @@
 
 import json
 
+from fake_checkpointer import FakeCheckpointer
+from fake_conversations import FakeConversationStore
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
@@ -10,9 +12,10 @@ from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, create_app
 from app.api.streaming import STREAM_MEDIA
 from app.conversations.service import ConversationService
-from app.graph.constants import FAILURE_INSUFFICIENT_KNOWLEDGE, INSUFFICIENT_KNOWLEDGE_REPLY
-from fake_checkpointer import FakeCheckpointer
-from fake_conversations import FakeConversationStore
+from app.graph.constants import (
+    FAILURE_INSUFFICIENT_KNOWLEDGE,
+    INSUFFICIENT_KNOWLEDGE_REPLY,
+)
 
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"
 CITIZEN = "11111111-2222-4333-8444-555555555555"

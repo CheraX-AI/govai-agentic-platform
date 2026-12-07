@@ -7,13 +7,19 @@ import time
 import uuid
 from pathlib import Path
 
+# Only the two documented, locally built test images may run in this workflow.
+# An image argument cannot supply Docker options, a registry URL or an arbitrary tag.
+
+TEST_IMAGES = ("govai-agent-privacy-check:ci", "govai-ci-agent-check:local")
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--image", required=True, help="Locally built agent image with pytest"
+        "--image", required=True, choices=TEST_IMAGES, help="Locally built test image"
     )
     args = parser.parse_args()
+    test_image = TEST_IMAGES[0] if args.image == TEST_IMAGES[0] else TEST_IMAGES[1]
     source = Path(__file__).resolve().parents[3]
     suffix = uuid.uuid4().hex[:12]
     network = "govai-privacy-check-" + suffix
@@ -58,6 +64,7 @@ def main():
             [
                 "docker",
                 "run",
+                "--pull=never",
                 "--rm",
                 "--name",
                 runner,
@@ -75,7 +82,7 @@ def main():
                 "LANGCHAIN_TRACING_V2=false",
                 "--env",
                 "OTEL_SDK_DISABLED=true",
-                args.image,
+                test_image,
                 "python",
                 "-m",
                 "pytest",

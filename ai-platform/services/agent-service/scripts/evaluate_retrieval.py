@@ -5,6 +5,8 @@ import json
 import math
 from pathlib import Path
 
+from scripts.evaluation_files import json_path
+
 # This tool never creates embeddings, connects to ChromaDB or calls an LLM.
 # Its report is diagnostic; it never writes a runtime cutoff or approves evidence.
 
@@ -13,7 +15,7 @@ MAX_INPUT_BYTES = 2 * 1024 * 1024
 
 
 def read_json(path):
-    with Path(path).open("rb") as handle:
+    with json_path(path).open("rb") as handle:
         raw = handle.read(MAX_INPUT_BYTES + 1)
     if len(raw) > MAX_INPUT_BYTES:
         raise ValueError("Input too large")

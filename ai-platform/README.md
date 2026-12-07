@@ -824,6 +824,16 @@ offline checks pass. GA-222 remains incomplete and grounding remains off by defa
 
 ### Longer-input and concurrency profile
 
+Evaluation CLI file access is restricted to regular `.json` files inside this
+checkout after resolving parent components and symbolic links. Hidden/private
+paths are rejected. Place synthetic observations and candidate model directories
+within the checkout (use an ignored local directory for model data); do not pass
+private configuration files or citizen records. Profile outputs must be new JSON
+files inside the checkout and are opened exclusively, so existing data cannot be
+overwritten. These restrictions also apply to the retrieval evaluation reader.
+The PostgreSQL check runner accepts only `govai-agent-privacy-check:ci` or
+`govai-ci-agent-check:local` and never pulls the test image automatically.
+
 `agent-service/scripts/profile_grounding.py` measures a resident local candidate
 with 1, 4 or 8 claims per request and 1 or 2 concurrent requests. Synthetic pair
 sizes were 93, 255 and 471 model tokens, including both source and claim. Every

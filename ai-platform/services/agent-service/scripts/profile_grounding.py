@@ -16,6 +16,7 @@ from scripts.benchmark_grounding import (
     predict,
     timing_summary,
 )
+from scripts.evaluation_files import json_path
 
 # All generated inputs are fictional. This measures validation work only,
 # without retrieval, generation, citizen records, API endpoints or deployment changes.
@@ -191,6 +192,7 @@ def main():
     parser.add_argument("--extractive-only", action="store_true")
     args = parser.parse_args()
     try:
+        output = json_path(args.output, output=True)
         runtime = load_candidate(args.model_directory)
         report = profile(
             runtime,
@@ -198,7 +200,8 @@ def main():
             lambda row: print(json.dumps(row), flush=True),
             args.extractive_only,
         )
-        args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        with output.open("x", encoding="utf-8") as handle:
+            handle.write(json.dumps(report, indent=2))
     except Exception:  # noqa: BLE001
 
         # Keep model backend exceptions, paths and prompt content out of diagnostics.

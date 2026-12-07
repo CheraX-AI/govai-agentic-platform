@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.agents.knowledge_agent.grounding import unique_fields, validate_grounded_answer
+from scripts.evaluation_files import json_path
 
 # The fixture is fictional English guidance, not an approved government corpus.
 # A candidate's saved decision is an observation, never permission to publish text.
@@ -50,7 +51,7 @@ class Observations(EvaluationModel):
 
 
 def read_json(path):
-    with Path(path).open("rb") as handle:
+    with json_path(path).open("rb") as handle:
         raw = handle.read(MAX_INPUT_BYTES + 1)
     if len(raw) > MAX_INPUT_BYTES:
         raise ValueError("Input too large")

@@ -33,7 +33,7 @@ def test_large_finite_logits_do_not_overflow():
 
 
 @pytest.fixture
-def model_files(tmp_path):
+def model_files(tmp_path, monkeypatch):
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"id2label": module.LABELS}), encoding="utf-8")
     (tmp_path / "tokenizer.json").write_text("{}", encoding="utf-8")
@@ -47,6 +47,15 @@ def model_files(tmp_path):
         },
     }
     (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    # Isolate the model's synthetic files while keeping real fixture reads bounded.
+
+    def synthetic_json(path):
+        target = path.resolve(strict=True)
+        target.relative_to(tmp_path.resolve())
+        return json.loads(target.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(module, "read_json", synthetic_json)
     return tmp_path
 
 
@@ -60,7 +69,7 @@ def test_manifest_records_are_verified_before_model_loading(model_files):
 def test_unknown_label_order_fails_even_if_file_hash_matches(model_files):
     (model_files / "config.json").write_text("{}", encoding="utf-8")
     path = model_files / "manifest.json"
-    manifest = read_json(path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     manifest["sha256"]["config.json"] = hashlib.sha256(b"{}").hexdigest()
     path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError):

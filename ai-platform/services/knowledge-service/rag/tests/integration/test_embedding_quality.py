@@ -13,7 +13,6 @@ from app.embeddings.storage import to_vector_store_batch
 from app.embeddings.validators import validate_chunks
 from tests.helpers import make_embedder, topic_records
 
-
 # Helper functions
 
 def cosine_similarity(first, second):
