@@ -4,7 +4,7 @@ import pytest
 
 from app.embeddings.config import REQUIRED_VARIABLES, load_settings
 from app.embeddings.exceptions import EmbeddingConfigError
-from tests.helpers import TEST_NVIDIA_KEY, make_env, write_env_file
+from tests.helpers import TEST_API_KEY, TEST_ENDPOINT, make_env, write_env_file
 
 # Helper functions
 
@@ -22,24 +22,24 @@ def test_every_setting_is_read_from_env_values():
     # All model details come from .env, none from code defaults
     settings = load_settings(make_env())
 
-    assert settings.api_key.get_secret_value() == TEST_NVIDIA_KEY
-    assert settings.model == "nvidia/test-embed-model"
+    assert settings.endpoint == TEST_ENDPOINT
+    assert settings.api_key.get_secret_value() == TEST_API_KEY
+    assert settings.model == "text-embedding-3-small"
     assert settings.batch_size == 20
     assert settings.max_retries == 3
     assert settings.retry_delay_seconds == 0.5
-    assert settings.truncate == "NONE"
 
 
 def test_settings_are_read_from_the_env_file(tmp_path, monkeypatch):
 
     # Without explicit values, load_settings reads the given .env file
     clear_embedding_variables(monkeypatch)
-    env_file = write_env_file(tmp_path / ".env", make_env(EMBEDDING_MODEL="nvidia/from-file"))
+    env_file = write_env_file(tmp_path / ".env", make_env(EMBEDDING_MODEL="embedding-from-file"))
 
     settings = load_settings(env_file=env_file)
 
-    assert settings.model == "nvidia/from-file"
-    assert settings.api_key.get_secret_value() == TEST_NVIDIA_KEY
+    assert settings.model == "embedding-from-file"
+    assert settings.api_key.get_secret_value() == TEST_API_KEY
 
 
 def test_environment_variables_override_the_env_file(tmp_path, monkeypatch):
@@ -56,26 +56,26 @@ def test_environment_variables_override_the_env_file(tmp_path, monkeypatch):
 
 def test_missing_env_file_reports_the_first_setting(tmp_path, monkeypatch):
 
-    # No file and no environment variables: the key is reported first
+    # No file and no environment variables: the endpoint is reported first
     clear_embedding_variables(monkeypatch)
 
-    with pytest.raises(EmbeddingConfigError, match="NVIDIA_API_KEY is required in .env"):
+    with pytest.raises(EmbeddingConfigError, match="AZURE_OPENAI_ENDPOINT is required in .env"):
         load_settings(env_file=tmp_path / "missing.env")
 
 
 def test_values_are_trimmed():
 
     # Spaces around a value in .env are ignored
-    settings = load_settings(make_env(EMBEDDING_MODEL="  nvidia/test-embed-model  "))
+    settings = load_settings(make_env(EMBEDDING_MODEL="  text-embedding-3-small  "))
 
-    assert settings.model == "nvidia/test-embed-model"
+    assert settings.model == "text-embedding-3-small"
 
 
-def test_truncate_is_case_insensitive():
+def test_endpoint_trailing_slash_is_removed():
 
-    settings = load_settings(make_env(EMBEDDING_TRUNCATE="end"))
+    settings = load_settings(make_env(AZURE_OPENAI_ENDPOINT=TEST_ENDPOINT + "/"))
 
-    assert settings.truncate == "END"
+    assert settings.endpoint == TEST_ENDPOINT
 
 
 # Rejecting settings
@@ -98,14 +98,16 @@ def test_missing_or_blank_setting_is_named(name):
 @pytest.mark.parametrize(
     "overrides, expected_message",
     [
-        ({"NVIDIA_API_KEY": "sk-wrong-provider-key"}, "must start with 'nvapi-'"),
-        ({"EMBEDDING_BATCH_SIZE": "0"}, "batch_size"),
-        ({"EMBEDDING_BATCH_SIZE": "51"}, "batch_size"),
-        ({"EMBEDDING_BATCH_SIZE": "many"}, "batch_size"),
-        ({"EMBEDDING_MAX_RETRIES": "-1"}, "max_retries"),
-        ({"EMBEDDING_MAX_RETRIES": "6"}, "max_retries"),
-        ({"EMBEDDING_RETRY_DELAY_SECONDS": "-1"}, "retry_delay_seconds"),
-        ({"EMBEDDING_TRUNCATE": "MIDDLE"}, "truncate"),
+        ({"AZURE_OPENAI_ENDPOINT": "http://govai-test.openai.azure.com/openai/v1"}, "must be an https:// URL"),
+        ({"AZURE_OPENAI_ENDPOINT": "govai-test.openai.azure.com"}, "must be an https:// URL"),
+        ({"AZURE_OPENAI_ENDPOINT": "https://govai-test.openai.azure.com/openai/deployments"}, "must end with '/openai/v1'"),
+        ({"EMBEDDING_BATCH_SIZE": "0"}, "EMBEDDING_BATCH_SIZE"),
+        ({"EMBEDDING_BATCH_SIZE": "51"}, "EMBEDDING_BATCH_SIZE"),
+        ({"EMBEDDING_BATCH_SIZE": "many"}, "EMBEDDING_BATCH_SIZE"),
+        ({"EMBEDDING_MAX_RETRIES": "-1"}, "EMBEDDING_MAX_RETRIES"),
+        ({"EMBEDDING_MAX_RETRIES": "6"}, "EMBEDDING_MAX_RETRIES"),
+        ({"EMBEDDING_RETRY_DELAY_SECONDS": "-1"}, "EMBEDDING_RETRY_DELAY_SECONDS"),
+        ({"EMBEDDING_RETRY_DELAY_SECONDS": "nan"}, "EMBEDDING_RETRY_DELAY_SECONDS"),
     ],
 )
 def test_invalid_settings_are_rejected(overrides, expected_message):
@@ -128,16 +130,16 @@ def test_batch_size_limits_are_accepted(batch_size):
 
 def test_api_key_never_appears_in_errors_or_repr():
 
-    # A wrong key must not be echoed back in the error message
-    wrong_key = "sk-secret-value-123456"
+    # Another setting is invalid: the error names it but never echoes the key
+    secret_key = "sk-secret-value-123456"
     with pytest.raises(EmbeddingConfigError) as error:
-        load_settings(make_env(NVIDIA_API_KEY=wrong_key))
+        load_settings(make_env(AZURE_OPENAI_API_KEY=secret_key, EMBEDDING_BATCH_SIZE="0"))
 
-    assert wrong_key not in str(error.value)
+    assert secret_key not in str(error.value)
 
     # A valid key is hidden when the settings are printed
     settings = load_settings(make_env())
 
-    assert TEST_NVIDIA_KEY not in repr(settings)
-    assert TEST_NVIDIA_KEY not in str(settings)
-    assert TEST_NVIDIA_KEY not in settings.model_dump_json()
+    assert TEST_API_KEY not in repr(settings)
+    assert TEST_API_KEY not in str(settings)
+    assert TEST_API_KEY not in settings.model_dump_json()

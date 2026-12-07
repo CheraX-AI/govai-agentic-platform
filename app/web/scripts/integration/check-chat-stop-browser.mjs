@@ -25,7 +25,7 @@ try{
  const rect=await evaluate('(()=>{const r=document.querySelector(".chat-send").getBoundingClientRect();return {w:r.width,h:r.height}})()');assert.ok(rect.w>=44&&rect.h>=44)
  await stop();await until('document.querySelector(".chat-partial").textContent.includes("Stopped")','partial marked stopped')
  assert.equal(await evaluate('document.querySelectorAll(".chat-message.citizen").length'),1,'double Stop must not send a prepared draft')
- assert.equal(await evaluate('document.querySelectorAll(".template-inline-citation,.template-controls").length'),0)
+ assert.equal(await evaluate('document.querySelectorAll(".template-controls").length'),0)
  await shot('stopped-desktop')
  await outcome('success');await submit();await until('document.querySelectorAll(".chat-message.ai").length===1','subsequent question')
  assert.equal(await evaluate('document.querySelectorAll(".chat-message.citizen").length'),2)

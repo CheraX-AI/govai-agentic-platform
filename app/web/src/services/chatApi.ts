@@ -3,9 +3,12 @@ import { ownedWebCSRF, WebAuthError, withWebSession } from './browserAuthAdapter
 // A document cited in the answer: number matches the [n] marker in the answer text.
 // page and url are optional (the documents have no public address yet).
 import { readChatStream, STREAM_MEDIA } from './chatStream.ts'
+import { readReplyBlocks } from '../../../shared/chat/blocks.ts'
+import type { Block } from '../../../shared/chat/blocks.ts'
 export type ChatSource = { number: number; title: string; page?: number; url?: string }
 // conversationId is the backend's ID for the open chat. It is never shown in the UI.
-export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string }
+// blocks are the validated structured blocks; answer stays the fallback text.
+export type ChatReply = { answer: string; sources: ChatSource[]; conversationId?: string; blocks?: Block[] }
 // code is the backend's error code when it sent one (e.g. answer_pending), unconfirmed for a lost reply, or empty for a blank answer; retryAfterMs is its Retry-After.
 export class ChatError extends Error {
  status: number
@@ -96,5 +99,6 @@ export async function sendChat(message: string, signal: AbortSignal, conversatio
  const returned = reply.conversation_id
  if((returned !== undefined && !isConversationId(returned)) || (conversationId && returned !== conversationId)) throw new ChatError(502,'Unable to retrieve a valid answer.')
  if (!reply.answer.trim()) throw new ChatError(502, 'No answer was returned. You can try again.', 'empty')
- return {answer:reply.answer,sources,...(returned !== undefined ? {conversationId:returned} : {})}
+ const blocks = readReplyBlocks(reply)
+ return {answer:reply.answer,sources,...(returned !== undefined ? {conversationId:returned} : {}),...(blocks.length ? {blocks} : {})}
 }

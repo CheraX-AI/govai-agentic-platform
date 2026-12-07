@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Sidebar } from './Sidebar'
 import type { ApplicationPage } from './Sidebar'
+import type { RecentChats } from './SidebarRecent'
 import { ContentContainer } from './ContentContainer'
 import { TopBar } from './TopBar'
 import '../../styles/application.css'
@@ -12,13 +13,13 @@ export function ApplicationLayout({
   children,
   onLogout,
   onNewChat,
-  conversationAvailable,
+  recent,
 }: {
   page: ApplicationPage
   children: ReactNode
   onLogout: () => void
   onNewChat?: () => void
-  conversationAvailable?: boolean
+  recent?: RecentChats
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -88,7 +89,7 @@ export function ApplicationLayout({
             page={page}
             onLogout={onLogout}
             onNewChat={onNewChat}
-            conversationAvailable={conversationAvailable}
+            recent={recent}
           />
         </aside>
         <div className="application-main">
@@ -124,7 +125,7 @@ export function ApplicationLayout({
 
             // Disclosures stay open; notification navigation closes the drawer.
             const target = event.target as HTMLElement
-            const disclosure = target.closest('.sidebar-account-settings, .notification-disclosure')
+            const disclosure = target.closest('.sidebar-account-settings, .notification-disclosure, .sidebar-recent-toggle')
             const navigate = target.closest('[data-close-navigation]')
             if (target.closest('a[href], button:not(:disabled)') && (!disclosure || navigate)) {
               closeMenu()
@@ -134,7 +135,7 @@ export function ApplicationLayout({
               page={page}
               onLogout={onLogout}
               onNewChat={onNewChat}
-              conversationAvailable={conversationAvailable}
+              recent={recent}
             />
           </div>
         </div>

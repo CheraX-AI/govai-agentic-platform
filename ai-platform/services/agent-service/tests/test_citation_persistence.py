@@ -102,7 +102,9 @@ def test_answer_and_encrypted_citations_are_saved_in_the_same_guarded_update():
     result, bundle = grounded()
     pool = RecordingPool()
     store = ConversationStore(pool, RING)
-    store.complete_turn(CONVERSATION, TURN, result.answer, attempt=3, citation_bundle=bundle)
+    store.complete_turn(
+        CONVERSATION, TURN, result.answer, attempt=3, citation_bundle=bundle
+    )
     query, params = pool.connection_record.calls[0]
     assert "answer_ciphertext = %s" in query and "citations_ciphertext = %s" in query
     assert "status = 'pending'" in query and "attempt = %s" in query
@@ -115,7 +117,9 @@ def test_answer_and_encrypted_citations_are_saved_in_the_same_guarded_update():
 @pytest.mark.parametrize("mismatch", ["turn", "conversation", "answer", "bytes"])
 def test_ciphertext_or_answer_swaps_do_not_restore_citations(mismatch):
     result, bundle = grounded()
-    sealed = RING.seal_text(bundle.model_dump_json(), field_aad(CONVERSATION, TURN, "citations"))
+    sealed = RING.seal_text(
+        bundle.model_dump_json(), field_aad(CONVERSATION, TURN, "citations")
+    )
     conversation, turn, answer = CONVERSATION, TURN, result.answer
     if mismatch == "turn":
         turn = "different-turn"
@@ -125,7 +129,10 @@ def test_ciphertext_or_answer_swaps_do_not_restore_citations(mismatch):
         answer = "Different answer."
     else:
         sealed = sealed[:-1] + bytes([sealed[-1] ^ 1])
-    assert ConversationStore(None, RING).open_citations(sealed, conversation, turn, answer) is None
+    assert (
+        ConversationStore(None, RING).open_citations(sealed, conversation, turn, answer)
+        is None
+    )
 
 
 def test_corrupt_citation_metadata_does_not_discard_a_readable_history_turn():
@@ -133,8 +140,12 @@ def test_corrupt_citation_metadata_does_not_discard_a_readable_history_turn():
     row = {
         "seq": 1,
         "turn_id": TURN,
-        "question_ciphertext": RING.seal_text(QUESTION, field_aad(CONVERSATION, TURN, "question")),
-        "answer_ciphertext": RING.seal_text(result.answer, field_aad(CONVERSATION, TURN, "answer")),
+        "question_ciphertext": RING.seal_text(
+            QUESTION, field_aad(CONVERSATION, TURN, "question")
+        ),
+        "answer_ciphertext": RING.seal_text(
+            result.answer, field_aad(CONVERSATION, TURN, "answer")
+        ),
         "citations_ciphertext": b"corrupt",
         "created_at": datetime.now(UTC),
         "answered_at": datetime.now(UTC),
@@ -145,12 +156,18 @@ def test_corrupt_citation_metadata_does_not_discard_a_readable_history_turn():
 
 
 class CitedAgent:
-    def __init__(self):
+    def __init__(self, structured=False):
         self.calls = 0
+        self.structured = structured
 
     def answer(self, question, **kwargs):
         self.calls += 1
         result, _ = grounded()
+        if self.structured:
+            passage = "Follow these steps:\n1. File TF-1.\n2. Visit the test counter."
+            result = validate_grounded_answer(
+                draft(passage), [{**EVIDENCE, "text": passage}], TODAY
+            )
         return KnowledgeAnswer(
             answer=result.answer,
             sources=result.sources,
@@ -160,32 +177,53 @@ class CitedAgent:
         )
 
 
-def test_new_answer_retry_and_history_preserve_citations_without_rerunning_generation():
-    agent = CitedAgent()
+@pytest.mark.parametrize("structured", [False, True])
+def test_new_answer_retry_and_history_preserve_citations_without_rerunning_generation(
+    structured,
+):
+    agent = CitedAgent(structured)
     setup = MemorySetup(agent=agent)
     with setup.client as client:
+        client.app.state.settings = client.app.state.settings.model_copy(
+            update={"structured_blocks": structured}
+        )
         first = client.post(CHAT_PATH, json={"message": QUESTION}, headers=AUTH)
         assert first.status_code == 200
         body = first.json()
         conversation_id = body["conversation_id"]
         replay = client.post(
-            CHAT_PATH, json={"message": QUESTION, "conversation_id": conversation_id}, headers=AUTH
+            CHAT_PATH,
+            json={"message": QUESTION, "conversation_id": conversation_id},
+            headers=AUTH,
         )
         assert replay.status_code == 200
         assert replay.json()["answer"] == body["answer"]
-        assert replay.json()["sources"][0]["title"].startswith("Saved reference (not reverified):")
+        assert replay.json()["sources"][0]["title"].startswith(
+            "Saved reference (not reverified):"
+        )
         assert agent.calls == 1
         path = f"/api/v1/conversations/{conversation_id}/turns"
         history = client.get(path, headers=AUTH)
         assert history.status_code == 200
         assert history.json()["turns"][0]["sources"] == replay.json()["sources"]
-        for private in ("provenance", "citation_bundle", "document_id", "passage_sha256"):
+        if structured:
+            assert body["blocks"][0]["type"] == "steps"
+            assert replay.json()["blocks"] == body["blocks"]
+            assert history.json()["turns"][0]["blocks"] == body["blocks"]
+        for private in (
+            "provenance",
+            "citation_bundle",
+            "document_id",
+            "passage_sha256",
+        ):
             assert private not in history.text
         other = client.get(path, headers={**AUTH, "X-GovAI-Citizen": OTHER_CITIZEN})
         assert other.status_code == 404
         assert EVIDENCE["document_title"] not in other.text
         assert (
-            client.delete(f"/api/v1/conversations/{conversation_id}", headers=AUTH).status_code
+            client.delete(
+                f"/api/v1/conversations/{conversation_id}", headers=AUTH
+            ).status_code
             == 204
         )
         assert client.get(path, headers=AUTH).status_code == 404

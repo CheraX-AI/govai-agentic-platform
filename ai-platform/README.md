@@ -6,7 +6,7 @@ says otherwise.
 
 ```text
 Browser ──► agent-chat (Chainlit, :8502) ──► knowledge-service (internal) ──► ChromaDB
-                    └──► NVIDIA LLM                          └──► NVIDIA embeddings
+                    └──► Azure OpenAI chat model             └──► Azure OpenAI embeddings
 ```
 
 Details: [agent-service/README.md](services/agent-service/README.md) and
@@ -21,9 +21,10 @@ Copy-Item ai-platform/services/agent-service/.env.example ai-platform/services/a
 Copy-Item ai-platform/services/knowledge-service/rag/.env.example ai-platform/services/knowledge-service/rag/.env
 ```
 
-`knowledge-service/rag/.env` needs an NVIDIA API key (build.nvidia.com) for the
-embeddings. `agent-service/.env` needs the Azure OpenAI endpoint, API key, and
-deployment name (`LLM_MODEL`) for the chat model.
+Both services use the same Azure OpenAI resource. `knowledge-service/rag/.env` needs its
+endpoint, API key, and the embedding deployment name (`EMBEDDING_MODEL`, a
+`text-embedding-3-small` deployment). `agent-service/.env` needs the endpoint, API key,
+and the chat deployment name (`LLM_MODEL`).
 
 ## 2. Use both compose files (once per terminal)
 
@@ -98,7 +99,7 @@ active:
 | Offline only (agent) | `ai-platform/services/agent-service` | `pytest --ignore tests/test_llm_live.py --ignore tests/test_rag_live.py` |
 | Offline only (RAG) | `ai-platform/services/knowledge-service/rag` | `pytest tests/unit` |
 
-Tests that need NVIDIA, SeaweedFS, or ChromaDB are skipped when those are not available;
+Tests that need Azure OpenAI, SeaweedFS, or ChromaDB are skipped when those are not available;
 `pytest -rs` shows why.
 
 ## Troubleshooting

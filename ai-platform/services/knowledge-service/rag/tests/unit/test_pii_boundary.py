@@ -1,10 +1,10 @@
-"""Intercept serialized NVIDIA SDK requests; never contact NVIDIA."""
+"""Intercept serialized Azure SDK requests; never contact an external provider."""
 
 import json
 
+import httpx2
 import pytest
-import requests
-from langchain_nvidia_ai_endpoints import NVIDIAEmbeddings
+from langchain_openai import OpenAIEmbeddings
 
 from app.embeddings.config import EmbeddingSettings
 from app.embeddings.embedding_service import (
@@ -14,63 +14,61 @@ from app.embeddings.embedding_service import (
     embed_query,
 )
 from app.embeddings.exceptions import EmbeddingError
-from tests.helpers import TEST_NVIDIA_KEY
+from tests.helpers import TEST_API_KEY
 
 PERSONAL = "199512345678 N1234567 0771234567 synthetic@example.test"
 
 
-# Intercept Session.send after the real SDK has built a PreparedRequest.
+# Intercept HTTP after the real SDK has serialized its request.
 # The API key below is synthetic, and every URL must be the stubbed test origin.
 
 
-def stub_nvidia(monkeypatch, fail_first=False, always_fail=False):
+def stub_azure(fail_first=False, always_fail=False):
     payloads = []
 
-    def send(session, request, **kwargs):
-        assert request.url.startswith("https://synthetic.test/v1/")
-        response = requests.Response()
-        response.request = request
-        response.url = request.url
-        response.status_code = 200
-        response.headers["Content-Type"] = "application/json"
-        if request.method == "GET":
-            body = {"data": [{"id": "synthetic-embedding", "object": "model"}]}
-        else:
-            payload = json.loads(request.body)
-            payloads.append(payload)
-            body = {
+    def receive(request):
+        assert str(request.url).startswith("https://synthetic.test/openai/v1/")
+        payload = json.loads(request.content)
+        payloads.append(payload)
+        if always_fail or (fail_first and len(payloads) == 1):
+            return httpx2.Response(
+                503 if fail_first else 400, json={"error": {"message": PERSONAL}}
+            )
+        return httpx2.Response(
+            200,
+            json={
                 "data": [
                     {"index": i, "embedding": [0.1, 0.2, 0.3]}
                     for i, _ in enumerate(payload["input"])
                 ]
-            }
-            if always_fail or (fail_first and len(payloads) == 1):
-                response.status_code = 503 if fail_first else 400
-                body = {"detail": PERSONAL}
-        response._content = json.dumps(body).encode()
-        return response
+            },
+        )
 
-    monkeypatch.setattr(requests.Session, "send", send)
-    model = NVIDIAEmbeddings(
+    transport = httpx2.MockTransport(receive)
+    model = OpenAIEmbeddings(
         model="synthetic-embedding",
-        api_key=TEST_NVIDIA_KEY,
-        base_url="https://synthetic.test/v1",
-        max_batch_size=2,
+        api_key=TEST_API_KEY,
+        base_url="https://synthetic.test/openai/v1",
+        chunk_size=2,
+        max_retries=0,
+        check_embedding_ctx_length=False,
+        http_client=httpx2.Client(transport=transport),
+        http_async_client=httpx2.AsyncClient(transport=transport),
     )
     settings = EmbeddingSettings(
-        api_key=TEST_NVIDIA_KEY,
+        endpoint="https://synthetic.test/openai/v1",
+        api_key=TEST_API_KEY,
         model="synthetic-embedding",
         batch_size=2,
         max_retries=1,
         retry_delay_seconds=0,
-        truncate="NONE",
     )
     return Embedder(embedding_model=model, settings=settings), payloads
 
 
 @pytest.mark.parametrize("passage", [False, True], ids=["query", "document-and-title"])
-def test_actual_nvidia_payload_masks_queries_passages_and_titles(monkeypatch, passage):
-    embedder, payloads = stub_nvidia(monkeypatch)
+def test_actual_azure_payload_masks_queries_passages_and_titles(passage):
+    embedder, payloads = stub_azure()
     if passage:
         chunk = Chunk(
             chunk_id="synthetic:0",
@@ -94,15 +92,15 @@ def test_actual_nvidia_payload_masks_queries_passages_and_titles(monkeypatch, pa
     )
 
 
-def test_retry_reuses_only_masked_request_and_errors_are_private(monkeypatch, caplog):
-    embedder, payloads = stub_nvidia(monkeypatch, fail_first=True)
+def test_retry_reuses_only_masked_request_and_errors_are_private(caplog):
+    embedder, payloads = stub_azure(fail_first=True)
     embed_query(embedder, PERSONAL)
     assert len(payloads) == 2
     assert payloads[0] == payloads[1]
     assert all(original not in json.dumps(payloads) for original in PERSONAL.split())
     assert all(original not in caplog.text for original in PERSONAL.split())
 
-    embedder, _ = stub_nvidia(monkeypatch, always_fail=True)
+    embedder, _ = stub_azure(always_fail=True)
     with pytest.raises(EmbeddingError) as failure:
         embed_query(embedder, PERSONAL)
     assert all(original not in str(failure.value) for original in PERSONAL.split())

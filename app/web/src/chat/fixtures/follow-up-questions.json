@@ -1,0 +1,18 @@
+{
+  "answer": "Here is the synthetic answer.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Synthetic answer with suggested follow-ups."
+    },
+    {
+      "type": "follow_up_questions",
+      "items": [
+        "What are the fees?",
+        "Where is the office?",
+        "How long does it take?"
+      ]
+    }
+  ]
+}

@@ -119,7 +119,7 @@ def test_format_seconds():
 @pytest.mark.parametrize(
     "error",
     [
-        EmbeddingAuthError("nvapi-secret-key rejected"),
+        EmbeddingAuthError("azure-secret-key rejected"),
         StorageConnectionError("http://seaweedfs:8333 is not reachable"),
         VectorStoreConnectionError("chromadb:8000 is not reachable"),
         RuntimeError("Traceback password=hunter2"),
@@ -129,7 +129,7 @@ def test_friendly_error_hides_technical_details(error):
 
     message = dashboard.friendly_error(error)
 
-    for secret in ("nvapi", "seaweedfs", "chromadb", "hunter2", "Traceback"):
+    for secret in ("azure-secret-key", "seaweedfs", "chromadb", "hunter2", "Traceback"):
         assert secret not in message
 
 

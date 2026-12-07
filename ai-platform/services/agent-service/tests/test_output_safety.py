@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE
 from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import ValidationError
 from test_knowledge_agent import make_agent
 from test_pii_boundary import provider_with_transport
 from test_workflow import FakeKnowledgeAgent
@@ -66,7 +67,14 @@ def test_ordinary_guidance_markdown_and_languages_remain_unchanged(answer):
 @pytest.mark.parametrize(
     "answer",
     [None, "", " ", "x" * 32769, "க" * 11000, "\ud800"],
-    ids=["non-text", "empty", "spaces", "oversized-ascii", "oversized-utf8", "invalid-unicode"],
+    ids=[
+        "non-text",
+        "empty",
+        "spaces",
+        "oversized-ascii",
+        "oversized-utf8",
+        "invalid-unicode",
+    ],
 )
 def test_empty_invalid_and_oversized_outputs_fail_closed(answer):
     with pytest.raises(UnsafeOutputError):
@@ -109,7 +117,9 @@ class ChunkModel:
                 yield AIMessage(content=part)
             if self.fail:
                 raise RuntimeError("synthetic private provider error")
-            yield AIMessage(content="", response_metadata={"finish_reason": self.finish})
+            yield AIMessage(
+                content="", response_metadata={"finish_reason": self.finish}
+            )
         finally:
             self.closed = True
 
@@ -179,7 +189,9 @@ class WireGraph:
 
 @pytest.mark.parametrize("text, fail", [(UNSAFE[0], False), (SAFE[0], True)])
 @pytest.mark.parametrize("asynchronous", [False, True])
-def test_http_stream_releases_only_an_error_on_rejection_or_late_failure(text, fail, asynchronous):
+def test_http_stream_releases_only_an_error_on_rejection_or_late_failure(
+    text, fail, asynchronous
+):
     graph = WireGraph(text, fail=fail)
     body = ChatRequest(message="Synthetic question")
     if asynchronous:
@@ -226,7 +238,9 @@ def test_citation_cleanup_cannot_assemble_an_unsafe_link(streaming):
     agent, _, _ = make_agent(sources=[SYNTHETIC_SOURCE], replies=[raw])
     published = []
     with pytest.raises(UnsafeOutputError):
-        agent.answer(SYNTHETIC_QUESTION, on_text=published.append if streaming else None)
+        agent.answer(
+            SYNTHETIC_QUESTION, on_text=published.append if streaming else None
+        )
     assert published == []
 
 
@@ -265,7 +279,9 @@ def test_replayed_answer_is_checked_without_rewriting_the_saved_record():
     service = SimpleNamespace(start=lambda *args: saved)
     question = "ගමන් බලපත්‍ර සේවාව ගැන කියන්න."
     response = answer_in_conversation(
-        SimpleNamespace(conversations=service),
+        SimpleNamespace(
+            conversations=service, settings=SimpleNamespace(structured_blocks=False)
+        ),
         ChatRequest(message=question),
         "synthetic-citizen",
         {"request_id": "synthetic-request"},
@@ -288,22 +304,22 @@ def test_sdk_stream_without_explicit_completion_releases_no_text(asynchronous):
     assert published == []
 
 
-# This branch has a text-only response contract, not a verified action resolver.
-# Unknown presentation data must not become structured actions on the wire.
+# Dev's v1 blocks do not establish trust in proposed v2 action records.
+# Unknown presentation/action fields must not reach the response wire.
 
 
 def test_text_response_does_not_expose_proposed_action_fields():
-    response = ChatResponse.model_validate(
-        {
-            "answer": SAFE[0],
-            "presentation": {
-                "version": 2,
-                "blocks": [{"record_id": "synthetic-office", "verified": True}],
-            },
-            "actions": [{"url": "https://invalid.test/synthetic"}],
-        }
-    )
-    assert response.model_dump(exclude_none=True) == {"answer": SAFE[0]}
+    with pytest.raises(ValidationError):
+        ChatResponse.model_validate(
+            {
+                "answer": SAFE[0],
+                "presentation": {
+                    "version": 2,
+                    "blocks": [{"record_id": "synthetic-office", "verified": True}],
+                },
+                "actions": [{"url": "https://invalid.test/synthetic"}],
+            }
+        )
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

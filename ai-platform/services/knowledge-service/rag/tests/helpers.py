@@ -1,11 +1,13 @@
-"""Shared test helpers: the real NVIDIA embedder from rag/.env, and test data builders.
+"""Shared test helpers: the real Azure OpenAI embedder from rag/.env, fakes, and test data builders.
 
-Tests that need NVIDIA call the real API with the settings in rag/.env. When the
-key is missing they are skipped with a clear reason. They send only the short
-synthetic sentences built here, never real government documents.
+Unit tests use the fake client and never call Azure. Integration tests that need
+the real API use the settings in rag/.env and are skipped with a clear reason
+when they are missing; they send only the short synthetic sentences built here.
 """
 
 
+import httpx
+import openai
 import pytest
 from dotenv import dotenv_values
 from langchain_core.embeddings import Embeddings
@@ -22,16 +24,19 @@ from app.embeddings import (
 )
 from app.embeddings.config import ENV_FILE, REQUIRED_VARIABLES
 
-# Has the NVIDIA key format, so settings accept it, but it is not a real key: NVIDIA rejects it
-TEST_NVIDIA_KEY = "nvapi-test-key-not-real-1234"
+# Settings accept this key, but it is not a real key: Azure rejects it with 401
+TEST_API_KEY = "azure-test-key-not-real-1234"
 
-# Model name used in test data that never reaches NVIDIA
+# A valid Azure v1 endpoint shape; unit tests never send a request to it
+TEST_ENDPOINT = "https://govai-test.openai.azure.com/openai/v1"
+
+# Model name used in test data that never reaches Azure
 TEST_MODEL = "test-model"
 
-# Vector size used in test data that never reaches NVIDIA
+# Vector size used in test data that never reaches Azure
 DIMENSION = 8
 
-# NVIDIA rejects inputs longer than 65,536 characters with a 400 error
+# About 14,000 tokens; text-embedding-3 models reject inputs over 8,191 tokens with a 400 error
 TOO_LONG_TEXT = "TIN registration requires a completed form. " * 2000
 
 # Chunks on different topics, for checking that search finds the right one
@@ -42,16 +47,16 @@ TOPIC_TEXTS = [
 ]
 
 
-# Real NVIDIA
+# Real Azure OpenAI
 
 def real_settings(**overrides):
     """The settings from rag/.env, with some values replaced. Skips the test when they are missing."""
 
-    # Load the real settings; without them the test cannot reach NVIDIA
+    # Load the real settings; without them the test cannot reach Azure
     try:
         settings = load_settings()
     except EmbeddingConfigError as error:
-        pytest.skip(f"real NVIDIA settings are not available in rag/.env ({error})")
+        pytest.skip(f"real Azure OpenAI settings are not available in rag/.env ({error})")
 
     # Replace the values the test needs, such as a small batch size
     settings = settings.model_copy(update=overrides)
@@ -61,7 +66,7 @@ def real_settings(**overrides):
 
 def make_embedder(**overrides):
 
-    # The real NVIDIA client, built from the settings in rag/.env
+    # The real Azure OpenAI client, built from the settings in rag/.env
     embedder = create_embedder(real_settings(**overrides))
 
     return embedder
@@ -69,17 +74,40 @@ def make_embedder(**overrides):
 
 def make_invalid_key_embedder(**overrides):
 
-    # The real NVIDIA client with a key NVIDIA rejects; any API call fails with 403
-    overrides["api_key"] = SecretStr(TEST_NVIDIA_KEY)
+    # The real Azure OpenAI client with a key Azure rejects; any API call fails with 401
+    overrides["api_key"] = SecretStr(TEST_API_KEY)
     embedder = make_embedder(**overrides)
 
     return embedder
 
 
-# Fake NVIDIA, for tests that must not call the API
+# Fake Azure OpenAI, for tests that must not call the API
+
+def status_error(status_code, message="request failed"):
+    """An openai.APIStatusError with the given HTTP status, as the real client raises it."""
+
+    # The client builds its errors from the HTTP response, so a response is needed
+    request = httpx.Request("POST", f"{TEST_ENDPOINT}/embeddings")
+    response = httpx.Response(status_code, request=request)
+    error = openai.APIStatusError(f"Error code: {status_code} - {message}", response=response, body=None)
+
+    return error
+
+
+def connection_error():
+
+    # A dropped connection, as the real client raises it
+    error = openai.APIConnectionError(request=httpx.Request("POST", f"{TEST_ENDPOINT}/embeddings"))
+
+    return error
+
 
 class FakeEmbeddings(Embeddings):
-    """Returns a fixed query vector, or raises the given errors first, and records each call."""
+    """Returns a fixed vector and records each call.
+
+    errors is a queue shared by both methods: each call takes the next entry and
+    raises it, or succeeds when the entry is None or the queue is empty.
+    """
 
     def __init__(self, vector=None, errors=()):
 
@@ -92,19 +120,28 @@ class FakeEmbeddings(Embeddings):
 
         # Fail with the next queued error, then return the vector
         self.query_calls.append(text)
-        if self.errors:
-            raise self.errors.pop(0)
+        self.raise_next_error()
 
         return self.vector
 
     def embed_documents(self, texts):
 
+        # Fail with the next queued error, then return one vector per text
         self.document_calls.append(texts)
+        self.raise_next_error()
         vectors = []
         for _ in texts:
             vectors.append(self.vector)
 
         return vectors
+
+    def raise_next_error(self):
+
+        # None in the queue lets that call succeed
+        if self.errors:
+            error = self.errors.pop(0)
+            if error is not None:
+                raise error
 
 
 def make_fake_embedder(vector=None, errors=(), **overrides):
@@ -134,14 +171,14 @@ def write_real_env_file(path, **overrides):
 
 def make_settings(**overrides):
 
-    # Valid settings for code that does not call NVIDIA
+    # Valid settings for code that does not call Azure
     values = {
-        "api_key": TEST_NVIDIA_KEY,
+        "endpoint": TEST_ENDPOINT,
+        "api_key": TEST_API_KEY,
         "model": TEST_MODEL,
         "batch_size": 2,
         "max_retries": 2,
         "retry_delay_seconds": 0,
-        "truncate": "NONE",
     }
     values.update(overrides)
 
@@ -154,12 +191,12 @@ def make_env(**overrides):
     """A complete, valid set of .env values, with some replaced by overrides."""
 
     values = {
-        "NVIDIA_API_KEY": TEST_NVIDIA_KEY,
-        "EMBEDDING_MODEL": "nvidia/test-embed-model",
+        "AZURE_OPENAI_ENDPOINT": TEST_ENDPOINT,
+        "AZURE_OPENAI_API_KEY": TEST_API_KEY,
+        "EMBEDDING_MODEL": "text-embedding-3-small",
         "EMBEDDING_BATCH_SIZE": "20",
         "EMBEDDING_MAX_RETRIES": "3",
         "EMBEDDING_RETRY_DELAY_SECONDS": "0.5",
-        "EMBEDDING_TRUNCATE": "NONE",
     }
     values.update(overrides)
 

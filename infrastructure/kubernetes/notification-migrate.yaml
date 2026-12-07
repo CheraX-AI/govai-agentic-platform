@@ -1,0 +1,73 @@
+# Run explicitly before the runtime, using the migration-target image.
+# The migration owner is never injected into the runtime Deployment.
+
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: govai-notification-migrate
+  namespace: govai
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 120
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: govai-notification-migrate
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          # Build with Docker target "migration" from the same source revision.
+          image: registry.invalid/govai/notification-migrate:REPLACE_WITH_REVIEWED_IMAGE
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: govai-notification-database
+          env:
+            - name: NOTIFICATION_ENV
+              value: production
+            - name: NOTIFICATION_DB_USER
+              value: govai_notifications_owner
+            - name: NOTIFICATION_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: govai-notification-migration
+                  key: NOTIFICATION_DB_PASSWORD
+            - name: NOTIFICATION_DB_SSLMODE
+              value: verify-full
+            - name: NOTIFICATION_DB_CA_FILE
+              value: /etc/govai/trust/database-ca.pem
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+            limits:
+              cpu: "1"
+              memory: 256Mi
+              ephemeral-storage: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: database-trust
+              mountPath: /etc/govai/trust
+              readOnly: true
+      volumes:
+        - name: database-trust
+          configMap:
+            name: govai-notification-trust
+            defaultMode: 0444
+            items:
+              - key: database-ca.pem
+                path: database-ca.pem

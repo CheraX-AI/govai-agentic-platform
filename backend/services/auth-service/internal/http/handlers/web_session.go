@@ -32,6 +32,7 @@ type WebSessionHandler struct {
 	loginLimiter  RegistrationLimiter
 	origin        string
 	chat          *webChat
+	conversations *webConversations
 	notifications *webNotifications
 	profile       *ProfileHandler
 }

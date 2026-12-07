@@ -9,10 +9,10 @@ pypdf==6.21.2
 langchain-text-splitters==1.1.3
 
 # Shared LangChain Document type
-langchain-core==1.7.0
+langchain-core==1.7.3
 
-# Embeddings through the NVIDIA API
-langchain-nvidia-ai-endpoints==1.5.0
+# Embeddings through Azure OpenAI (OpenAI-compatible v1 endpoint)
+langchain-openai==1.7.3
 
 # Settings, chunk, and result models
 pydantic==2.14.1

@@ -1,0 +1,14 @@
+/* Reply progress in the chat thread: typing dots and partial text. */
+.chat-typing { display: inline-flex; gap: 4px; align-items: center; padding: 12px 14px; border-radius: 18px 18px 18px 4px; background: #f1f2f4; }
+.chat-typing > span { width: 6px; height: 6px; border-radius: 50%; background: #8b1a2e; animation: chat-pulse 1.2s ease-in-out infinite; }
+.chat-typing > span:nth-child(2) { animation-delay: .15s; }
+.chat-typing > span:nth-child(3) { animation-delay: .3s; }
+@keyframes chat-pulse { 0%, 80%, 100% { opacity: .3; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .chat-typing > span { animation: none; } }
+
+/* Partial output remains plain text until the complete reply is validated. */
+.chat-partial { color: #142033; padding: 16px 0; font-family: "GovAI Inter", "Noto Sans Sinhala", "Noto Sans Tamil", sans-serif; font-size: 15px; line-height: 1.65; }
+.chat-partial > p { color: #666; font-size: 13px; margin: 0 0 8px; }
+
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .chat-typing { background: #2f2f2f; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .chat-typing > span { background: #f28b9c; }

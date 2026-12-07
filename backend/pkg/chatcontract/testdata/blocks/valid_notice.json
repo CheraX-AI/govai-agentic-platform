@@ -1,0 +1,27 @@
+{
+  "_comment": "Notice levels.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "notice",
+        "level": "info",
+        "text": "Synthetic info."
+      },
+      {
+        "type": "notice",
+        "level": "important",
+        "title": "Note",
+        "text": "Synthetic important."
+      },
+      {
+        "type": "notice",
+        "level": "warning",
+        "text": "Synthetic warning."
+      }
+    ]
+  }
+}

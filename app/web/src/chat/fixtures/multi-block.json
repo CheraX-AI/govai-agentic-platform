@@ -1,0 +1,56 @@
+{
+  "answer": "Synthetic multi-block answer.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "text",
+      "text": "Here is how to apply for the synthetic certificate."
+    },
+    {
+      "type": "steps",
+      "items": [
+        {
+          "text": "Fill the form."
+        },
+        {
+          "text": "Visit the office."
+        }
+      ]
+    },
+    {
+      "type": "document_checklist",
+      "items": [
+        {
+          "text": "Synthetic ID card",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type": "fees",
+      "items": [
+        {
+          "label": "Fee",
+          "amount": "500",
+          "currency": "LKR"
+        }
+      ]
+    },
+    {
+      "type": "office_details",
+      "name": "Synthetic Divisional Office",
+      "website": "https://www.ds.gov.lk/"
+    },
+    {
+      "type": "notice",
+      "level": "warning",
+      "text": "Preview only. Not government guidance."
+    },
+    {
+      "type": "follow_up_questions",
+      "items": [
+        "Can someone apply for me?"
+      ]
+    }
+  ]
+}

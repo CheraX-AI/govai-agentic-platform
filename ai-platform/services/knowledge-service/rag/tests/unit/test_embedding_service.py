@@ -1,13 +1,11 @@
-"""Tests for app/embeddings/embedding_service.py against the real NVIDIA API.
+"""Tests for app/embeddings/embedding_service.py with a fake client; no request reaches Azure.
 
-Settings come from rag/.env; the tests are skipped when NVIDIA_API_KEY is
-missing. Only short synthetic sentences are sent. Failures are produced for
-real: a key NVIDIA rejects (403), and a chunk longer than NVIDIA accepts (400).
+Failures use real openai error objects (status_error), so retries and the
+rejected-key handling are checked against what the real client raises.
 """
 
-import numpy as np
 import pytest
-from langchain_core.embeddings import Embeddings
+from langchain_openai import OpenAIEmbeddings
 
 from app.embeddings import embedding_service
 from app.embeddings.config import load_settings
@@ -20,188 +18,180 @@ from app.embeddings.embedding_service import (
 from app.embeddings.exceptions import EmbeddingAuthError
 from app.embeddings.validators import validate_chunks
 from tests.helpers import (
-    TOO_LONG_TEXT,
+    TEST_ENDPOINT,
     chunk_ids,
     make_chunk_records,
-    make_embedder,
     make_env,
-    make_invalid_key_embedder,
-    real_settings,
-    topic_records,
+    make_fake_embedder,
+    status_error,
 )
 
 # Helper functions
 
+
 def load_test_chunks(records):
 
     # Check the records and turn them into Chunk objects, as the pipeline does
+
     chunks = validate_chunks(records, "test.pdf")
 
     return chunks
 
 
-def cosine_similarity(first, second):
+def batch_sizes(embedder):
 
-    # Convert the vectors to numpy arrays
-    first = np.array(first)
-    second = np.array(second)
+    # How many texts the fake client received in each request
 
-    # Dot product divided by the product of the lengths
-    similarity = np.dot(first, second) / (np.linalg.norm(first) * np.linalg.norm(second))
+    sizes = []
+    for texts in embedder.embedding_model.document_calls:
+        sizes.append(len(texts))
 
-    return similarity
-
-
-# NVIDIA client
-
-@pytest.fixture
-def configured_client(monkeypatch):
-    # SDK initialization can discover models over HTTP. Settings checks stay
-    # offline; test_pii_boundary inspects real SDK requests through a stub transport.
-    class SettingsOnlyEmbeddings(Embeddings):
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-        def embed_documents(self, texts):
-            raise AssertionError("Settings checks must not embed documents")
-
-        def embed_query(self, text):
-            raise AssertionError("Settings checks must not embed queries")
-
-    monkeypatch.setattr(
-        "langchain_nvidia_ai_endpoints.NVIDIAEmbeddings",
-        SettingsOnlyEmbeddings,
-    )
+    return sizes
 
 
-def test_create_embedder_uses_the_env_settings(configured_client):
+# Azure OpenAI client
 
-    # Verify constructor settings without contacting a provider.
+
+def test_create_embedder_uses_the_env_settings():
+
+    # Creating the client does not call the API
+
     embedder = create_embedder(load_settings(make_env()))
+    client = embedder.embedding_model
 
-    assert embedder.embedding_model.model == "nvidia/test-embed-model"
-    assert embedder.embedding_model.truncate == "NONE"
-    assert embedder.embedding_model.max_batch_size == 20
-
-
-def test_create_embedder_passes_truncate_from_env(configured_client):
-
-    # The truncate mode comes from .env, not from the code
-    embedder = create_embedder(load_settings(make_env(EMBEDDING_TRUNCATE="END")))
-
-    assert embedder.embedding_model.truncate == "END"
+    assert isinstance(client, OpenAIEmbeddings)
+    assert client.model == "text-embedding-3-small"
+    assert client.openai_api_base == TEST_ENDPOINT
+    assert client.chunk_size == 20
 
 
-def test_real_settings_come_from_rag_env():
+def test_client_never_retries_or_splits_on_its_own():
 
-    # The real-API tests use the model configured in rag/.env
-    settings = real_settings()
+    # call_with_retry owns the retries; text is sent as it is, with no tokenizer download
 
-    assert settings.model
-    assert settings.api_key.get_secret_value().startswith("nvapi-")
+    client = create_embedder(load_settings(make_env())).embedding_model
+
+    assert client.max_retries == 0
+    assert client.check_embedding_ctx_length is False
 
 
 # Embedding in batches
 
+
 def test_chunks_are_embedded_in_batches():
 
-    # Five chunks with batch size 2 are sent to NVIDIA in three requests
+    # Five chunks with batch size 2 are sent in three requests
+
     chunks = load_test_chunks(make_chunk_records(5))
+    embedder = make_fake_embedder(batch_size=2)
 
-    result = embed_chunks(chunks, make_embedder(batch_size=2))
+    result = embed_chunks(chunks, embedder)
 
+    assert batch_sizes(embedder) == [2, 2, 1]
     assert result.failed == []
     assert result.auth_failed is False
 
     # Each embedding keeps its chunk ID, text, and metadata, in order
+
     assert chunk_ids(result.embedded) == chunk_ids(chunks)
     for embedded, chunk in zip(result.embedded, chunks):
         assert embedded.text == chunk.text
         assert embedded.metadata == chunk.metadata
 
-    # Every vector has the same size and is not all zeros
-    dimension = len(result.embedded[0].embedding)
-    assert dimension > 0
-    for embedded in result.embedded:
-        assert len(embedded.embedding) == dimension
-        assert np.linalg.norm(embedded.embedding) > 0
-
-
-def test_question_is_closest_to_the_relevant_chunk():
-
-    # A TIN question should be nearer the TIN chunk than the museum chunk
-    embedder = make_embedder()
-    chunks = load_test_chunks(topic_records())
-    result = embed_chunks(chunks, embedder)
-    question = embedder.embedding_model.embed_query("How do I get a TIN number?")
-
-    tin_similarity = cosine_similarity(question, result.embedded[0].embedding)
-    museum_similarity = cosine_similarity(question, result.embedded[2].embedding)
-
-    assert tin_similarity > museum_similarity
-
 
 def test_no_chunks_means_no_calls():
 
-    # With a key NVIDIA rejects, any call would fail; an empty list makes none
-    result = embed_chunks([], make_invalid_key_embedder())
+    embedder = make_fake_embedder()
+
+    result = embed_chunks([], embedder)
 
     assert result.embedded == []
     assert result.failed == []
+    assert embedder.embedding_model.document_calls == []
 
 
 def test_rejected_batch_keeps_the_other_batches():
 
-    # The middle chunk is longer than NVIDIA accepts; batch size 1 isolates it
-    records = make_chunk_records(3)
-    records[1]["text"] = TOO_LONG_TEXT
-    chunks = load_test_chunks(records)
+    # Azure rejects only the middle chunk (400); batch size 1 isolates it
 
-    result = embed_chunks(chunks, make_embedder(batch_size=1))
+    chunks = load_test_chunks(make_chunk_records(3))
+    embedder = make_fake_embedder(
+        errors=[None, status_error(400, "input too long"), None], batch_size=1
+    )
 
-    # NVIDIA rejects only that chunk, with a 400 error
+    result = embed_chunks(chunks, embedder)
+
     assert chunk_ids(result.embedded) == ["doc001:0", "doc001:2"]
     assert len(result.failed) == 1
     assert result.failed[0].chunk_ids == ["doc001:1"]
-    assert result.failed[0].message.startswith("[400]")
+    assert "400" in result.failed[0].message
     assert result.auth_failed is False
+
+
+def test_server_error_is_retried_for_a_batch(monkeypatch):
+
+    # A 503 on the first attempt succeeds on the retry, after one wait
+
+    delays = []
+    monkeypatch.setattr(embedding_service.time, "sleep", delays.append)
+    chunks = load_test_chunks(make_chunk_records(2))
+    embedder = make_fake_embedder(
+        errors=[status_error(503)], batch_size=2, max_retries=2
+    )
+
+    result = embed_chunks(chunks, embedder)
+
+    assert chunk_ids(result.embedded) == ["doc001:0", "doc001:1"]
+    assert len(delays) == 1
 
 
 # Authentication
 
+
 def test_rejected_key_stops_every_batch():
 
-    # NVIDIA rejects the key on the first batch, so no further batch is sent
-    chunks = load_test_chunks(make_chunk_records(4))
+    # Azure rejects the key on the first batch, so no further batch is sent
 
-    result = embed_chunks(chunks, make_invalid_key_embedder(batch_size=2))
+    chunks = load_test_chunks(make_chunk_records(4))
+    embedder = make_fake_embedder(
+        errors=[status_error(401, "invalid api key")], batch_size=2
+    )
+
+    result = embed_chunks(chunks, embedder)
 
     assert result.auth_failed is True
     assert result.embedded == []
-    assert result.failed[0].chunk_ids == ["doc001:0", "doc001:1", "doc001:2", "doc001:3"]
+    assert result.failed[0].chunk_ids == [
+        "doc001:0",
+        "doc001:1",
+        "doc001:2",
+        "doc001:3",
+    ]
     assert result.failed[0].error_type == "EmbeddingAuthError"
-    assert result.failed[0].message.startswith("[403]")
+    assert "401" in result.failed[0].message
+    assert len(embedder.embedding_model.document_calls) == 1
 
 
 def test_rejected_key_is_not_retried(monkeypatch):
 
     # Record any retry wait instead of sleeping; a rejected key must cause none
+
     delays = []
     monkeypatch.setattr(embedding_service.time, "sleep", delays.append)
     chunks = load_test_chunks(make_chunk_records(2))
 
-    embed_chunks(chunks, make_invalid_key_embedder(max_retries=3))
+    embed_chunks(chunks, make_fake_embedder(errors=[status_error(403)], max_retries=3))
 
     assert delays == []
 
 
 # Embedding a document
 
+
 def test_embed_document_keeps_every_chunk_in_order():
 
-    # Embed one document's chunks with the real NVIDIA model
     chunks = load_test_chunks(make_chunk_records(3))
-    embedder = make_embedder()
+    embedder = make_fake_embedder()
 
     result = embed_document(chunks, embedder)
 
@@ -209,7 +199,8 @@ def test_embed_document_keeps_every_chunk_in_order():
     assert result.embedded_count == 3
     assert result.failed == []
 
-    # The embeddings record the real model and keep every chunk in order
+    # The embeddings record the model and keep every chunk in order
+
     embeddings = result.embeddings
 
     assert embeddings.document_id == "doc001"
@@ -221,38 +212,45 @@ def test_embed_document_keeps_every_chunk_in_order():
 
 def test_rejected_chunks_are_listed_and_left_out():
 
-    # Every chunk is longer than NVIDIA accepts
-    records = make_chunk_records(2)
-    for record in records:
-        record["text"] = TOO_LONG_TEXT
+    # Azure rejects every chunk
 
-    result = embed_document(load_test_chunks(records), make_embedder(batch_size=1))
+    chunks = load_test_chunks(make_chunk_records(2))
+    embedder = make_fake_embedder(
+        errors=[status_error(400), status_error(400)], batch_size=1
+    )
+
+    result = embed_document(chunks, embedder)
 
     assert result.embeddings is None
     assert result.embedded_count == 0
-    failed = []
-    for batch in result.failed:
-        failed.extend(batch.chunk_ids)
-    assert failed == ["doc001:0", "doc001:1"]
+    assert result.failed_chunk_ids == ["doc001:0", "doc001:1"]
 
 
 def test_rejected_key_raises_for_the_document():
 
-    # NVIDIA rejects the key: the caller stops embedding the other documents
-    with pytest.raises(EmbeddingAuthError, match="403"):
-        embed_document(load_test_chunks(make_chunk_records(2)), make_invalid_key_embedder())
+    # Azure rejects the key: the caller stops embedding the other documents
+
+    chunks = load_test_chunks(make_chunk_records(2))
+
+    with pytest.raises(EmbeddingAuthError, match="401"):
+        embed_document(chunks, make_fake_embedder(errors=[status_error(401)]))
 
 
 # Document title context
 
+
 def test_embedding_text_puts_the_title_first():
 
-    # With a title, NVIDIA receives the title and then the chunk text
+    # With a title, Azure receives the title and then the chunk text
+
     records = make_chunk_records(1)
     records[0]["metadata"]["document_title"] = "Obtaining a TIN"
     chunk = load_test_chunks(records)[0]
 
-    assert embedding_text(chunk) == "Obtaining a TIN\n\nTIN registration step 0 for taxpayers."
+    assert (
+        embedding_text(chunk)
+        == "Obtaining a TIN\n\nTIN registration step 0 for taxpayers."
+    )
 
 
 def test_embedding_text_without_a_title_is_the_chunk_text():
@@ -264,13 +262,18 @@ def test_embedding_text_without_a_title_is_the_chunk_text():
 
 def test_title_is_used_for_the_vector_but_not_stored_in_the_text():
 
-    # Embed a chunk with a title using the real NVIDIA model
     records = make_chunk_records(1)
     records[0]["metadata"]["document_title"] = "Obtaining a TIN"
+    embedder = make_fake_embedder()
 
-    result = embed_document(load_test_chunks(records), make_embedder())
+    result = embed_document(load_test_chunks(records), embedder)
 
-    # The stored text is the chunk text; the title stays in the metadata
+    # The client received the title; the stored text is the chunk text and the title stays in the
+    # metadata
+
+    assert embedder.embedding_model.document_calls == [
+        ["Obtaining a TIN\n\nTIN registration step 0 for taxpayers."]
+    ]
     record = result.embeddings.records[0]
     assert record.text == "TIN registration step 0 for taxpayers."
     assert record.metadata["document_title"] == "Obtaining a TIN"

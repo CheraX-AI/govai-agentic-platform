@@ -1,6 +1,6 @@
 import { useTheme } from '../../theme/theme'
 
-// Slim bar above the page: menu button on narrow screens, theme toggle on the right.
+// Slim bar above the page: on narrow screens a round menu button, the GovAI title and a round theme button.
 export function TopBar({ onOpenMenu }: { onOpenMenu: (opener: HTMLElement) => void }) {
   const { theme, toggle } = useTheme()
   const dark = theme === 'dark'
@@ -11,10 +11,18 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: (opener: HTMLElement) => vo
         type="button"
         aria-haspopup="dialog"
         aria-controls="mobile-navigation"
+        aria-label="Menu"
+        title="Menu"
         onClick={event => onOpenMenu(event.currentTarget)}
       >
-        Menu
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
       </button>
+      <span className="top-bar-brand" aria-hidden="true">
+        <strong>GovAI</strong>
+        <small>Sri Lankan Government Services</small>
+      </span>
       <button
         type="button"
         className="theme-toggle"

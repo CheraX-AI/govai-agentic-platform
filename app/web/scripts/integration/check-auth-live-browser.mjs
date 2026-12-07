@@ -94,8 +94,7 @@ try {
   assert.ok(await evaluate('Boolean(document.querySelector("#login-heading")) || document.body.innerText.includes("Welcome") || Boolean(document.querySelector("input[autocomplete=username]"))'))
 
   await send('Page.navigate',{url:'https://localhost:5173/#/forgot-password'});await delay(650)
-  assert.ok(await evaluate('document.getElementById("recovery-phone").disabled'))
-  await evaluate('document.getElementById("recovery-email").click()')
+  assert.ok(await evaluate('!document.querySelector("input[type=radio]")'))
   await evaluate(`(()=>{const input=document.getElementById('recovery-nic');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(values.nic)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`)
   await evaluate('document.getElementById("recovery-human").click();window.realFetch=window.fetch;window.fetch=async(...args)=>String(args[0]).includes("forgot-password")?new Response("private error",{status:503}):window.realFetch(...args);document.querySelector("button[type=submit]").click()')
   await delay(250)

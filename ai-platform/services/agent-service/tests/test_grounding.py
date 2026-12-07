@@ -53,7 +53,9 @@ def test_reference_metadata_is_built_from_the_retrieved_record_not_the_model():
         '{"claims": [], "actions": [{"url": "https://invalid.test"}]}',
         '{"claims": [], "claims": []}',
         draft(source_id="fabricated-document"),
-        draft("The synthetic fee is LKR 200. Applicants must bring synthetic form TF-1."),
+        draft(
+            "The synthetic fee is LKR 200. Applicants must bring synthetic form TF-1."
+        ),
         draft("The deadline is 1 January 2027."),
         draft("Call 0112345678 for approval."),
         draft("You are eligible for the synthetic service."),
@@ -116,7 +118,10 @@ def test_substring_matching_cannot_drop_a_negation_or_condition():
         "text": "Applicants are not eligible unless approved by the test office.",
     }
     assert (
-        validate_grounded_answer(draft("Applicants are eligible."), [evidence], TODAY).sources == []
+        validate_grounded_answer(
+            draft("Applicants are eligible."), [evidence], TODAY
+        ).sources
+        == []
     )
 
 
@@ -126,7 +131,11 @@ def test_whitespace_normalization_does_not_require_changing_source_meaning():
 
 
 def test_conflicting_fee_passages_return_the_fixed_fallback():
-    second = {**EVIDENCE, "chunk_id": "second:0", "text": "The synthetic fee is LKR 200."}
+    second = {
+        **EVIDENCE,
+        "chunk_id": "second:0",
+        "text": "The synthetic fee is LKR 200.",
+    }
     raw = json.dumps(
         {
             "claims": [
@@ -143,7 +152,9 @@ def test_duplicate_chunk_identity_cannot_resolve_to_ambiguous_evidence():
 
 
 def test_missing_document_date_is_explicitly_flagged():
-    result = validate_grounded_answer(draft(), [{**EVIDENCE, "document_date": None}], TODAY)
+    result = validate_grounded_answer(
+        draft(), [{**EVIDENCE, "document_date": None}], TODAY
+    )
     assert "Document date unavailable" in result.answer
 
 
@@ -157,11 +168,15 @@ def test_grounding_checks_run_before_any_provider_text_is_released(mode, valid):
     raw = draft() if valid else draft("The synthetic fee is LKR 999.")
     agent, _, _ = make_scored_agent([EVIDENCE])
     agent = KnowledgeAgent(
-        provider_with_transport(payloads, reply=raw), agent.rag_client, grounding_enabled=True
+        provider_with_transport(payloads, reply=raw),
+        agent.rag_client,
+        grounding_enabled=True,
     )
     published = []
     if mode == "async":
-        answer = asyncio.run(agent.aanswer(SYNTHETIC_QUESTION, on_text=published.append))
+        answer = asyncio.run(
+            agent.aanswer(SYNTHETIC_QUESTION, on_text=published.append)
+        )
     else:
         answer = agent.answer(
             SYNTHETIC_QUESTION, on_text=published.append if mode == "stream" else None
@@ -175,25 +190,41 @@ def test_grounding_checks_run_before_any_provider_text_is_released(mode, valid):
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
-def test_public_stream_only_returns_server_built_citation_fields(asynchronous):
-    agent, _, _ = make_scored_agent([EVIDENCE])
+@pytest.mark.parametrize("structured", [False, True])
+def test_public_stream_only_returns_server_built_citation_fields(
+    asynchronous, structured
+):
+    passage = PASSAGE
+    if structured:
+        passage = "Follow these steps:\n1. File TF-1.\n2. Visit the test counter."
+    agent, _, _ = make_scored_agent([{**EVIDENCE, "text": passage}])
     agent = KnowledgeAgent(
-        provider_with_transport([], reply=draft()), agent.rag_client, grounding_enabled=True
+        provider_with_transport([], reply=draft(passage)),
+        agent.rag_client,
+        grounding_enabled=True,
     )
     graph = build_graph(agent)
     request = ChatRequest(message=SYNTHETIC_QUESTION)
     if asynchronous:
 
         async def collect():
-            return [json.loads(frame) async for frame in astream_answer(graph, request, {})]
+            return [
+                json.loads(frame)
+                async for frame in astream_answer(graph, request, {}, structured)
+            ]
 
         frames = asyncio.run(collect())
     else:
-        frames = [json.loads(frame) for frame in stream_answer(graph, request, {})]
+        frames = [
+            json.loads(frame) for frame in stream_answer(graph, request, {}, structured)
+        ]
     assert [frame["type"] for frame in frames] == ["text", "complete"]
     source = frames[-1]["reply"]["sources"][0]
     assert set(source) == {"number", "title", "page"}
     assert source["title"] == EVIDENCE["document_title"]
+    if structured:
+        assert frames[-1]["reply"]["blocks"][0]["type"] == "steps"
+    assert set(frames[0]) == {"v", "type", "text"}
 
 
 def test_plain_response_does_not_attach_citations_from_an_older_reply():
@@ -210,7 +241,9 @@ def test_plain_response_does_not_attach_citations_from_an_older_reply():
 
 
 def test_grounding_cannot_be_enabled_without_a_calibrated_retrieval_client():
-    with pytest.raises(KnowledgeServiceConfigError, match="calibrated retrieval cutoff"):
+    with pytest.raises(
+        KnowledgeServiceConfigError, match="calibrated retrieval cutoff"
+    ):
         KnowledgeAgent(None, None, grounding_enabled=True)
 
 
@@ -234,8 +267,12 @@ def test_factory_requires_explicit_grounding_activation_without_reading_real_set
     from app.agents.knowledge_agent import agent as module
 
     synthetic, _, _ = make_scored_agent([EVIDENCE])
-    monkeypatch.setattr(module, "create_rag_client", lambda **kwargs: synthetic.rag_client)
-    monkeypatch.setattr(module, "load_llm_provider", lambda **kwargs: synthetic.provider)
+    monkeypatch.setattr(
+        module, "create_rag_client", lambda **kwargs: synthetic.rag_client
+    )
+    monkeypatch.setattr(
+        module, "load_llm_provider", lambda **kwargs: synthetic.provider
+    )
     if mode is None:
         monkeypatch.delenv("AGENT_GROUNDING_ENABLED", raising=False)
     else:

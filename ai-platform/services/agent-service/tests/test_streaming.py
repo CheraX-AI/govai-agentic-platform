@@ -1,4 +1,4 @@
-"""Synthetic streaming tests; no NVIDIA, retrieval server or private data."""
+"""Synthetic streaming tests; no Azure OpenAI, retrieval server or private data."""
 
 import json
 from types import SimpleNamespace
@@ -64,7 +64,9 @@ def test_api_stream_and_service_auth():
     with make_client(StreamingGraph()) as client:
         assert (
             client.post(
-                CHAT_PATH, json={"message": "Synthetic question"}, headers={"Accept": STREAM_MEDIA}
+                CHAT_PATH,
+                json={"message": "Synthetic question"},
+                headers={"Accept": STREAM_MEDIA},
             ).status_code
             == 401
         )
@@ -81,7 +83,9 @@ def test_api_stream_and_service_auth():
 
 def test_disconnect_is_never_complete():
     frames = list(
-        stream_answer(StreamingGraph(True), ChatRequest(message="Synthetic question"), {})
+        stream_answer(
+            StreamingGraph(True), ChatRequest(message="Synthetic question"), {}
+        )
     )
     assert json.loads(frames[-1])["type"] == "error"
     assert "private failure" not in "".join(frames)
@@ -153,7 +157,10 @@ def test_provider_stream_closes_and_bounds():
             yield SimpleNamespace(text="answer")
 
     out = []
-    assert stream_llm(SimpleNamespace(chat_model=Model()), [], out.append) == "Synthetic answer"
+    assert (
+        stream_llm(SimpleNamespace(chat_model=Model()), [], out.append)
+        == "Synthetic answer"
+    )
     assert out == ["Synthetic answer"]
 
 

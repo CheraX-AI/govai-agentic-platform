@@ -52,7 +52,9 @@ class StreamingAlgorithms(unittest.TestCase):
                         publish(raw[:end])
                     return raw.strip()
 
-                scope = SimpleNamespace(department_id=None, service_id=None, scope_id="synthetic")
+                scope = SimpleNamespace(
+                    department_id=None, service_id=None, scope_id="synthetic"
+                )
                 ns = definitions(
                     "app/agents/knowledge_agent/agent.py",
                     {"KnowledgeAgent", "remove_citations"},
@@ -71,7 +73,9 @@ class StreamingAlgorithms(unittest.TestCase):
                 # This dependency-free unit tests the streaming algorithm only.
                 # Real input/document screening is covered by integration tests.
 
-                answer = ns["KnowledgeAgent"](None, None, scope).stream_answer([], output.append)
+                answer = ns["KnowledgeAgent"](None, None, scope).stream_answer(
+                    [], output.append
+                )
                 self.assertEqual("".join(output), ns["remove_citations"](raw))
                 self.assertEqual(ns["remove_citations"](answer), "".join(output))
                 self.assertLess(len(output), 2048)
@@ -124,7 +128,7 @@ class StreamingAlgorithms(unittest.TestCase):
                 "answer_sources": lambda result, answer: None,
                 "json": json,
                 "HumanMessage": lambda **kw: SimpleNamespace(**kw),
-                "to_chat_response": lambda answer, id: SimpleNamespace(
+                "to_chat_response": lambda answer, id, **kwargs: SimpleNamespace(
                     answer=answer, model_dump=lambda **kw: {"answer": answer}
                 ),
             },
@@ -144,7 +148,9 @@ class StreamingAlgorithms(unittest.TestCase):
                         "knowledge_agent": {
                             "messages": [
                                 SimpleNamespace(
-                                    content="Other" if self.mode == "mismatch" else "Synthetic"
+                                    content="Other"
+                                    if self.mode == "mismatch"
+                                    else "Synthetic"
                                 )
                             ],
                             "failure": None,
@@ -155,7 +161,9 @@ class StreamingAlgorithms(unittest.TestCase):
         body = SimpleNamespace(message="Synthetic question", conversation_id=None)
         for mode in ["success", "error", "mismatch"]:
             frames = [json.loads(s) for s in ns["stream_answer"](Graph(mode), body, {})]
-            self.assertEqual(frames[-1]["type"], "complete" if mode == "success" else "error")
+            self.assertEqual(
+                frames[-1]["type"], "complete" if mode == "success" else "error"
+            )
             self.assertNotIn("private detail", str(frames))
 
 

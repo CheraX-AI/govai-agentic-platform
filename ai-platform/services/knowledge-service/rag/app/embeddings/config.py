@@ -1,4 +1,4 @@
-"""NVIDIA embedding settings, read from the rag/.env file.
+"""Azure OpenAI embedding settings, read from the rag/.env file.
 
 All model settings and the API key live in .env; nothing is hardcoded here
 except the safety limits the values are checked against. Real environment
@@ -7,10 +7,10 @@ variables override the file, which is useful in CI.
 
 import os
 from pathlib import Path
-from typing import Literal
+from urllib.parse import urlparse
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
 from app.embeddings.exceptions import EmbeddingConfigError, format_validation_error
 
@@ -19,40 +19,54 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 # Limits the .env values are checked against
 MAX_BATCH_SIZE = 50
 MAX_RETRIES = 5
-NVIDIA_KEY_PREFIX = "nvapi-"
+
+# The OpenAI-compatible v1 API of an Azure OpenAI or Azure AI Foundry resource
+ENDPOINT_PATH = "/openai/v1"
 
 # Every setting must be present in .env (or the environment)
 REQUIRED_VARIABLES = [
-    "NVIDIA_API_KEY",
+    "AZURE_OPENAI_ENDPOINT",
+    "AZURE_OPENAI_API_KEY",
     "EMBEDDING_MODEL",
     "EMBEDDING_BATCH_SIZE",
     "EMBEDDING_MAX_RETRIES",
     "EMBEDDING_RETRY_DELAY_SECONDS",
-    "EMBEDDING_TRUNCATE",
 ]
 
 
 # Models
 
 class EmbeddingSettings(BaseModel):
-    """Embedding settings. The API key is a SecretStr so it is never printed or logged."""
+    """Embedding settings. The API key is a SecretStr so it is never printed or logged.
 
-    api_key: SecretStr
-    model: str = Field(min_length=1)
-    batch_size: int = Field(ge=1, le=MAX_BATCH_SIZE)
-    max_retries: int = Field(ge=0, le=MAX_RETRIES)
-    retry_delay_seconds: float = Field(ge=0)
-    truncate: Literal["NONE", "START", "END"]
+    Each field's alias is its .env name, so validation errors name the variable to fix.
+    """
 
-    @field_validator("api_key")
+    model_config = ConfigDict(populate_by_name=True)
+
+    endpoint: str = Field(alias="AZURE_OPENAI_ENDPOINT")
+    api_key: SecretStr = Field(alias="AZURE_OPENAI_API_KEY")
+    # The Azure deployment name of the embedding model, e.g. text-embedding-3-small
+    model: str = Field(alias="EMBEDDING_MODEL", min_length=1)
+    batch_size: int = Field(alias="EMBEDDING_BATCH_SIZE", ge=1, le=MAX_BATCH_SIZE)
+    max_retries: int = Field(alias="EMBEDDING_MAX_RETRIES", ge=0, le=MAX_RETRIES)
+    retry_delay_seconds: float = Field(alias="EMBEDDING_RETRY_DELAY_SECONDS", ge=0, allow_inf_nan=False)
+
+    @field_validator("endpoint")
     @classmethod
-    def check_api_key(cls, api_key):
+    def check_endpoint(cls, endpoint):
 
-        # NVIDIA keys always start with "nvapi-"
-        if not api_key.get_secret_value().startswith(NVIDIA_KEY_PREFIX):
-            raise ValueError(f"NVIDIA_API_KEY must start with '{NVIDIA_KEY_PREFIX}'")
+        # Document text and questions are only sent over HTTPS
+        endpoint = endpoint.rstrip("/")
+        url = urlparse(endpoint)
+        if url.scheme != "https" or not url.netloc:
+            raise ValueError("must be an https:// URL")
 
-        return api_key
+        # Other paths are older Azure APIs that need an api-version
+        if url.path != ENDPOINT_PATH:
+            raise ValueError(f"must end with '{ENDPOINT_PATH}'")
+
+        return endpoint
 
 
 # Public functions
@@ -78,14 +92,7 @@ def load_settings(environ=None, env_file=ENV_FILE):
 
     try:
         # Check the values and build the settings
-        settings = EmbeddingSettings(
-            api_key=values["NVIDIA_API_KEY"],
-            model=values["EMBEDDING_MODEL"],
-            batch_size=values["EMBEDDING_BATCH_SIZE"],
-            max_retries=values["EMBEDDING_MAX_RETRIES"],
-            retry_delay_seconds=values["EMBEDDING_RETRY_DELAY_SECONDS"],
-            truncate=values["EMBEDDING_TRUNCATE"].upper(),
-        )
+        settings = EmbeddingSettings.model_validate(values)
 
     except ValidationError as error:
         # "from None" drops the Pydantic error, whose input values include the API key

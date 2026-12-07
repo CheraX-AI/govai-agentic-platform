@@ -10,6 +10,8 @@ import { responseCopyText } from '../../src/services/messageTemplates.ts'
 const require = createRequire(import.meta.url)
 const ts = require('typescript')
 const root = fileURLToPath(new URL('../../', import.meta.url))
+// Saved-chat loading is checked in check-conversation-history.mjs; here it is never called.
+const history = { HistoryError: class extends Error {}, loadTurns: async () => ({ turns: [] }) }
 function hookHarness(service) {
   const slots = []; let cursor = 0
   const react = {
@@ -24,7 +26,7 @@ function hookHarness(service) {
     if (cache.has(file)) return cache.get(file).exports
     const module = { exports: {} }; cache.set(file, module)
 
-    compileFixture(file, ts, name => name === 'react' ? react : name.endsWith('/chatApi') ? { ChatError, MAX_MESSAGE_CHARS, sendChat: service } : load(resolve(dirname(file), name)), module, false)
+    compileFixture(file, ts, name => name === 'react' ? react : name.endsWith('/chatApi') ? { ChatError, MAX_MESSAGE_CHARS, sendChat: service } : name.endsWith('/conversationApi') ? history : load(resolve(dirname(file), name)), module, false)
     return module.exports
   }
   const { useConversation } = load(resolve(root, 'src/chat/useConversation.ts'))

@@ -48,6 +48,7 @@ const shapes: Record<string, ReactNode> = {
       <circle cx="6.5" cy="13.5" r=".8" />
     </>
   ),
+  logout: <path d="M9 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M14 7l5 5-5 5M8 12h11" />,
 }
 
 export function ProfileSettingsIcon({ name }: { name: string }) {

@@ -37,7 +37,7 @@ def test_document_embeddings_ignore_unknown_fields():
 
     # An old "provider" field is ignored
     document_embeddings = DocumentEmbeddings.model_validate(
-        {"document_id": "doc001", "provider": "nvidia", "model": TEST_MODEL, "dimension": DIMENSION, "records": []}
+        {"document_id": "doc001", "provider": "old-provider", "model": TEST_MODEL, "dimension": DIMENSION, "records": []}
     )
 
     assert document_embeddings.model == TEST_MODEL

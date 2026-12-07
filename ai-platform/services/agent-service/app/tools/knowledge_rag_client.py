@@ -60,7 +60,10 @@ class RagClientSettings(BaseModel):
     base_url: str = Field(alias="KNOWLEDGE_SERVICE_URL", pattern=r"^https?://\S+$")
     top_k: int = Field(alias="KNOWLEDGE_TOP_K", ge=1, le=MAX_TOP_K)
     timeout_seconds: float = Field(
-        alias="KNOWLEDGE_TIMEOUT_SECONDS", gt=0, le=MAX_TIMEOUT_SECONDS, allow_inf_nan=False
+        alias="KNOWLEDGE_TIMEOUT_SECONDS",
+        gt=0,
+        le=MAX_TIMEOUT_SECONDS,
+        allow_inf_nan=False,
     )
 
     max_distance: float | None = Field(
@@ -76,7 +79,9 @@ class RagClientSettings(BaseModel):
         # A cutoff must be explicitly bound to the deployment used to measure it.
 
         if self.max_distance is not None and self.embedding_model is None:
-            raise ValueError("KNOWLEDGE_EMBEDDING_MODEL is required with KNOWLEDGE_MAX_DISTANCE")
+            raise ValueError(
+                "KNOWLEDGE_EMBEDDING_MODEL is required with KNOWLEDGE_MAX_DISTANCE"
+            )
         return self
 
 
@@ -101,7 +106,12 @@ class KnowledgeRagClient:
         process_inputs=lambda inputs: trace_inputs(inputs),
     )
     def retrieve(
-        self, question, department_id=None, service_id=None, request_id=None, time_left=None
+        self,
+        question,
+        department_id=None,
+        service_id=None,
+        request_id=None,
+        time_left=None,
     ):
         """Return the chunks that best match the question, best first.
 
@@ -118,7 +128,9 @@ class KnowledgeRagClient:
             else min(self.settings.timeout_seconds, time_left)
         )
         if timeout <= 0:
-            raise KnowledgeServiceUnavailableError("No time left to search the knowledge service")
+            raise KnowledgeServiceUnavailableError(
+                "No time left to search the knowledge service"
+            )
 
         # The search request; no department or service searches every published document
 
@@ -147,7 +159,9 @@ class KnowledgeRagClient:
             )
 
         except httpx.TimeoutException:
-            raise KnowledgeServiceUnavailableError("Knowledge service did not respond in time")
+            raise KnowledgeServiceUnavailableError(
+                "Knowledge service did not respond in time"
+            )
 
         except httpx.HTTPError:
             raise KnowledgeServiceUnavailableError("Knowledge service is not reachable")
@@ -160,14 +174,18 @@ class KnowledgeRagClient:
 
         sources = read_sources(response)
 
-        return select_evidence(sources, self.settings.max_distance, self.settings.embedding_model)
+        return select_evidence(
+            sources, self.settings.max_distance, self.settings.embedding_model
+        )
 
     @traceable(
         run_type="retriever",
         name="knowledge_rag_retrieve",
         process_inputs=lambda inputs: trace_inputs(inputs),
     )
-    async def aretrieve(self, question, department_id=None, service_id=None, request_id=None):
+    async def aretrieve(
+        self, question, department_id=None, service_id=None, request_id=None
+    ):
         """Same retrieval contract, with request-scoped async connection cleanup."""
         import anyio
 
@@ -191,14 +209,18 @@ class KnowledgeRagClient:
                 "Knowledge service did not respond in time"
             ) from None
         except httpx.HTTPError:
-            raise KnowledgeServiceUnavailableError("Knowledge service is not reachable") from None
+            raise KnowledgeServiceUnavailableError(
+                "Knowledge service is not reachable"
+            ) from None
         finally:
             if self.async_http_client is None:
                 with anyio.move_on_after(2, shield=True):
                     await client.aclose()
         check_response(response)
         return select_evidence(
-            read_sources(response), self.settings.max_distance, self.settings.embedding_model
+            read_sources(response),
+            self.settings.max_distance,
+            self.settings.embedding_model,
         )
 
 
@@ -282,11 +304,15 @@ def check_response(response):
     # 4xx: the request itself was wrong, e.g. an invalid question
 
     if 400 <= response.status_code < 500:
-        raise KnowledgeServiceRequestError(f"Knowledge service rejected the request: {detail}")
+        raise KnowledgeServiceRequestError(
+            f"Knowledge service rejected the request: {detail}"
+        )
 
-    # 5xx: the knowledge service, ChromaDB, or NVIDIA embeddings failed
+    # 5xx: the knowledge service, ChromaDB, or Azure OpenAI embeddings failed
 
-    raise KnowledgeServiceUnavailableError(f"Knowledge service could not search: {detail}")
+    raise KnowledgeServiceUnavailableError(
+        f"Knowledge service could not search: {detail}"
+    )
 
 
 def read_sources(response):
@@ -307,7 +333,9 @@ def read_sources(response):
             # Model identity comes from the service envelope, not a chunk field.
 
             source.embedding_model = payload.get("embedding_model")
-            if source.embedding_model is not None and not isinstance(source.embedding_model, str):
+            if source.embedding_model is not None and not isinstance(
+                source.embedding_model, str
+            ):
                 raise ValueError("Invalid model identity")
             sources.append(source)
 

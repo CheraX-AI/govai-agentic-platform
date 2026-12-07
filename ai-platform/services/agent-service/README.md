@@ -105,8 +105,8 @@ On macOS or Linux, use `source .venv/bin/activate`.
 The agents use a chat model deployed in Azure OpenAI (Azure AI Foundry), through the
 resource's OpenAI-compatible v1 endpoint. All LLM settings, including the API key, live
 in `agent-service/.env`. The code has no default values, so each variable below is
-required. (The knowledge service still uses NVIDIA for embeddings, with its own key in
-`knowledge-service/rag/.env`.)
+required. (The knowledge service makes its embeddings with the same Azure OpenAI
+resource, configured in `knowledge-service/rag/.env`.)
 
 1. Copy the template: `Copy-Item .env.example .env`
 2. In the Azure portal, open the resource's **Keys and Endpoint** page. Set

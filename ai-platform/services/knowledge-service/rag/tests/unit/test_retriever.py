@@ -1,4 +1,4 @@
-"""Tests for app/retrieval/retriever.py with a fake NVIDIA client and a fake vector store.
+"""Tests for app/retrieval/retriever.py with a fake Azure OpenAI client and a fake vector store.
 
 No service is called: the fakes record what the Retriever sends and return
 fixed answers, so the filters, result building, and error handling can be
@@ -24,6 +24,7 @@ from tests.helpers import (
     TEST_MODEL,
     make_env,
     make_fake_embedder,
+    status_error,
     write_env_file,
 )
 
@@ -61,7 +62,9 @@ class FakeVectorStore:
 
         self.matches = list(matches)
         self.info = (
-            info if info is not None else EmbeddingInfo(model=TEST_MODEL, dimension=DIMENSION)
+            info
+            if info is not None
+            else EmbeddingInfo(model=TEST_MODEL, dimension=DIMENSION)
         )
         self.error = error
         self.searches = []
@@ -75,7 +78,9 @@ class FakeVectorStore:
 
     def search(self, query_embedding, top_k=5, where=None):
 
-        self.searches.append({"query_embedding": query_embedding, "top_k": top_k, "where": where})
+        self.searches.append(
+            {"query_embedding": query_embedding, "top_k": top_k, "where": where}
+        )
         matches = self.matches[:top_k]
 
         return matches
@@ -151,7 +156,9 @@ def test_department_and_service_are_added_to_the_published_filter():
 
     retriever = make_retriever()
 
-    retriever.retrieve("How do I get a TIN?", department_id="IRD", service_id="TIN_REGISTRATION")
+    retriever.retrieve(
+        "How do I get a TIN?", department_id="IRD", service_id="TIN_REGISTRATION"
+    )
 
     where = retriever.vector_store.searches[0]["where"]
     assert where == {
@@ -174,7 +181,10 @@ def test_cleaned_question_is_embedded_and_its_vector_searched():
     retriever.retrieve("  How do I\n get a TIN?  ")
 
     assert embedder.embedding_model.query_calls == ["How do I get a TIN?"]
-    assert retriever.vector_store.searches[0]["query_embedding"] == embedder.embedding_model.vector
+    assert (
+        retriever.vector_store.searches[0]["query_embedding"]
+        == embedder.embedding_model.vector
+    )
 
 
 def test_top_k_is_passed_to_the_search():
@@ -220,7 +230,9 @@ def test_distance_and_similarity_are_returned():
 
 def test_results_keep_the_search_order_and_are_numbered():
 
-    retriever = make_retriever([make_match(0, 0.1), make_match(1, 0.3), make_match(2, 0.5)])
+    retriever = make_retriever(
+        [make_match(0, 0.1), make_match(1, 0.3), make_match(2, 0.5)]
+    )
 
     results = retriever.retrieve("How do I get a TIN?").results
 
@@ -230,7 +242,9 @@ def test_results_keep_the_search_order_and_are_numbered():
 
 def test_max_distance_drops_weak_matches_and_renumbers():
 
-    retriever = make_retriever([make_match(0, 0.1), make_match(1, 0.6), make_match(2, 0.3)])
+    retriever = make_retriever(
+        [make_match(0, 0.1), make_match(1, 0.6), make_match(2, 0.3)]
+    )
 
     results = retriever.retrieve("How do I get a TIN?", max_distance=0.4).results
 
@@ -293,7 +307,7 @@ def test_no_match_is_an_empty_result_not_an_error():
     assert response.results == []
 
 
-def test_empty_collection_returns_no_results_without_calling_nvidia():
+def test_empty_collection_returns_no_results_without_calling_azure():
 
     embedder = make_fake_embedder()
     retriever = make_retriever(embedder=embedder, vector_store=EmptyVectorStore())
@@ -336,11 +350,11 @@ def test_invalid_top_k_is_rejected_before_any_call():
 def test_documents_from_another_model_are_rejected():
 
     vector_store = FakeVectorStore(
-        info=EmbeddingInfo(model="nvidia/other-model", dimension=DIMENSION)
+        info=EmbeddingInfo(model="other-model", dimension=DIMENSION)
     )
     retriever = make_retriever(vector_store=vector_store)
 
-    with pytest.raises(RetrievalConfigError, match="nvidia/other-model"):
+    with pytest.raises(RetrievalConfigError, match="other-model"):
         retriever.retrieve("How do I get a TIN?")
 
     assert vector_store.searches == []
@@ -348,7 +362,9 @@ def test_documents_from_another_model_are_rejected():
 
 def test_query_vector_of_another_size_is_rejected():
 
-    vector_store = FakeVectorStore(info=EmbeddingInfo(model=TEST_MODEL, dimension=DIMENSION * 2))
+    vector_store = FakeVectorStore(
+        info=EmbeddingInfo(model=TEST_MODEL, dimension=DIMENSION * 2)
+    )
     retriever = make_retriever(vector_store=vector_store)
 
     with pytest.raises(RetrievalConfigError, match="dimensions"):
@@ -357,21 +373,21 @@ def test_query_vector_of_another_size_is_rejected():
     assert vector_store.searches == []
 
 
-# NVIDIA errors
+# Azure OpenAI errors
 
 
 def test_rejected_key_is_a_query_embedding_error():
 
-    embedder = make_fake_embedder(errors=[Exception("[401] Unauthorized")])
+    embedder = make_fake_embedder(errors=[status_error(401)])
     retriever = make_retriever(embedder=embedder)
 
     with pytest.raises(QueryEmbeddingError, match="rejected the API key"):
         retriever.retrieve("How do I get a TIN?")
 
 
-def test_nvidia_outage_is_a_query_embedding_error():
+def test_azure_outage_is_a_query_embedding_error():
 
-    errors = [Exception("[503] Service Unavailable")] * 3
+    errors = [status_error(503), status_error(503), status_error(503)]
     embedder = make_fake_embedder(errors=errors, max_retries=2)
     retriever = make_retriever(embedder=embedder)
 
@@ -395,7 +411,9 @@ def test_unusable_vector_is_a_query_embedding_error():
 
 def test_stopped_database_is_unavailable():
 
-    vector_store = FakeVectorStore(error=VectorStoreConnectionError("ChromaDB is not reachable"))
+    vector_store = FakeVectorStore(
+        error=VectorStoreConnectionError("ChromaDB is not reachable")
+    )
     retriever = make_retriever(vector_store=vector_store)
 
     with pytest.raises(RetrievalUnavailableError, match="not reachable"):
@@ -404,7 +422,9 @@ def test_stopped_database_is_unavailable():
 
 def test_failed_chroma_request_is_unavailable():
 
-    vector_store = FakeVectorStore(error=VectorStoreError("ChromaDB request failed: NotFoundError"))
+    vector_store = FakeVectorStore(
+        error=VectorStoreError("ChromaDB request failed: NotFoundError")
+    )
     retriever = make_retriever(vector_store=vector_store)
 
     with pytest.raises(RetrievalUnavailableError, match="NotFoundError"):
@@ -443,7 +463,7 @@ def test_missing_chromadb_settings_are_a_config_error(
     tmp_path, monkeypatch, offline_embedding_client
 ):
 
-    # Valid NVIDIA settings, but no ChromaDB settings
+    # Valid Azure OpenAI settings, but no ChromaDB settings
 
     for name in ["CHROMA_HOST", "CHROMA_PORT", "CHROMA_COLLECTION"]:
         monkeypatch.delenv(name, raising=False)
@@ -463,13 +483,17 @@ def test_missing_embedding_settings_are_a_config_error(tmp_path, monkeypatch):
         create_retriever(env_file=env_file)
 
 
-def test_unreachable_database_is_unavailable(tmp_path, monkeypatch, offline_embedding_client):
+def test_unreachable_database_is_unavailable(
+    tmp_path, monkeypatch, offline_embedding_client
+):
 
     # Nothing listens on port 1, so no running ChromaDB is needed
 
     for name in list(make_env()) + ["CHROMA_HOST", "CHROMA_PORT", "CHROMA_COLLECTION"]:
         monkeypatch.delenv(name, raising=False)
-    values = make_env(CHROMA_HOST="127.0.0.1", CHROMA_PORT="1", CHROMA_COLLECTION="govai_knowledge")
+    values = make_env(
+        CHROMA_HOST="127.0.0.1", CHROMA_PORT="1", CHROMA_COLLECTION="govai_knowledge"
+    )
     env_file = write_env_file(tmp_path / ".env", values)
 
     with pytest.raises(RetrievalUnavailableError, match="not reachable"):

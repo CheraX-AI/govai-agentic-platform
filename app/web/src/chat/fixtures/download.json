@@ -1,0 +1,22 @@
+{
+  "answer": "Download synthetic form TF-1.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "download",
+      "items": [
+        {
+          "title": "Synthetic form TF-1",
+          "url": "https://forms.test.gov.lk/tf1.pdf",
+          "file_type": "PDF",
+          "size": "120 KB",
+          "description": "Preview only."
+        },
+        {
+          "title": "Synthetic guide",
+          "url": "https://gov.lk/guide.pdf"
+        }
+      ]
+    }
+  ]
+}

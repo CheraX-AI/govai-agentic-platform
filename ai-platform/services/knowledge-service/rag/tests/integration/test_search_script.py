@@ -1,7 +1,7 @@
 """Tests for the search_documents command-line script.
 
 The end-to-end test uploads a synthetic PDF to the test bucket, processes it
-into the test collection with the real NVIDIA API, then searches it.
+into the test collection with the real Azure OpenAI API, then searches it.
 """
 
 import json
@@ -48,7 +48,7 @@ def env_file(tmp_path, monkeypatch, test_settings, chroma_settings):
     for name in list(make_env()) + STORAGE_VARIABLES + CHROMA_VARIABLES:
         monkeypatch.delenv(name, raising=False)
 
-    # Real NVIDIA settings, plus the test bucket and the test collection
+    # Real Azure OpenAI settings, plus the test bucket and the test collection
     values = storage_env_values(test_settings)
     values.update(chroma_env_values(chroma_settings))
     env_file = write_real_env_file(tmp_path / ".env", **values)

@@ -1,7 +1,7 @@
 # GovAI Agentic Platform
 
-GovAI is a university prototype providing guidance about Sri Lankan government
-services. It is not an official government system. Sprint scope is informational
+GovAI, built by CheraX, provides guidance about Sri Lankan government services.
+It is not an official government system. Sprint scope is informational
 service guidance; government application submission, payments and tracking are
 not implemented by this backend.
 

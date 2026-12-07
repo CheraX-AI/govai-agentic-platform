@@ -11,6 +11,7 @@ from langchain_core.messages import HumanMessage
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.api.auth import require_citizen
+from app.api.blocks import answer_blocks
 from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
 from app.api.responses import (
@@ -83,9 +84,12 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
                 conversations,
             )
         else:
-            app.state.graph, app.state.memory_graph, app.state.conversations, checkpointer = (
-                build_graphs()
-            )
+            (
+                app.state.graph,
+                app.state.memory_graph,
+                app.state.conversations,
+                checkpointer,
+            ) = build_graphs()
 
         yield
 
@@ -115,7 +119,9 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
         return {"status": "ok"}
 
     @app.post(CHAT_PATH, response_model=ChatResponse, response_model_exclude_none=True)
-    def chat(body: ChatRequest, request: Request, subject: str = Depends(require_citizen)):
+    def chat(
+        body: ChatRequest, request: Request, subject: str = Depends(require_citizen)
+    ):
 
         # Use core-service's request ID, so one question can be followed through every service
 
@@ -126,7 +132,9 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
         settings = request.app.state.settings
         deadline = Deadline(
-            budget_seconds(request.headers.get(BUDGET_HEADER), settings.request_deadline_seconds)
+            budget_seconds(
+                request.headers.get(BUDGET_HEADER), settings.request_deadline_seconds
+            )
         )
 
         # Memory off: answer the question alone; nothing is stored and no ID is returned
@@ -138,7 +146,12 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
                 stateless = body.model_copy(update={"conversation_id": None})
                 return CancellableStreamingResponse(
-                    astream_answer(request.app.state.graph, stateless, metadata),
+                    astream_answer(
+                        request.app.state.graph,
+                        stateless,
+                        metadata,
+                        settings.structured_blocks,
+                    ),
                     media_type=STREAM_MEDIA,
                     headers={
                         "X-Request-ID": request_id,
@@ -146,9 +159,13 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
                         "X-Accel-Buffering": "no",
                     },
                 )
-            response = answer_without_memory(request.app.state, body, metadata, deadline)
+            response = answer_without_memory(
+                request.app.state, body, metadata, deadline
+            )
         else:
-            response = answer_in_conversation(request.app.state, body, subject, metadata, deadline)
+            response = answer_in_conversation(
+                request.app.state, body, subject, metadata, deadline
+            )
 
         return response
 
@@ -232,7 +249,7 @@ def answer_without_memory(state, body, metadata, deadline):
         log_graph_failure(request_id, error)
         return unavailable(request_id)
 
-    reply = build_reply(result, None, request_id)
+    reply = build_reply(result, None, request_id, state.settings.structured_blocks)
     if reply is None:
         return unavailable(request_id)
 
@@ -277,9 +294,11 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
 
     if started.replayed_answer is not None:
         answer = safe_saved_answer(started.replayed_answer, body.message)
-        reply = ChatResponse(
-            answer=answer,
-            conversation_id=started.conversation_id,
+        blocks = answer_blocks(answer) if state.settings.structured_blocks else None
+        reply = to_chat_response(
+            answer,
+            started.conversation_id,
+            blocks=blocks,
             sources=saved_sources(answer, getattr(started, "replayed_citations", None)),
         )
         response = json_response(reply.model_dump(exclude_none=True), request_id)
@@ -297,7 +316,9 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
         conversations.fail(started)
         return unavailable(request_id)
 
-    reply = build_reply(result, started.conversation_id, request_id)
+    reply = build_reply(
+        result, started.conversation_id, request_id, state.settings.structured_blocks
+    )
     if reply is None:
         conversations.fail(started)
         return unavailable(request_id)
@@ -321,7 +342,10 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
                     conversations.complete(started, reply.answer, result.get("context"))
                 else:
                     conversations.complete(
-                        started, reply.answer, result.get("context"), citation_bundle=bundle
+                        started,
+                        reply.answer,
+                        result.get("context"),
+                        citation_bundle=bundle,
                     )
         except Exception as error:  # noqa: BLE001
 
@@ -363,7 +387,7 @@ def run_in_conversation(state, started, question, metadata, deadline):
     return result
 
 
-def build_reply(result, conversation_id, request_id):
+def build_reply(result, conversation_id, request_id, structured=False):
 
     # The RAG or the LLM failed: a status code, so core-service does not show it as an answer
 
@@ -373,10 +397,18 @@ def build_reply(result, conversation_id, request_id):
 
     try:
 
-        # An answer, or advice on how to ask (an empty or too long question)
+        # An answer, or advice on how to ask (an empty or too long question), with blocks when they
+        # are on
 
         text = checked_output(reply_text(result))
-        reply = to_chat_response(text, conversation_id, answer_sources(result, text))
+        blocks = (
+            answer_blocks(text, result.get("intent"), result.get("failure"))
+            if structured and text
+            else None
+        )
+        reply = to_chat_response(
+            text, conversation_id, blocks=blocks, sources=answer_sources(result, text)
+        )
 
     except (ValueError, UnsafeOutputError) as error:
 
@@ -406,7 +438,8 @@ def log_graph_failure(request_id, error):
     # The graph handles agent errors itself, so this is a bug or a broken dependency
 
     logger.error(
-        "chat graph failed", extra={"request_id": request_id, "error_type": type(error).__name__}
+        "chat graph failed",
+        extra={"request_id": request_id, "error_type": type(error).__name__},
     )
 
 
@@ -435,7 +468,11 @@ def handle_invalid_request(request, error):
         extra={"request_id": read_request_id(request), "errors": len(error.errors())},
     )
 
-    detail = INVALID_REQUEST_DETAIL if request.url.path == CHAT_PATH else INVALID_QUERY_DETAIL
+    detail = (
+        INVALID_REQUEST_DETAIL
+        if request.url.path == CHAT_PATH
+        else INVALID_QUERY_DETAIL
+    )
     response = JSONResponse(status_code=422, content={"detail": detail})
 
     return response

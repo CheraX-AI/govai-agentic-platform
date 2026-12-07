@@ -7,6 +7,7 @@ import anyio
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage
 
+from app.api.blocks import answer_blocks
 from app.api.schemas import answer_sources, to_chat_response
 from app.graph.constants import FAILURE_UNAVAILABLE
 from app.llm.safety import checked_output
@@ -21,12 +22,15 @@ def stream_frame(kind, **values):
 class StreamState:
     """Shared bounds and final-answer integrity for sync and async iteration."""
 
-    def __init__(self, conversation_id):
+    def __init__(self, conversation_id, structured=False):
         self.conversation_id = conversation_id
+        self.structured = structured
         self.text = ""
         self.count = 0
         self.final = None
         self.knowledge_answer = None
+        self.intent = None
+        self.failure = None
 
     def accept(self, mode, data):
         if mode == "custom":
@@ -47,14 +51,20 @@ class StreamState:
 
                 if update is None:
                     continue
-                if not isinstance(update, dict) or update.get("failure") == FAILURE_UNAVAILABLE:
+                if (
+                    not isinstance(update, dict)
+                    or update.get("failure") == FAILURE_UNAVAILABLE
+                ):
                     raise ValueError("No completed answer")
+                if update.get("intent") is not None:
+                    self.intent = update["intent"]
                 if "knowledge_answer" in update:
                     self.knowledge_answer = update["knowledge_answer"]
                 if update.get("messages"):
                     self.final = to_chat_response(
                         update["messages"][-1].content, self.conversation_id
                     )
+                    self.failure = update.get("failure")
         return
 
     def complete(self):
@@ -66,12 +76,25 @@ class StreamState:
         ):
             raise ValueError("Invalid completed answer")
         checked_output(final.answer)
-        final.sources = answer_sources({"knowledge_answer": self.knowledge_answer}, final.answer)
-        return stream_frame("complete", reply=final.model_dump(exclude_none=True))
+        sources = answer_sources(
+            {"knowledge_answer": self.knowledge_answer}, final.answer
+        )
+
+        # Blocks and citations go only in the checked final reply; text stays plain.
+
+        blocks = None
+        if self.structured:
+            blocks = answer_blocks(final.answer, self.intent, self.failure)
+        final = to_chat_response(
+            final.answer, self.conversation_id, blocks=blocks, sources=sources
+        )
+        return stream_frame(
+            "complete", reply=final.model_dump(mode="json", exclude_none=True)
+        )
 
 
-def stream_answer(graph, body, metadata):
-    state = StreamState(body.conversation_id)
+def stream_answer(graph, body, metadata, structured=False):
+    state = StreamState(body.conversation_id, structured)
     try:
         for mode, data in graph.stream(
             {"messages": [HumanMessage(content=body.message)]},
@@ -93,14 +116,14 @@ def stream_answer(graph, body, metadata):
         yield stream_frame("error")
 
 
-async def astream_answer(graph, body, metadata):
+async def astream_answer(graph, body, metadata, structured=False):
     """Cancellation-aware iteration with the same validated v1 wire contract."""
     iterator = graph.astream(
         {"messages": [HumanMessage(content=body.message)]},
         config={"metadata": metadata, "configurable": {"govai_stream": True}},
         stream_mode=["custom", "updates"],
     )
-    state = StreamState(body.conversation_id)
+    state = StreamState(body.conversation_id, structured)
     try:
         async for mode, data in iterator:
             frame = state.accept(mode, data)
@@ -133,7 +156,9 @@ class CancellableStreamingResponse(StreamingResponse):
         producer = asyncio.create_task(self.stream_response(send))
         watcher = asyncio.create_task(self.listen_for_disconnect(receive))
         try:
-            done, _ = await asyncio.wait({producer, watcher}, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                {producer, watcher}, return_when=asyncio.FIRST_COMPLETED
+            )
             if watcher in done and not producer.done():
                 producer.cancel()
             try:

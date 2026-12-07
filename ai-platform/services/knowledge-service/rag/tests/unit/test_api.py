@@ -151,7 +151,7 @@ def test_missing_question_is_rejected():
     "error, status_code",
     [
         (InvalidQueryError("question is empty"), 422),
-        (QueryEmbeddingError("NVIDIA rejected the API key"), 503),
+        (QueryEmbeddingError("Azure OpenAI rejected the API key"), 503),
         (RetrievalUnavailableError("ChromaDB is not reachable"), 503),
         (RetrievalConfigError("Invalid ChromaDB settings"), 500),
         (RetrievalError("Something else"), 500),

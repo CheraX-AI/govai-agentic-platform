@@ -4,10 +4,11 @@ backend/pkg/chatcontract).
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from app.agents.knowledge_agent.schemas import AnswerSource
 from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH
+from app.api.blocks import BLOCKS_VERSION, MAX_REPLY_BYTES, Blocks, go_json_size
 
 # The same limit everywhere (chatcontract, the apps, the knowledge service): what the search accepts
 
@@ -30,6 +31,29 @@ MAX_OFFSET = 10000
 # Models
 
 
+class BlocksFields(BaseModel):
+    """Optional blocks and version travel together; the answer stays complete."""
+
+    # The same strict top-level fields as core-service's decoder
+
+    model_config = ConfigDict(extra="forbid")
+
+    blocks_version: StrictInt | None = None
+    blocks: Blocks | None = None
+
+    @model_validator(mode="after")
+    def check_blocks(self):
+
+        # Both or neither, and only version 1
+
+        if (self.blocks is None) != (self.blocks_version is None):
+            raise ValueError("blocks and blocks_version must be sent together")
+        if self.blocks_version is not None and self.blocks_version != BLOCKS_VERSION:
+            raise ValueError("unknown blocks_version")
+
+        return self
+
+
 class ChatRequest(BaseModel):
     """One citizen question, and the conversation it belongs to.
 
@@ -44,12 +68,14 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: StrictStr = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
-    conversation_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
+    conversation_id: StrictStr | None = Field(
+        default=None, pattern=CONVERSATION_ID_PATTERN
+    )
     message_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
 
 
-class ChatResponse(BaseModel):
-    """The reply, conversation identity and optional validated source references."""
+class ChatResponse(BlocksFields):
+    """The reply with optional validated blocks and source references."""
 
     answer: str = Field(min_length=1)
     conversation_id: str | None = None
@@ -70,8 +96,8 @@ class ConversationsPage(BaseModel):
     next_offset: int | None = None
 
 
-class TurnItem(BaseModel):
-    """One answered question; seq orders the turns of a conversation."""
+class TurnItem(BlocksFields):
+    """An answered question ordered by seq; blocks are derived from its answer."""
 
     seq: int
     question: str
@@ -91,10 +117,24 @@ class TurnsPage(BaseModel):
 # Public functions
 
 
-def to_chat_response(reply, conversation_id=None, sources=None):
-    """Build the response from the graph's reply text and the conversation ID."""
+def to_chat_response(reply, conversation_id=None, blocks=None, sources=None):
+    """Build a reply with optional checked blocks and validated source references."""
 
-    response = ChatResponse(answer=reply, conversation_id=conversation_id, sources=sources)
+    response = ChatResponse(
+        answer=reply, conversation_id=conversation_id, sources=sources
+    )
+
+    # Blocks only when the whole reply still fits core-service's limit; the answer alone always goes
+
+    if blocks:
+        with_blocks = response.model_copy(
+            update={"blocks_version": BLOCKS_VERSION, "blocks": blocks}
+        )
+        if (
+            go_json_size(with_blocks.model_dump(mode="json", exclude_none=True))
+            <= MAX_REPLY_BYTES
+        ):
+            response = with_blocks
 
     return response
 
@@ -106,4 +146,6 @@ def answer_sources(result, answer):
     if not isinstance(knowledge, dict) or knowledge.get("answer") != answer:
         return None
     sources = knowledge.get("sources")
-    return [AnswerSource.model_validate(source) for source in sources] if sources else None
+    return (
+        [AnswerSource.model_validate(source) for source in sources] if sources else None
+    )

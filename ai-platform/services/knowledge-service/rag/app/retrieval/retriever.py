@@ -3,7 +3,7 @@
 Design:
 
 - Facade: Retriever.retrieve() is the one call a caller needs. It hides the
-  NVIDIA embedder, ChromaDB, and the filters, so the search script today and
+  embedder, ChromaDB, and the filters, so the search script today and
   the Agent Orchestrator later use retrieval the same way.
 - Factory: create_retriever() reads .env and builds the embedder and the
   vector store.
@@ -15,7 +15,7 @@ Steps for each question:
 1. Clean and check the question and options (SearchQuery).
 2. Check the collection: an empty one has no results, and its records must
    come from the same embedding model as the query.
-3. Embed the question with the same NVIDIA model as the documents.
+3. Embed the question with the same Azure OpenAI model as the documents.
 4. Search ChromaDB, always limited to published documents, and to the given
    department and service.
 5. Drop matches beyond max_distance and number the rest, best first.
@@ -68,7 +68,12 @@ class Retriever:
         self.vector_store = vector_store
 
     def retrieve(
-        self, question, top_k=DEFAULT_TOP_K, department_id=None, service_id=None, max_distance=None
+        self,
+        question,
+        top_k=DEFAULT_TOP_K,
+        department_id=None,
+        service_id=None,
+        max_distance=None,
     ):
         """Return the chunks closest to the question, best first.
 
@@ -80,7 +85,7 @@ class Retriever:
 
         query = build_query(question, top_k, department_id, service_id, max_distance)
 
-        # An empty collection has nothing to find, so NVIDIA is not called
+        # An empty collection has nothing to find, so Azure OpenAI is not called
 
         stored = self.check_collection()
         if stored is None:
@@ -154,22 +159,25 @@ class Retriever:
 
         try:
 
-            # Embed the question as a query
+            # Embed the question with the documents' model
 
             query_embedding = embed_query(self.embedder, question)
 
         except EmbeddingAuthError:
-            raise QueryEmbeddingError("NVIDIA rejected the API key")
+            raise QueryEmbeddingError("Azure OpenAI rejected the API key")
 
         except InvalidEmbeddingError as error:
-            raise QueryEmbeddingError(f"NVIDIA returned an unusable vector: {error}")
+            raise QueryEmbeddingError(
+                f"Azure OpenAI returned an unusable vector: {error}"
+            )
 
         except Exception as error:  # noqa: BLE001
 
-            # Keep third-party failures inside the retrieval error contract.
-            # The NVIDIA client raises plain exceptions; keep only a short message
+            # Keep only a short message; provider errors can be long
 
-            raise QueryEmbeddingError(f"Question could not be embedded: {short_message(error)}")
+            raise QueryEmbeddingError(
+                f"Question could not be embedded: {short_message(error)}"
+            )
 
         return query_embedding
 
@@ -194,11 +202,11 @@ class Retriever:
 
 
 def create_retriever(env_file=ENV_FILE):
-    """Build a Retriever from the NVIDIA and ChromaDB settings in .env."""
+    """Build a Retriever from the Azure OpenAI and ChromaDB settings in .env."""
 
     try:
 
-        # Create the same NVIDIA embedder that embedded the documents
+        # Create the same embedder that embedded the documents
 
         embedder = create_embedder(load_settings(env_file=env_file))
 

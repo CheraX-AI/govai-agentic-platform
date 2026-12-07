@@ -38,5 +38,11 @@ func WebChat(c config.WebChat, h *handler.WebSessionHandler) (func(), error) {
 		return nil, err
 	}
 
+	// Saved chats go to the same core host, so they are on exactly when chat is
+	if err = h.EnableConversations(client); err != nil {
+		client.Close()
+		return nil, err
+	}
+
 	return client.Close, nil
 }
