@@ -1,6 +1,7 @@
 """Intercept serialized Azure SDK requests; never contact an external provider."""
 
 import json
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -17,6 +18,11 @@ from app.embeddings.exceptions import EmbeddingError
 from tests.helpers import TEST_API_KEY
 
 PERSONAL = "199512345678 N1234567 0771234567 synthetic@example.test"
+FIXTURES = json.loads(
+    (Path(__file__).resolve().parents[5] / "shared/safety_cases.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 # Intercept HTTP after the real SDK has serialized its request.
@@ -90,6 +96,31 @@ def test_actual_azure_payload_masks_queries_passages_and_titles(passage):
     assert all(
         token in serialized for token in ("[NIC]", "[PASSPORT]", "[PHONE]", "[EMAIL]")
     )
+
+
+@pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda case: case["id"])
+@pytest.mark.parametrize("passage", [False, True], ids=["query", "passage-and-title"])
+def test_versioned_language_cases_reach_actual_embedding_payload_safely(case, passage):
+    embedder, payloads = stub_azure()
+    if passage:
+        chunk = Chunk(
+            chunk_id="synthetic:0",
+            text=case["text"],
+            metadata={"document_id": "synthetic", "document_title": case["text"]},
+        )
+        assert embed_document([chunk], embedder).embedded_count == 1
+    else:
+        embed_query(embedder, case["text"])
+    wire = json.dumps(payloads, ensure_ascii=False)
+    assert payloads, "No embedding request was intercepted"
+    assert all(value not in wire for value in case["originals"]), (
+        "PII reached embedding payload"
+    )
+    assert all(value in wire for value in case["placeholders"]), (
+        "Expected typed masking missing"
+    )
+    if not case["originals"]:
+        assert case["text"] in wire, "Ordinary guidance changed unexpectedly"
 
 
 def test_retry_reuses_only_masked_request_and_errors_are_private(caplog):

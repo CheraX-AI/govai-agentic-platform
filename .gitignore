@@ -47,3 +47,8 @@ CLAUDE.md
 
 # Documentation folders stay local (never pushed to GitHub)
 docs/
+
+# Generated content-free safety reports.
+safety-results.json
+safety-summary.md
+safety-postgres-summary.md

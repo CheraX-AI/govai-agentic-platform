@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import httpx2
@@ -34,6 +35,12 @@ from app.tools.knowledge_rag_client import (
 
 PERSONAL = "199512345678 N1234567 0771234567 synthetic@example.test"
 ORIGINALS = PERSONAL.split()
+
+FIXTURES = json.loads(
+    (Path(__file__).resolve().parents[3] / "shared/safety_cases.json").read_text(
+        encoding="utf-8"
+    )
+)
 
 
 # The real client serializes a real provider payload; a mock transport intercepts
@@ -106,6 +113,34 @@ def assert_masked(payloads):
         assert placeholder in serialized
 
 
+@pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda case: case["id"])
+@pytest.mark.parametrize("mode", ["invoke", "stream", "astream"])
+def test_versioned_language_cases_reach_the_actual_chat_payload_safely(case, mode):
+    payloads = []
+    provider = provider_with_transport(payloads)
+    messages = [
+        HumanMessage(content=case["text"]),
+        AIMessage(content="Earlier context: " + case["text"]),
+        HumanMessage(content="Explain the synthetic document procedure."),
+    ]
+    if mode == "invoke":
+        invoke_llm(provider, messages)
+    elif mode == "stream":
+        stream_llm(provider, messages, lambda text: None)
+    else:
+        asyncio.run(astream_llm(provider, messages, lambda text: None))
+    wire = json.dumps(payloads, ensure_ascii=False)
+    assert payloads, "No provider request was intercepted"
+    assert all(value not in wire for value in case["originals"]), (
+        "PII reached provider payload"
+    )
+    assert all(value in wire for value in case["placeholders"]), (
+        "Expected typed masking missing"
+    )
+    if not case["originals"]:
+        assert case["text"] in wire, "Ordinary guidance changed unexpectedly"
+
+
 class CaptureLabels(BaseCallbackHandler):
     def __init__(self):
         self.labels = None
@@ -172,7 +207,9 @@ def test_other_ai_operations_use_the_same_outbound_boundary(operation):
     if operation == "intent":
         IntentRouter(provider).decide("How do I renew? " + PERSONAL)
     elif operation == "context":
-        ContextExtractor(provider).extract(ConversationContext(), "How do I renew? " + PERSONAL)
+        ContextExtractor(provider).extract(
+            ConversationContext(), "How do I renew? " + PERSONAL
+        )
     else:
         Summarizer(provider, 100).summarize(None, [[HumanMessage(content=PERSONAL)]])
 
@@ -184,7 +221,9 @@ def test_other_ai_operations_use_the_same_outbound_boundary(operation):
 
 def test_unsupported_image_stops_before_any_http_call():
     payloads = []
-    message = HumanMessage(content=[{"type": "image_url", "image_url": {"url": PERSONAL}}])
+    message = HumanMessage(
+        content=[{"type": "image_url", "image_url": {"url": PERSONAL}}]
+    )
     with pytest.raises(LLMError, match="safely prepared"):
         invoke_llm(provider_with_transport(payloads), [message])
     assert payloads == []
@@ -216,7 +255,9 @@ def test_retrieval_transport_and_trace_hook_do_not_export_raw_question(asynchron
     client = KnowledgeRagClient(
         settings,
         http_client=httpx.Client(transport=transport, base_url=settings.base_url),
-        async_http_client=httpx.AsyncClient(transport=transport, base_url=settings.base_url),
+        async_http_client=httpx.AsyncClient(
+            transport=transport, base_url=settings.base_url
+        ),
     )
     if asynchronous:
         asyncio.run(client.aretrieve(PERSONAL))

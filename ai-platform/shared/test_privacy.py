@@ -1,7 +1,29 @@
 """Synthetic shared-policy cases; no citizen data or network access."""
 
+import json
+from pathlib import Path
+
 import pytest
 from govai_privacy import MaskingError, mask_data, mask_text
+
+
+def test_versioned_provider_fixtures_are_complete_and_consistent():
+    fixture = json.loads(
+        Path(__file__).with_name("safety_cases.json").read_text(encoding="utf-8")
+    )
+    assert fixture["version"] == 1
+    assert fixture["classification"] == "synthetic-test-data-only"
+    cases = fixture["cases"]
+    assert len({case["id"] for case in cases}) == len(cases)
+    assert {case["language"] for case in cases} == {"en", "si", "ta", "mixed"}
+    for case in cases:
+        assert all(value in case["text"] for value in case["originals"])
+        cleaned = mask_text(case["text"])
+        assert all(value not in cleaned for value in case["originals"])
+        assert all(value in cleaned for value in case["placeholders"])
+        if not case["originals"]:
+            assert cleaned == case["text"]
+
 
 # Positive fixtures exercise whole values, format variation and script adjacency.
 # These synthetic numbers are identifiers only for testing the masking contract.

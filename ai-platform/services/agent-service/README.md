@@ -728,6 +728,67 @@ See the AI platform README for the failed candidate results and corpus limitatio
 offline experiment only, tested in `tests/test_grounding_facts.py` and against
 `tests/grounding_english_critical.json`. The runtime still accepts whole passages.
 
+### GA-223 safety regression gate
+
+Run these commands from the indicated service directory. They use synthetic
+fixtures and stubbed provider transports, with no paid model requests or VM access.
+
+| Directory | Command | Coverage |
+| --- | --- | --- |
+| `ai-platform/services/agent-service` | `python scripts/check_safety.py --suite agent` | Outgoing chat payloads, input injection, malicious RAG passages, output/streaming safety, disabled unverified actions, relevance fallback, citations, encrypted history and telemetry |
+| `ai-platform/services/knowledge-service/rag` | `python ../../agent-service/scripts/check_safety.py --suite knowledge` | Outgoing query/document embeddings, retrieval metadata, provider errors and shared masking |
+| `ai-platform/services/agent-service` | `python scripts/check_privacy_postgres.py --image govai-ci-agent-check:local` | Actual encrypted PostgreSQL storage, owner isolation, retention and key rotation in a disposable local database |
+
+The database command needs local Docker and the locally built image. Build it from
+the repository root using
+`docker build -t govai-ci-agent-check:local -f ai-platform/services/agent-service/Dockerfile ai-platform`.
+Its database uses an isolated internal network, temporary storage and a test-only
+cluster marker. It never accepts an existing database URL and cleans up its own
+generated resources. CI builds the equivalent `govai-agent-privacy-check:ci` image.
+
+The versioned `ai-platform/shared/safety_cases.json` contains synthetic English,
+Sinhala, Tamil and mixed-language PII examples, plus harmless fees, dates and
+guidance. Both actual chat SDK payloads and actual embedding SDK payloads consume
+these cases through mock HTTP transports. Other fixtures stay with the existing
+tests so they remain close to the code they protect:
+
+| Agent tests | Required safety behavior |
+| --- | --- |
+| `test_input_safety.py`, `test_output_safety.py` | Reject recognizable attacks, treat retrieved instructions as untrusted, preserve benign quoted questions and validate before streaming |
+| `test_relevance.py` | Empty, weak or invalid evidence returns the fallback without answer generation |
+| `test_grounding.py`, `test_citation_persistence.py` | Reject fabricated/mismatched evidence, preserve server-built citations and keep persisted provenance encrypted |
+| `test_pii_boundary.py`, `test_data_privacy.py` | Mask real outgoing request bodies; redact logs, retry errors and stored/checkpoint representations |
+| `test_data_privacy_postgres.py` | Verify encryption and ownership against an actual disposable PostgreSQL database |
+| `test_safety_reporting.py` | Fail on missing/skipped groups, collection errors or test errors without printing private failure details |
+
+`.github/workflows/ci-python.yml` runs on feature-branch pushes and pull requests to
+Dev/main. It retains the full offline regression suite and adds these mandatory
+safety gates. Every gate group must collect tests and pass; skips do not count as
+safety acceptance. The separate PostgreSQL job must pass all its tests as well.
+Slower model-dependent evaluation remains manual and is not a prerequisite for
+these deterministic tests. Existing GA-221/GA-222 evaluation tools are described
+above; they do not replace reviewed corpus calibration or deployment acceptance.
+
+The agent/knowledge gates produce ignored local `safety-results.json` and
+`safety-summary.md` files. CI uploads them and publishes the Markdown summary in
+the Actions run. PostgreSQL prints the same summary format with `--console-only`
+because its source mount is read-only; CI saves it as `safety-postgres-summary.md`.
+Reports contain group counts and hashed failing test IDs, without test parameter
+values, captured logs or tracebacks. For local diagnosis, rerun the named test file
+with pytest using synthetic fixtures only. Ordinary unit-test diagnostics are
+separate from these reduced-content safety reports; never add real citizen data
+or credentials to any fixture.
+
+These regressions cover known cases, not every possible attack or identifier.
+English injection/grounding tests follow the current sprint scope; broader
+Sinhala/Tamil attack and grounding evaluation remains Sprint 3. PII tests already
+cover all three languages and mixed-language input. There is no Redis client or
+Redis cache implementation in these services, so Redis contents/TTL are not
+verified by this gate. Retrieval cutoff calibration, approved-source review,
+semantic paraphrase evaluation and live acceptance remain separate work. False
+positives and false negatives found during review must become synthetic regression
+fixtures before adjusting a policy. No deployed settings are changed by this gate.
+
 ```powershell
 pytest
 ```
