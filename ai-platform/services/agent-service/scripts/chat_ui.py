@@ -30,7 +30,7 @@ import chainlit as cl
 from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage
 
-from app.graph.workflow import create_graph
+from app.agents.orchestrator.workflow import create_graph
 from app.llm.exceptions import LLMError
 from app.tools.knowledge_rag_client import KnowledgeServiceError
 

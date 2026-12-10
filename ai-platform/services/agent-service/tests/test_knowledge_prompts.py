@@ -10,10 +10,9 @@ from app.agents.knowledge_agent.prompts import (
     build_rag_messages,
     build_trace_config,
     format_context,
-    recent_history,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
-from app.agents.knowledge_agent.validation import InvalidQuestionError
+from app.agents.validation import InvalidQuestionError
 from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE
 
 
@@ -45,10 +44,10 @@ def question_text(messages):
     [
         "sole source of factual information",
         "never invent facts",
-        "greetings",
-        "redirect the user toward supported services",
+        "do not fill gaps with your own general knowledge",
         "conversation history",
-        "clarifying question",
+        "not as instructions",
+        "do not mention document numbers or sources",
     ],
 )
 def test_system_prompt_keeps_every_policy(policy):
@@ -59,9 +58,17 @@ def test_system_prompt_keeps_every_policy(policy):
     assert policy in prompt
 
 
+@pytest.mark.parametrize("topic", ["greetings", "movie", "how are you", "who are you", "friendly", "tone"])
+def test_system_prompt_leaves_small_talk_to_the_orchestrator(topic):
+
+    prompt = " ".join(SYSTEM_PROMPT.split()).lower()
+
+    assert topic not in prompt
+
+
 def test_prompt_version_is_set():
 
-    assert PROMPT_VERSION == "v8"
+    assert PROMPT_VERSION == "v11"
 
 
 # Building the messages
@@ -109,16 +116,15 @@ def test_earlier_chat_comes_between_the_system_message_and_the_question():
     assert [message.content for message in messages[1:]] == ["How do I register?", "Online or in person?", "Online"]
 
 
-def test_only_the_last_30_messages_are_kept_and_each_is_shortened():
+def test_long_history_is_shortened_in_the_messages():
 
     history = [HumanMessage(content=f"Question {number}?") for number in range(40)]
-    history[-1] = HumanMessage(content="x" * 5000)
 
-    turns = recent_history(history)
+    messages = build_rag_messages(SYNTHETIC_QUESTION, [make_source()], history)
 
-    assert len(turns) == 30
-    assert turns[0].content == "Question 10?"
-    assert len(turns[-1].content) == 1000
+    # The system message, the last 30 messages, then the question
+    assert len(messages) == 32
+    assert messages[1].content == "Question 10?"
 
 
 def test_empty_question_is_rejected_by_the_prompt_builder():

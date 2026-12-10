@@ -9,14 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 
-from app.agents.knowledge_agent.validation import LONG_QUESTION_REPLY, InvalidQuestionError
+from app.agents.validation import LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.api.config import AgentAPIConfigError, AgentAPISettings, load_api_settings
 from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, INVALID_REQUEST_DETAIL, create_app
 from app.conversations.service import ConversationService
-from app.graph.constants import FAILURE_INVALID_QUESTION, FAILURE_UNAVAILABLE
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.constants import FAILURE_INVALID_QUESTION, FAILURE_UNAVAILABLE
+from app.agents.orchestrator.workflow import build_graph
 from app.llm.exceptions import LLMTimeoutError
 from fake_checkpointer import FakeCheckpointer, make_serializer
 from fake_conversations import FakeConversationStore

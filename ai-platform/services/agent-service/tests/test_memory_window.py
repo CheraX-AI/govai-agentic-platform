@@ -2,7 +2,13 @@
 
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.memory.window import earlier_messages, messages_to_forget, turns_to_messages
+from app.memory.window import (
+    earlier_messages,
+    history_transcript,
+    messages_to_forget,
+    recent_history,
+    turns_to_messages,
+)
 
 
 # Helpers
@@ -118,6 +124,42 @@ def test_first_question_has_no_earlier_messages():
 
     assert earlier_messages(turn("One?")) == []
     assert earlier_messages([]) == []
+
+
+# Recent history
+
+def test_only_the_last_30_messages_are_kept_and_each_is_shortened():
+
+    history = [HumanMessage(content=f"Question {number}?") for number in range(40)]
+    history[-1] = HumanMessage(content="x" * 5000)
+
+    turns = recent_history(history)
+
+    assert len(turns) == 30
+    assert turns[0].content == "Question 10?"
+    assert len(turns[-1].content) == 1000
+
+
+def test_recent_history_limits_can_be_smaller():
+
+    history = [HumanMessage(content="One?"), AIMessage(content="A long   answer\nhere"), HumanMessage(content="Two?")]
+
+    turns = recent_history(history, max_messages=2, max_chars=6)
+
+    assert [type(message) for message in turns] == [AIMessage, HumanMessage]
+    assert [message.content for message in turns] == ["A long", "Two?"]
+
+
+def test_transcript_names_each_speaker():
+
+    history = [HumanMessage(content="How do I register?"), AIMessage(content="Online or in person?")]
+
+    assert history_transcript(history) == "Citizen: How do I register?\nAssistant: Online or in person?"
+
+
+def test_empty_transcript_says_none():
+
+    assert history_transcript([]) == "(none)"
 
 
 # Restored turns

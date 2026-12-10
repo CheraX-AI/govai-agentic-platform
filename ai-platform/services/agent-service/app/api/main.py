@@ -8,7 +8,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from langchain_core.messages import HumanMessage
 
-from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.api.auth import require_citizen
 from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
@@ -17,8 +16,8 @@ from app.api.schemas import ChatRequest, ChatResponse, to_chat_response
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
-from app.graph.constants import FAILURE_UNAVAILABLE
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.constants import FAILURE_UNAVAILABLE
+from app.agents.orchestrator.workflow import build_graph, create_agents
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import load_memory_settings
 from app.memory.encryption import build_key_ring, create_serializer
@@ -105,9 +104,9 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
 def build_graphs():
 
-    # One Knowledge Agent shared by both graphs
-    knowledge_agent = create_knowledge_agent()
-    graph = build_graph(knowledge_agent)
+    # One set of agents shared by both graphs
+    agents = create_agents()
+    graph = build_graph(**agents)
 
     # Memory is off when AGENT_MEMORY_DATABASE_URL is blank
     settings = load_memory_settings()
@@ -124,7 +123,7 @@ def build_graphs():
         store.close()
         raise
 
-    memory_graph = build_graph(knowledge_agent, checkpointer, settings.max_turns)
+    memory_graph = build_graph(**agents, checkpointer=checkpointer, max_turns=settings.max_turns)
     conversations = ConversationService(
         store,
         checkpointer,
@@ -265,7 +264,10 @@ def log_graph_failure(request_id, error):
 
 def log_finished(request_id, result):
 
-    logger.info("chat request finished", extra={"request_id": request_id, "failure": result.get("failure")})
+    logger.info(
+        "chat request finished",
+        extra={"request_id": request_id, "route": result.get("route"), "failure": result.get("failure")},
+    )
 
 
 def handle_invalid_request(request, error):

@@ -1,4 +1,4 @@
-"""Cleans and checks a citizen question before it is searched."""
+"""Cleans and checks a citizen message before any agent handles it."""
 
 # The longest message, the same as the knowledge service's
 MAX_QUESTION_LENGTH = 1000

@@ -1,17 +1,24 @@
-"""Tests for app/graph/workflow.py with a fake Knowledge Agent; memory runs on the in-memory checkpointer."""
+"""Tests for app/agents/orchestrator/workflow.py with fake agents and router; memory runs on the in-memory checkpointer."""
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app.agents.knowledge_agent.validation import EMPTY_QUESTION_REPLY, LONG_QUESTION_REPLY, InvalidQuestionError
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.graph.constants import (
+from app.agents.validation import EMPTY_QUESTION_REPLY, LONG_QUESTION_REPLY, InvalidQuestionError
+from app.agents.orchestrator.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
+    INPUT_VALIDATION_NODE,
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
+    ROUTE_KNOWLEDGE,
+    ROUTE_SMALL_TALK,
+    ROUTER_NODE,
 )
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.prompts import ROUTE_DESCRIPTIONS
+from app.agents.orchestrator.small_talk import SmallTalkAnswer
+from app.agents.orchestrator.workflow import build_graph
 from app.llm.exceptions import LLMTimeoutError
 from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
 from fake_checkpointer import FakeCheckpointer
@@ -340,3 +347,152 @@ def test_one_checkpoint_is_saved_per_run():
     ask_in(graph, "c1", "Second question?")
 
     assert saver.checkpoint_count("c1") == 2
+
+
+# Routing
+
+class FakeRouter:
+    """Routes like Router.route, giving the listed routes in turn, and records each call."""
+
+    def __init__(self, *routes):
+
+        self.routes = ROUTE_DESCRIPTIONS
+        self.answers = list(routes)
+        self.calls = []
+
+    def route(self, question, request_id=None, history=()):
+
+        self.calls.append({"question": question, "request_id": request_id, "history": list(history)})
+
+        # The next route, or the last one again
+        chosen = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+
+        return chosen
+
+
+class FakeSmallTalk:
+    """Answers like SmallTalkResponder.answer, or raises the given error, and records each call."""
+
+    def __init__(self, error=None):
+
+        self.error = error
+        self.calls = []
+
+    def answer(self, question, request_id=None, history=()):
+
+        self.calls.append(question)
+        if self.error is not None:
+            raise self.error
+
+        answer = SmallTalkAnswer(answer=f"Small talk to: {question}", prompt_version="v1")
+
+        return answer
+
+
+def routed_graph(route, agent=None, small_talk=None, checkpointer=None):
+
+    # A graph with a router that always or in turn chooses the given routes
+    routes = route if isinstance(route, list) else [route]
+    graph = build_graph(
+        agent or FakeKnowledgeAgent(),
+        checkpointer,
+        router=FakeRouter(*routes),
+        small_talk=small_talk or FakeSmallTalk(),
+    )
+
+    return graph
+
+
+def test_every_message_is_validated_first():
+
+    nodes = routed_graph(ROUTE_KNOWLEDGE).get_graph().nodes
+
+    assert INPUT_VALIDATION_NODE in nodes
+    assert ROUTER_NODE in nodes
+
+
+def test_invalid_message_reaches_neither_the_router_nor_an_agent():
+
+    agent = FakeKnowledgeAgent()
+    router = FakeRouter(ROUTE_KNOWLEDGE)
+    graph = build_graph(agent, router=router, small_talk=FakeSmallTalk())
+
+    result = ask(graph, "x" * 1001)
+
+    assert result["reply"].content == LONG_QUESTION_REPLY
+    assert result["failure"] == FAILURE_INVALID_QUESTION
+    assert router.calls == []
+    assert agent.calls == []
+
+
+def test_knowledge_route_goes_to_the_knowledge_agent():
+
+    small_talk = FakeSmallTalk()
+
+    result = ask(routed_graph(ROUTE_KNOWLEDGE, small_talk=small_talk), "Synthetic question?")
+
+    assert result["reply"].content == "Answer to: Synthetic question?"
+    assert result["route"] == ROUTE_KNOWLEDGE
+    assert result["knowledge_answer"]["answer"] == "Answer to: Synthetic question?"
+    assert small_talk.calls == []
+
+
+def test_small_talk_route_goes_to_the_small_talk_responder():
+
+    agent = FakeKnowledgeAgent()
+
+    result = ask(routed_graph(ROUTE_SMALL_TALK, agent=agent), "Hello!")
+
+    assert result["reply"].content == "Small talk to: Hello!"
+    assert result["route"] == ROUTE_SMALL_TALK
+    assert result["knowledge_answer"] is None
+    assert result["failure"] is None
+    assert agent.calls == []
+
+
+def test_router_gets_the_question_history_and_request_id():
+
+    router = FakeRouter(ROUTE_KNOWLEDGE)
+    graph = build_graph(FakeKnowledgeAgent(), router=router, small_talk=FakeSmallTalk())
+
+    graph.invoke(
+        {"messages": [HumanMessage(content="First?"), AIMessage(content="One."), HumanMessage(content="Online")]},
+        config={"metadata": {"request_id": "abc123"}},
+    )
+
+    assert router.calls[0]["question"] == "Online"
+    assert [message.content for message in router.calls[0]["history"]] == ["First?", "One."]
+    assert router.calls[0]["request_id"] == "abc123"
+
+
+def test_small_talk_failure_gives_a_safe_reply():
+
+    small_talk = FakeSmallTalk(error=LLMTimeoutError("Azure OpenAI did not respond in time"))
+
+    result = ask(routed_graph(ROUTE_SMALL_TALK, small_talk=small_talk), "Hello!")
+
+    assert result["reply"].content == ASSISTANT_UNAVAILABLE_REPLY
+    assert result["failure"] == FAILURE_UNAVAILABLE
+
+
+def test_router_with_a_route_that_has_no_agent_stops_the_build():
+
+    with pytest.raises(ValueError):
+        build_graph(FakeKnowledgeAgent(), router=FakeRouter(ROUTE_KNOWLEDGE))
+
+
+def test_small_talk_turn_is_remembered_and_the_last_answer_is_cleared():
+
+    graph = routed_graph([ROUTE_KNOWLEDGE, ROUTE_SMALL_TALK], checkpointer=memory_saver())
+
+    ask_in(graph, "c1", "Synthetic question?")
+    result = ask_in(graph, "c1", "Thanks!")
+
+    # The earlier knowledge answer is not reported as this turn's answer
+    assert result["knowledge_answer"] is None
+    assert remembered(graph, "c1") == [
+        "Synthetic question?",
+        "Answer to: Synthetic question?",
+        "Thanks!",
+        "Small talk to: Thanks!",
+    ]

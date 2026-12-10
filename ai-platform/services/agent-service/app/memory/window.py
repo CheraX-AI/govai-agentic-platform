@@ -2,6 +2,10 @@
 
 from langchain_core.messages import AIMessage, HumanMessage
 
+# The last 30 messages (15 turns), each shortened, so a prompt stays a sensible size
+HISTORY_MESSAGES = 30
+HISTORY_MESSAGE_CHARS = 1000
+
 
 # Public functions
 
@@ -52,6 +56,34 @@ def earlier_messages(messages):
     history = []
 
     return history
+
+
+def recent_history(history, max_messages=HISTORY_MESSAGES, max_chars=HISTORY_MESSAGE_CHARS):
+    """The last messages as plain citizen and assistant turns, each shortened."""
+
+    turns = []
+    for message in list(history)[-max_messages:]:
+        text = " ".join(str(message.text).split())[:max_chars]
+        if isinstance(message, HumanMessage):
+            turns.append(HumanMessage(content=text))
+        else:
+            turns.append(AIMessage(content=text))
+
+    return turns
+
+
+def history_transcript(history, max_messages=HISTORY_MESSAGES, max_chars=HISTORY_MESSAGE_CHARS):
+    """The recent conversation as "Citizen:" and "Assistant:" lines, or "(none)" when it is empty."""
+
+    # Shorten the history the same way as for chat prompts
+    lines = []
+    for message in recent_history(history, max_messages, max_chars):
+        speaker = "Citizen" if isinstance(message, HumanMessage) else "Assistant"
+        lines.append(f"{speaker}: {message.content}")
+
+    transcript = "\n".join(lines) if lines else "(none)"
+
+    return transcript
 
 
 def turns_to_messages(turns):

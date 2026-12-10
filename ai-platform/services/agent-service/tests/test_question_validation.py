@@ -1,8 +1,8 @@
-"""Tests for app/agents/knowledge_agent/validation.py: question cleaning and limits."""
+"""Tests for app/agents/validation.py: question cleaning and limits."""
 
 import pytest
 
-from app.agents.knowledge_agent.validation import (
+from app.agents.validation import (
     EMPTY_QUESTION_REPLY,
     LONG_QUESTION_REPLY,
     MAX_QUESTION_LENGTH,
