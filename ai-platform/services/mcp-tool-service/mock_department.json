@@ -1,0 +1,14 @@
+{
+  "form_id": "demo_tin_registration",
+  "version": "1.0",
+  "title": "Synthetic TIN registration demo",
+  "fields": [
+    {"name": "full_name", "type": "string", "required": true, "expected_source": "confirmed_profile"},
+    {"name": "nic_number", "type": "string", "required": true, "expected_source": "confirmed_profile"},
+    {"name": "date_of_birth", "type": "date", "required": true, "expected_source": "confirmed_profile"},
+    {"name": "email", "type": "string", "required": true, "expected_source": "citizen_if_missing"}
+  ],
+  "required_documents": [
+    {"document_type": "NIC", "required": true}
+  ]
+}
