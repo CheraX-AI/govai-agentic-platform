@@ -47,3 +47,6 @@ CLAUDE.md
 
 # Documentation folders stay local (never pushed to GitHub)
 docs/
+
+# Archify diagrams stay local
+.archify/
