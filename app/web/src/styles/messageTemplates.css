@@ -1,19 +1,20 @@
-.message-templates { font-family: 'GovAI Inter', sans-serif; min-width: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
-.template-bubble { background: #f5f5f5; border: 1px solid #ececec; border-radius: 6px 24px 24px 24px; padding: 22px 24px; display: flex; flex-direction: column; gap: 16px; color: #142033; }
-.message-templates h3 { font-size: 17px; line-height: 1.5; margin: 0 0 10px; font-weight: 650; }
-.message-templates h4 { font-size: 17px; line-height: 24px; margin: 2px 0 5px; font-weight: 650; }
+.message-templates { font-family: 'GovAI Inter', sans-serif; min-width: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
+.template-bubble { background: #f1f2f4; border: 1px solid #f1f2f4; border-radius: 6px 24px 24px 24px; padding: 18px 20px; display: flex; flex-direction: column; gap: 16px; color: #142033; }
+.message-templates h3 { font-size: 15px; line-height: 1.5; margin: 0 0 10px; font-weight: 650; }
+.message-templates h4 { font-size: 15px; line-height: 22px; margin: 2px 0 5px; font-weight: 650; }
 .message-templates p { margin: 0 0 8px; white-space: pre-wrap; }
 .message-templates p:last-child { margin-bottom: 0; }
 .message-templates ul, .message-templates ol { padding-left: 24px; margin: 8px 0; }
 .message-templates li { padding-block: 3px; }
 .message-templates button { font: inherit; cursor: pointer; }
 .message-templates button:focus-visible, .template-table-scroll:focus-visible, .template-dialog textarea:focus-visible { outline: 3px solid #891b30; outline-offset: 3px; }
-.template-card { min-width: 0; background: white; border: 1px solid #e5e7eb; border-radius: 20px; padding: 22px 24px; box-shadow: 0 2px 4px #14203305; }
+.template-section { min-width: 0; }
+.template-card { min-width: 0; background: white; border: 1px solid #e5e7eb; border-radius: 20px; padding: 18px 20px; box-shadow: 0 2px 4px #14203305; }
 .message-templates .template-steps { padding: 0; margin: 0; list-style: none; }
-.template-steps > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 17px; padding: 0 0 23px; position: relative; }
+.template-steps > li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 13px; padding: 0 0 18px; position: relative; }
 .template-steps > li:last-child { padding-bottom: 0; }
-.template-steps > li:not(:last-child)::before { content: ''; position: absolute; top: 37px; bottom: 5px; left: 15px; width: 2px; background: #f7c7d2; }
-.template-step-number { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: #a30f2d; color: white; font-size: 16px; font-weight: 650; }
+.template-steps > li:not(:last-child)::before { content: ''; position: absolute; top: 33px; bottom: 5px; left: 13px; width: 2px; background: #f7c7d2; }
+.template-step-number { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #a30f2d; color: white; font-size: 14px; font-weight: 650; }
 .template-steps p { color: #666; font-size: 14px; }
 .message-templates .template-checklist { list-style: none; padding: 0; }
 .template-checklist li { display: flex; gap: 12px; margin-block: 8px; }

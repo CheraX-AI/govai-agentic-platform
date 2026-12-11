@@ -59,3 +59,7 @@ callbacks. Keep raw HTML execution disabled. No live maps, calls, email sending,
 PDF fetching, prompts, permissions or language features are added by this move.
 Production renderer imports must not pull sample facts or preview fixtures into
 live answers. Existing development-route guards stay at the gallery entry point.
+
+## Preserved data-driven UI
+
+The additional T02-T06 card components are in handbook/ (see handbook/README.md). They accept typed props for future integration; their former local demo agent, fixture data and request wiring have been removed. The original variants/ registry and gallery remain intact.

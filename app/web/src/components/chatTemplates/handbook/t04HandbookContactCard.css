@@ -1,0 +1,15 @@
+.handbook-t04-card { background: white; border: 1px solid #e1e4e9; border-radius: 18px; padding: 18px; box-shadow: 0 2px 4px #14203308; }
+.handbook-t04-heading { display: flex; align-items: center; gap: 14px; padding-bottom: 16px; }
+.handbook-t04-heading > div { min-width: 0; }
+.handbook-t04-card .handbook-t04-heading h3 { font-size: 15px; margin: 0 0 4px; }
+.handbook-t04-heading p { color: #666; font-size: 14px; }
+.handbook-t04-row:last-child { padding-bottom: 0; }
+@media(max-width:600px) { .handbook-t04-card { padding: 14px; } .handbook-t04-row > div { overflow-wrap: anywhere; } }
+
+@media(max-width:420px) {
+  .handbook-t04-row { display: grid; grid-template-columns: 20px minmax(0,1fr) 44px 44px; gap: 8px; }
+  .handbook-t04-row > svg { grid-column: 1; grid-row: 1; align-self: start; margin-top: 3px; }
+  .handbook-t04-row > div { grid-column: 2 / -1; grid-row: 1; }
+  .handbook-t04-row > button:first-of-type { grid-column: 3; grid-row: 2; width: 44px; }
+  .handbook-t04-row > button:last-of-type { grid-column: 4; grid-row: 2; width: 44px; }
+}

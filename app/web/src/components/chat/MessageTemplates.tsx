@@ -75,8 +75,10 @@ export function MessageTemplates({ answer, presentation, sources = [], children 
     }
     return nodes
   }
+  // Intro/outro text belongs to the same answer; only multiple substantive blocks need cards.
+  const separateCards = (validated?.blocks.filter(value => value.type !== 'text').length ?? 0) > 1
   function block(value: MessageBlock) {
-    return <section key={value.id} className={value.type === 'text' ? 'template-text' : 'template-card'}>
+    return <section key={value.id} className={value.type === 'text' ? 'template-text' : value.type === 'procedure' || !separateCards ? 'template-section' : 'template-card'}>
       {value.title && <h3>{inline(value.title)}</h3>}
       {value.type === 'text' && markdown(value.markdown)}
       {value.type === 'procedure' && <ol className="template-steps">{value.steps.map((step, index) => <li key={step.id}><span className="template-step-number" aria-hidden="true">{index + 1}</span><div><h4>{inline(step.title)}</h4>{markdown(step.detail)}{refs(step.source_numbers)}</div></li>)}</ol>}

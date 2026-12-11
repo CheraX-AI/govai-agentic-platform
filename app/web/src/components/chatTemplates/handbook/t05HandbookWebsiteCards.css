@@ -1,0 +1,17 @@
+.handbook-t05-websites { display: grid; gap: 14px; }
+.handbook-t05-card { min-width: 0; padding: 18px; border: 1px solid #e1e4e9; border-radius: 18px; background: white; box-shadow: 0 2px 4px #14203308; }
+.handbook-t05-heading { display: flex; align-items: center; gap: 14px; }
+.handbook-t05-heading > div { min-width: 0; }
+.handbook-t05-symbol { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 14px; background: #f0f8f4; color: #007653; }
+.handbook-t05-symbol svg { width: 27px; height: 27px; }
+.handbook-t05-websites .handbook-t05-heading h3 { font-size: 15px; margin: 0 0 5px; }
+.handbook-t05-heading p { font-size: 14px; color: #666; }
+.handbook-t05-domain { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; background: #f7f9fa; padding: 12px; border-radius: 12px; margin: 16px 0; color: #007653; font-size: 14px; }
+.handbook-t05-domain > span { flex: 1; overflow-wrap: anywhere; color: #555; }
+.handbook-t05-domain small { background: #eef8f3; border-radius: 18px; padding: 2px 8px; font-size: 12px; font-weight: 600; }
+.handbook-t05-actions { display: flex; gap: 10px; }
+.handbook-t05-actions > button:first-child { flex: 1; }
+.handbook-t05-actions .handbook-t05-primary { background: #891b30; border-color: #891b30; color: white; box-shadow: 0 7px 16px #891b3026; }
+.handbook-t05-actions > button:last-child { width: 44px; flex: none; padding: 10px; }
+@media(max-width:600px) { .handbook-t05-card { padding: 14px; } }
+@media(max-width:360px) { .handbook-t05-actions button { font-size: 13px; padding: 8px; } .handbook-t05-domain small { margin-left: auto; } }
