@@ -10,6 +10,7 @@ ROUTER_NODE = "router"
 CONTEXT_UPDATE_NODE = "context_update"
 KNOWLEDGE_AGENT_NODE = "knowledge_agent"
 SMALL_TALK_NODE = "small_talk"
+APPLICATION_AGENT_NODE = "application_agent"
 SUMMARIZE_NODE = "summarize"
 REMEMBER_NODE = "remember"
 RESPONSE_VALIDATION_NODE = "response_validation"
@@ -20,6 +21,13 @@ FALLBACK_NODE = "fallback"
 
 ROUTE_KNOWLEDGE = "knowledge"
 ROUTE_SMALL_TALK = "small_talk"
+ROUTE_APPLICATION = "application"
+
+
+# Run config keys
+
+# The core-service citizen ticket in config["configurable"]; never in state, prompts or logs
+CITIZEN_TICKET_KEY = "citizen_ticket"
 
 
 # Citizen replies

@@ -59,17 +59,27 @@ agent-service/
 │   │   │   ├── state.py            # AgentState: the conversation state every node shares
 │   │   │   ├── nodes.py            # InputValidationNode, AgentNode (runs any agent), KnowledgeAgentNode, RememberNode
 │   │   │   ├── memory_nodes.py     # IntentNode, ContextUpdateNode, SummarizeNode
+│   │   │   ├── application_node.py # ApplicationAgentNode: one application turn with tools from the run's citizen ticket
 │   │   │   ├── router.py           # Router: picks the agent for each message (falls back to knowledge)
 │   │   │   ├── small_talk.py       # SmallTalkResponder: greetings, questions about GovAI, redirects
 │   │   │   ├── prompts.py          # Router and small-talk prompts
 │   │   │   └── workflow.py         # build_graph(), create_agents(), create_graph()
 │   │   ├── validation.py           # clean_question: question limits and citizen replies (shared)
-│   │   └── knowledge_agent/
+│   │   ├── knowledge_agent/
 │   │       ├── agent.py            # KnowledgeAgent: rewrite, retrieve, prompt, LLM, remove [n] markers
 │   │       ├── rewrite.py          # Rewrites a follow-up into a standalone search query
 │   │       ├── schemas.py          # KnowledgeSource, ServiceScope, KnowledgeAnswer
 │   │       ├── prompts.py          # Builds the chat messages from SYSTEM_PROMPT, the documents and the chat; LangSmith run config
 │   │       └── answer_prompt.py    # SYSTEM_PROMPT for the answer step: grounded answers from the knowledge base only
+│   │   └── application_agent/      # Not wired yet: no tools adapter
+│   │       ├── agent.py            # ApplicationAgent: one turn from service choice to a saved draft
+│   │       ├── schemas.py          # Tool data, ApplicationFlow, ApplicationTurn
+│   │       ├── ports.py            # ApplicationTools port and tool errors
+│   │       ├── mapping.py          # Maps a form onto the confirmed profile, no model call
+│   │       ├── answers.py          # Reads the citizen's answer: code parsers first, then one small model call
+│   │       ├── selection.py        # Picks the service the citizen asks for
+│   │       ├── prompts.py          # Service and answer prompts, messages, JSON reply reader
+│   │       └── replies.py          # Fixed replies that never repeat a value
 │   ├── tools/
 │   │   └── knowledge_rag_client.py # KnowledgeRagClient for the knowledge-service retrieval API
 │   └── llm/

@@ -4,7 +4,9 @@ import logging
 
 from langchain_core.messages import AIMessage, RemoveMessage
 
-from app.agents.orchestrator.nodes import latest_question, previous_question_of, previous_reply_of, query_message
+from app.agents.orchestrator.nodes import (
+    latest_question, pending_fields_of, previous_question_of, previous_reply_of, query_message
+)
 from app.agents.validation import MIN_SEARCH_LENGTH, InvalidQuestionError, clean_question
 from app.context.extractor import ContextExtractionError
 from app.context.models import apply_update, load_context, with_summary
@@ -51,6 +53,10 @@ class IntentNode:
     def __call__(self, state, config):
 
         request_id = (config.get("metadata") or {}).get("request_id")
+
+        # A pending application answer, such as a phone number, goes on to the router, never to chat or clarify
+        if pending_fields_of(state):
+            return {"intent": INTENT_SERVICE_REQUEST}
 
         # An empty or too long message gets its advice from the Knowledge Agent
         try:
