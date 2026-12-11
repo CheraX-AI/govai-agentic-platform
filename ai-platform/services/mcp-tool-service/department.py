@@ -1,4 +1,4 @@
-"""Department boundary and synthetic fixtures; no citizen data or network calls."""
+"""Shared department contract and local synthetic fixtures; no citizen data."""
 from pathlib import Path
 from typing import Literal, Protocol
 import hashlib
@@ -49,7 +49,7 @@ class FormDefinition(StrictModel):
 
 
 class MockResult(StrictModel):
-    data_source: Literal["mock"] = "mock"
+    data_source: Literal["mock", "department_http"] = "mock"
     synthetic: Literal[True] = True
     official_submission_supported: Literal[False] = False
 

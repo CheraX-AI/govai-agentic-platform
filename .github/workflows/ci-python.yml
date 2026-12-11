@@ -31,7 +31,7 @@ jobs:
 
           - name: MCP Tool Service
             directory: ai-platform/services/mcp-tool-service
-            test_args: test_server.py
+            test_args: test_server.py test_http_department.py
             python_version: "3.12"
 
     defaults:
@@ -82,7 +82,9 @@ jobs:
 
       - name: Smoke-test mock MCP tools
         if: matrix.name == 'MCP Tool Service'
-        run: python smoke_test.py
+        run: |
+          python smoke_test.py
+          python http_smoke_test.py
 
       - name: Upload test reports
         if: always()

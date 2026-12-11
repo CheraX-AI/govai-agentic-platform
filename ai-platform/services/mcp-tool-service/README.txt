@@ -1,45 +1,36 @@
-GovAI Member 2 - mock department MCP tools, first milestone
+GovAI Member 2 MCP department tools - development increment
 
-This is a local development service using official MCP Python SDK 2.3.0.
-No department backend is required. It uses no citizen accounts or private data.
-The synthetic TIN form is a proposed team contract, not an official IRD form.
+Four read-only tools: list_department_services, get_application_form,
+get_required_documents and get_form_document.
 
-Files:
-  mock_department.json: synthetic form and document requirements
-  department.py: typed adapter boundary, validation and mock implementation
-  fixtures/demo_tin_registration_v1.pdf: blank, clearly labelled synthetic form
-  server.py: four MCP tools, strict arguments, explicit mock-only stdio entrypoint
-  test_server.py: real MCP client discovery, tool calls and boundary checks
-  smoke_test.py: four-tool and PDF-resource smoke test using in-memory MCP
+The local adapter reads synthetic mock_department.json and a blank synthetic
+PDF. The PDF is exposed as an MCP resource with SHA-256/size metadata. It is
+not an official IRD form. No citizen tools, draft writes or submission.
 
-From this directory in PowerShell:
-  .\.venv\Scripts\python.exe -m pytest -q
+http_department.py adds an HTTP client for the proposed HTTP_CONTRACT.txt.
+mock_http_department.py supplies in-memory responses with httpx2.MockTransport.
+No listening port, external request or Member 4 backend is required for tests.
+The client requires an explicit transport, bounds response sizes/deadlines and
+refuses redirects. Results show data_source=department_http and synthetic=true.
+
+Member 4 must still confirm this proposed contract. Live authentication, TLS
+trust, runtime selection and agent integration remain later work. CLI startup
+still selects local fixtures only; it does not activate the HTTP adapter.
+
+Laptop PowerShell, from the service folder (Python 3.12 virtual environment):
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe -m pip check
+  $testTemp = Join-Path $PWD ('.venv\pytest-temp-' + [guid]::NewGuid().ToString('N'))
+  .\.venv\Scripts\python.exe -m pytest -q --basetemp "$testTemp" test_server.py test_http_department.py
   .\.venv\Scripts\python.exe smoke_test.py
+  .\.venv\Scripts\python.exe http_smoke_test.py
 
-get_form_document returns metadata and an MCP resource_link. Its fixed
-govai-mock resource is read via MCP read_resource, not an arbitrary HTTP URL.
-The template is a blank demonstration PDF, not an official form or a generated
-citizen draft. It has no personal records or interactive PDF fields. A 64 KiB
-limit, PDF header/trailer and pinned SHA-256 detect missing, invalid, oversize
-or mismatched document files. The hash is in mock_department.json.
-
-For a separate local stdio MCP host (terminal alone waits for protocol input):
+Start local mock MCP over stdio only:
   $env:GOVAI_MCP_MODE = 'mock'
   .\.venv\Scripts\python.exe server.py
-  Remove-Item Env:\GOVAI_MCP_MODE
 
-No HTTP listener is started. This milestone is not an authenticated deployed
-service and must not be exposed through a public bridge. Citizen-data, drafts,
-official submission and extraction are not implemented or advertised as tools.
-
-The input schema permits the one agreed example form ID. Unknown fields and
-identity-selection/URL arguments fail before the department adapter executes.
-Structured results identify themselves as synthetic mock data. Missing/production
-mode fails rather than falling back to fixtures. This project has no live adapter
-or secrets yet; Member 4's eventual HTTP adapter belongs behind the same boundary.
-
-Backend failures use safe structured errors and a bounded tool timeout. This
-development timeout will need alignment with the agreed agent request budget.
-
-Remaining: HTTP adapter and final department document contract, trusted identity/consent delegation,
-owner-scoped core tools, draft validation, deployment configuration and CI.
+The server waits for an MCP client; use Ctrl+C to stop. Do not type ordinary
+chat into its stdio channel. Smoke scripts provide automated MCP clients.
+Python CI runs both test files and both smoke scripts without external APIs.
+Keep .venv, credentials, caches and citizen documents outside Git. Keep *.pdf
+binary in .gitattributes to preserve PDF byte integrity.

@@ -24,6 +24,11 @@ ERROR_MESSAGES = {
     "form_not_found": "The department form is unavailable.",
     "department_unavailable": "The department service is unavailable.",
     "department_timeout": "The department request timed out.",
+    "invalid_department_response": "The department response does not match the expected contract.",
+    "department_response_too_large": "The department response exceeds the permitted size.",
+    "department_access_denied": "Department access was denied.",
+    "department_rate_limited": "The department request was rate limited.",
+    "department_redirect_refused": "Department redirects are not permitted.",
     "form_document_unavailable": "The synthetic form document is unavailable.",
     "form_document_too_large": "The form document exceeds the permitted size.",
     "invalid_form_document": "The form document is not a supported PDF.",
@@ -77,7 +82,7 @@ def create_server(*, mode: str, adapter: DepartmentAdapter | None = None) -> Str
         raise ValueError("Only explicit mock mode is implemented; no production fallback exists")
     department = adapter or MockDepartmentAdapter()
     server = StrictMCPServer(
-        "GovAI mock department tools", version="0.2.0", log_level="WARNING",
+        "GovAI mock department tools", version="0.3.0", log_level="WARNING",
         instructions="Development-only synthetic department data. No citizen-data or submission tools.",
     )
     hints = ToolAnnotations(readOnlyHint=True, destructiveHint=False,
