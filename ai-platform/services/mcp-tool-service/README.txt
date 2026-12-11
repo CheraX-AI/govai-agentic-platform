@@ -21,9 +21,10 @@ Laptop PowerShell, from the service folder (Python 3.12 virtual environment):
   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
   .\.venv\Scripts\python.exe -m pip check
   $testTemp = Join-Path $PWD ('.venv\pytest-temp-' + [guid]::NewGuid().ToString('N'))
-  .\.venv\Scripts\python.exe -m pytest -q --basetemp "$testTemp" test_server.py test_http_department.py
+  .\.venv\Scripts\python.exe -m pytest -q --basetemp "$testTemp" test_server.py test_http_department.py test_synthetic_profile.py
   .\.venv\Scripts\python.exe smoke_test.py
   .\.venv\Scripts\python.exe http_smoke_test.py
+  .\.venv\Scripts\python.exe profile_smoke_test.py
 
 Start local mock MCP over stdio only:
   $env:GOVAI_MCP_MODE = 'mock'
@@ -31,6 +32,11 @@ Start local mock MCP over stdio only:
 
 The server waits for an MCP client; use Ctrl+C to stop. Do not type ordinary
 chat into its stdio channel. Smoke scripts provide automated MCP clients.
-Python CI runs both test files and both smoke scripts without external APIs.
+Python CI runs three test files and three smoke scripts without external APIs.
 Keep .venv, credentials, caches and citizen documents outside Git. Keep *.pdf
 binary in .gitattributes to preserve PDF byte integrity.
+
+Synthetic private-access harness: see PRIVATE_ACCESS.txt. This tests fabricated
+identity/consent, two-account isolation and field projection. Document/draft
+adapters report unavailable. No private tools are registered and no real profile
+access or token verifier is implemented.

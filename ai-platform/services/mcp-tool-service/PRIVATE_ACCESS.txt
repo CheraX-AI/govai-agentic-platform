@@ -1,0 +1,69 @@
+Member 2: synthetic profile adapter and unavailable placeholders
+
+This increment tests a policy design, not real authentication. SyntheticIdentity,
+SyntheticConsent and SyntheticContext are fabricated in Python tests. They do
+not validate Keycloak tokens, signatures, login sessions or actual UI consent.
+Do not load real profile data into this harness or use it as a live verifier.
+
+Files:
+  synthetic_profile.py: explicit synthetic-test adapter, two in-memory accounts,
+      field projection and unavailable document/draft adapters
+  test_synthetic_profile.py: policy, two-account and concurrency checks
+  profile_smoke_test.py: direct adapter smoke test; no real API or network
+
+The existing default MCP server still advertises only four department tools.
+No private citizen tool, new server mode, HTTP endpoint, database connection,
+environment configuration or dependency is introduced by these new files.
+The test-only context is separate from the form_id adapter argument. Future
+MCP registration must resolve it from a trusted per-request verifier outside
+model-visible tool JSON. Python type checks alone are not authentication.
+
+Synthetic profile checks:
+- Identity must be unexpired, have citizen role and verified-email flag.
+- Consent must match issuer+subject, form ID/version and intended audience,
+  include profile:read scope, contain allowed fields and be unexpired/unrevoked.
+- Store lookup uses issuer+subject together. A returned wrong-owner row fails.
+- Recheck context expiry after asynchronous lookup; do not expose stale results.
+- Only permitted fields are returned; missing consent never means allow-all.
+- Map synthetic registered nic explicitly to nic_number. Missing date of birth
+  stays missing, never guessed. Unrelated address/mobile data stays excluded.
+- Source labels distinguish synthetic registered/profile/verified-email data.
+  They do not claim independent identity-document verification.
+- No shared current-user state; concurrent results have independent objects.
+
+Synthetic NIC values are labels such as SYNTHETIC-NIC-A, not real NIC numbers.
+Tests that permit NIC output explicitly grant that field. Real sensitive-value
+exposure to a model still needs the agreed field policy; otherwise use opaque
+references and trusted server-side filling. Explicit model_dump serializes the
+approved output; repr hides field values. Never log output JSON in a live flow.
+
+UnavailableCitizenFeatures methods raise PrivateAccessError with fixed code
+feature_not_available. They do not return fake IDs or empty successful lists,
+read documents, save drafts or make requests. They are not registered MCP tools;
+future registration must map this fixed error to an MCP isError result.
+
+Local checks (PowerShell from the service directory):
+  $testTemp = Join-Path $PWD ('.venv\pytest-temp-' + [guid]::NewGuid().ToString('N'))
+  .\.venv\Scripts\python.exe -m pytest -q --basetemp "$testTemp" test_server.py test_http_department.py test_synthetic_profile.py
+  .\.venv\Scripts\python.exe smoke_test.py
+  .\.venv\Scripts\python.exe http_smoke_test.py
+  .\.venv\Scripts\python.exe profile_smoke_test.py
+
+What remains before real private access:
+1. Agree with auth/core owners on the protected core gateway and read-only
+   profile bridge. Existing auth citizen bearer/session APIs are not service
+   delegation endpoints. Do not pass the agent service token or browser cookies
+   to them as a shortcut. Existing profile storage remains in auth-service.
+2. Implement real per-request identity delegation with issuer+subject binding,
+   signature/audience/scope/expiry checks, TLS trust and consent enforcement in
+   MCP and independently in core/auth. Agree issuer/key management and revocation.
+3. Implement trusted UI consent and exact draft-payload confirmation outside
+   model arguments. A model-supplied consent=true is never sufficient.
+4. Test real denial, expiration, revocation and concurrent sessions through the
+   full transport. This harness has no session logout or live revocation feed;
+   its revoked flag merely simulates a rejected grant supplied to a call.
+5. Agree document ownership, reference formats and draft APIs/storage/revisions/
+   idempotency. No live document or draft behavior is implemented here.
+
+Current tests provide no evidence of production JWT verification, browser consent,
+token delegation, live profile access, draft persistence or database encryption.

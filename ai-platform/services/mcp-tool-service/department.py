@@ -83,7 +83,7 @@ class FormDocument(MockResult):
     version: Literal["1.0"]
     filename: Literal["demo_tin_registration_v1.pdf"]
     media_type: Literal["application/pdf"]
-    resource_uri: Literal[DOCUMENT_URI] = DOCUMENT_URI
+    resource_uri: Literal["govai-mock://forms/demo_tin_registration/1.0/document"] = DOCUMENT_URI
     size_bytes: int = Field(gt=0, le=MAX_DOCUMENT_BYTES)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
