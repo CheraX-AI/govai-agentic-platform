@@ -5,7 +5,7 @@ import pytest
 from langchain_core.messages import AIMessage
 from app.api.streaming import stream_answer, STREAM_MEDIA
 from app.api.schemas import ChatRequest
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.workflow import build_graph
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.llm.provider import stream_llm
@@ -81,7 +81,7 @@ def test_provider_stream_closes_and_bounds():
     assert out == ["Synthetic ", "Synthetic answer"]
 
 def test_invalid_question_retains_existing_advice_response():
-    from app.agents.knowledge_agent.validation import InvalidQuestionError
+    from app.agents.validation import InvalidQuestionError
     class Agent:
         def answer(self, question, request_id=None, history=(), context=None, deadline=None, search_query=None, on_text=None):
             raise InvalidQuestionError("Synthetic advice on how to ask")

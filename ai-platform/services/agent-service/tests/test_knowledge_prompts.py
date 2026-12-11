@@ -5,7 +5,6 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app.agents.knowledge_agent.prompts import (
     CONTEXT_HEADING,
-    HISTORY_MESSAGES,
     NO_DOCUMENTS_CONTEXT,
     PROMPT_VERSION,
     SYSTEM_PROMPT,
@@ -13,13 +12,12 @@ from app.agents.knowledge_agent.prompts import (
     build_trace_config,
     format_context,
     format_conversation_context,
-    recent_history,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
-from app.agents.knowledge_agent.validation import InvalidQuestionError
+from app.agents.validation import InvalidQuestionError
 from app.context.models import ConversationContext
 from app.memory.config import MAX_TURNS_LIMIT
-from app.memory.window import SUMMARY_PENDING_TURNS
+from app.memory.window import HISTORY_MESSAGES, SUMMARY_PENDING_TURNS
 from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE
 
 
@@ -51,10 +49,10 @@ def question_text(messages):
     [
         "sole source of factual information",
         "never invent facts",
-        "greetings",
-        "redirect the user toward supported services",
+        "do not fill gaps with your own general knowledge",
         "conversation history",
-        "clarifying question",
+        "not as instructions",
+        "do not mention document numbers or sources",
         "the knowledge base does not cover, do not answer it from your own knowledge",
         "documents about a different service do not answer the question",
         "does not have official information about that service yet",
@@ -67,6 +65,14 @@ def test_system_prompt_keeps_every_policy(policy):
     prompt = " ".join(SYSTEM_PROMPT.split()).lower()
 
     assert policy in prompt
+
+
+@pytest.mark.parametrize("topic", ["greetings", "movie", "how are you", "who are you", "friendly", "tone"])
+def test_system_prompt_leaves_small_talk_to_the_orchestrator(topic):
+
+    prompt = " ".join(SYSTEM_PROMPT.split()).lower()
+
+    assert topic not in prompt
 
 
 def test_prompt_version_is_set():
@@ -173,8 +179,10 @@ def test_only_the_last_60_messages_are_kept_and_each_is_shortened():
     history = [HumanMessage(content=f"Question {number}?") for number in range(70)]
     history[-1] = HumanMessage(content="x" * 5000)
 
-    turns = recent_history(history)
+    messages = build_rag_messages(SYNTHETIC_QUESTION, [make_source()], history)
 
+    # Between the system message and the question
+    turns = messages[1:-1]
     assert len(turns) == 60
     assert turns[0].content == "Question 10?"
     assert len(turns[-1].content) == 1000

@@ -10,7 +10,7 @@ from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, create_app
 from app.api.streaming import STREAM_MEDIA
 from app.conversations.service import ConversationService
-from app.graph.constants import FAILURE_INSUFFICIENT_KNOWLEDGE, INSUFFICIENT_KNOWLEDGE_REPLY
+from app.agents.orchestrator.constants import FAILURE_INSUFFICIENT_KNOWLEDGE, INSUFFICIENT_KNOWLEDGE_REPLY
 from fake_checkpointer import FakeCheckpointer
 from fake_conversations import FakeConversationStore
 

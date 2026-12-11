@@ -9,7 +9,7 @@ from app.api.schemas import ChatRequest
 from app.api.streaming import astream_answer, STREAM_MEDIA
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.schemas import KnowledgeSource
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.workflow import build_graph
 from app.llm.provider import astream_llm
 from app.tools.knowledge_rag_client import KnowledgeRagClient, RagClientSettings
 from helpers import SYNTHETIC_SOURCE, TEST_MODEL, TEST_API_KEY

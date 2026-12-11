@@ -37,7 +37,7 @@ class StreamingAlgorithms(unittest.TestCase):
                     # The merged answer() also takes a deadline and a rewritten search query; neither changes streaming
                     "unlimited":lambda:SimpleNamespace(step=lambda name:contextlib.nullcontext(),remaining=lambda:float("inf")),
                     "build_search_query":lambda question,search_query=None,context=None:question,
-                    "SAVE_RESERVE_SECONDS":2,"ANSWER_MIN_SECONDS":6,
+                    "SAVE_RESERVE_SECONDS":2,"ANSWER_MIN_SECONDS":6,"REWRITE_MIN_SECONDS":12,
                 })
                 rag=SimpleNamespace(retrieve=lambda *args,**kwargs:[object()])
                 output=[];answer=ns["KnowledgeAgent"](None,rag,scope).answer("Synthetic question",on_text=output.append)

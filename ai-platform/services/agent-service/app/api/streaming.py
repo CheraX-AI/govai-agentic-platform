@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage
 from app.api.blocks import answer_blocks
 from app.api.schemas import to_chat_response
-from app.graph.constants import FAILURE_UNAVAILABLE
+from app.agents.orchestrator.constants import FAILURE_UNAVAILABLE
 
 STREAM_MEDIA = "application/x-ndjson"
 
