@@ -50,3 +50,6 @@ docs/
 
 # Archify diagrams stay local
 .archify/
+
+# Claude Code agent worktrees
+.claude/worktrees/
