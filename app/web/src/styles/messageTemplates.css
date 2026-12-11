@@ -1,0 +1,31 @@
+.message-templates { font-family: 'GovAI Inter', 'Noto Sans Sinhala', 'Noto Sans Tamil', sans-serif; min-width: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65; }
+/* GovAI replies: compact ash-grey bubble that fits its text. */
+.template-bubble { display: flex; flex-direction: column; gap: 12px; width: fit-content; max-width: 85%; padding: 9px 16px; border-radius: 18px 18px 18px 4px; background: #f1f2f4; color: var(--chat-text, #1f2328); }
+@media (max-width: 600px) { .template-bubble { max-width: 92%; } }
+.message-templates h3 { font-size: 17px; line-height: 1.5; margin: 0 0 10px; font-weight: 650; }
+.message-templates p { margin: 0 0 8px; white-space: pre-wrap; }
+.message-templates p:last-child { margin-bottom: 0; }
+.message-templates ul, .message-templates ol { padding-left: 24px; margin: 8px 0; }
+.message-templates li { padding-block: 3px; }
+.message-templates button { font: inherit; cursor: pointer; }
+.message-templates button:focus-visible, .template-table-scroll:focus-visible { outline: 3px solid #891b30; outline-offset: 3px; }
+.template-table-scroll { overflow-x: auto; max-width: 100%; }
+.template-table-scroll table { width: 100%; min-width: 420px; border-collapse: collapse; text-align: left; }
+.template-table-scroll th, .template-table-scroll td { padding: 12px; min-width: 130px; border: 1px solid #e5e7eb; vertical-align: top; }
+.template-table-scroll th { background: #f8fafc; }
+.template-table-scroll caption { text-align: left; color: #666; padding-bottom: 8px; font-size: 13px; }
+
+/* Small icon actions (copy) under citizen and GovAI messages. */
+.message-actions { display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+.message-actions button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #6b7280; cursor: pointer; }
+.message-actions button:hover { background: #f1f1f3; color: #1f2328; }
+.message-actions button:focus-visible { outline: 3px solid #891b30; outline-offset: 2px; }
+.template-controls { margin-left: -4px; }
+.citizen-actions { margin-right: -4px; }
+
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-bubble { background: #2f2f2f; color: #ececec; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-table-scroll :where(th, td) { border-color: #333; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-table-scroll th { background: #1a1a1a; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .template-table-scroll caption { color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .message-actions button { color: #a3a3a3; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .message-actions button:hover { background: #212121; color: #ececec; }

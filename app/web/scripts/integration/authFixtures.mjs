@@ -19,9 +19,10 @@ export async function installAuthFixtures(socket, send) {
       if(path.endsWith('/web/login')) {
         if(model.failLogin){code=401;result={code:'session_rejected'}}
         else{model.session=true;result={csrf_token:'A'.repeat(43),expires_at:'2099-01-01T00:00:00Z'};headers.push({name:'Set-Cookie',value:'__Host-govai_session='+'B'.repeat(43)+'; Path=/; Secure; HttpOnly; SameSite=Strict'})}
-      } else if(path.endsWith('/web/session')) {code=model.session?200:401;result=model.session?{subject:'synthetic-subject'}:{code:'session_rejected'}}
+      } else if(path.endsWith('/web/session')) {code=model.session?200:401;result=model.session?{subject:'synthetic-subject',expires_at:new Date(Date.now()+8*60*60*1000).toISOString(),idle_expires_at:new Date(Date.now()+30*60*1000).toISOString()}:{code:'session_rejected'}}
       else if(path.endsWith('/web/csrf')){code=model.session?200:401;result=model.session?{csrf_token:'A'.repeat(43)}:{code:'session_rejected'}}
       else if(path.endsWith('/web/refresh')){code=model.session?204:401;result={code:'session_rejected'}}
+      else if(path.endsWith('/web/activity')){code=model.session?204:401;result={code:'session_rejected'}}
       else if(path.endsWith('/web/logout')){model.session=false;code=204;headers.push({name:'Set-Cookie',value:'__Host-govai_session=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0'})}
       else if(path.endsWith('/web/chat')){code=model.chatStatus;result=code===200?{answer:'Synthetic <img src=x onerror=alert(1)> answer',sources:[{number:1,title:'Example reference',url:model.unsafeChat?'javascript:bad':'https://example.test/guide'}]}:{code:'chat_unavailable'}}
       else if(path.endsWith('/registrations')){code=model.registrationStatus;result=code===202?{status:'received'}:{code:'registration_unavailable'}}

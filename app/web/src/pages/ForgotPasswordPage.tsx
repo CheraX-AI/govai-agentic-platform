@@ -10,8 +10,6 @@ import type { RecoveryReceipt } from '../services/recoveryApi'
 import '../styles/recovery.css'
 
 export default function ForgotPasswordPage({ onReceived }: { onReceived: (receipt: RecoveryReceipt) => void }) {
-  const [method, setMethod] = useState<'email' | 'phone' | ''>('')
-  const [methodError, setMethodError] = useState(false)
   const [nic, setNic] = useState('')
   const [touched, setTouched] = useState({ nic: false })
   const [failure, setFailure] = useState('')
@@ -28,8 +26,6 @@ export default function ForgotPasswordPage({ onReceived }: { onReceived: (receip
     if (submitting.current) return
     setTouched({ nic: true })
     setStatus('idle')
-    setMethodError(!method)
-    if (method !== 'email') { document.getElementById('recovery-email')?.focus(); return }
     if (errors.nic) {
       form.current?.querySelector<HTMLInputElement>('#recovery-nic')?.focus()
       return
@@ -44,15 +40,9 @@ export default function ForgotPasswordPage({ onReceived }: { onReceived: (receip
     } catch (error) { if (mounted.current) { setFailure(error instanceof Error ? error.message : 'Recovery is unavailable.'); setStatus('error') } }
     finally { submitting.current = false }
   }
-  return <AuthLayout banner="University prototype. Use test details only." headingId="recovery-heading" formProps={{ ref: form, noValidate: true, onSubmit: submit, 'aria-busy': pending }}>
-    <div className="heading"><h1 id="recovery-heading" tabIndex={-1} ref={heading}>Reset your password</h1><p>Enter your NIC number to request a reset link at your registered verified email.</p></div>
-    <p className="recovery-warning">Email recovery is available. Phone recovery is unavailable.</p>
-    <fieldset className="recovery-methods" disabled={pending} aria-describedby={methodError ? 'recovery-method-note recovery-method-error' : 'recovery-method-note'}><legend>Choose a recovery method</legend>
-      {(['email', 'phone'] as const).map(option => <label key={option}><input id={`recovery-${option}`} type="radio" name="recovery-method" required disabled={option === 'phone'} title={option === 'phone' ? 'Phone recovery is unavailable' : undefined} checked={method === option} value={option} aria-invalid={methodError ? true : undefined} onChange={() => { setMethod(option); setMethodError(false); setStatus('idle') }} />{option === 'email' ? 'Email' : 'Phone'}</label>)}
-    </fieldset>
-    <p className="create-account" id="recovery-method-note">Choose Email to receive a reset link at your registered email.</p>
-    {methodError && <p className="field-error" id="recovery-method-error" role="alert">Choose Email recovery.</p>}
-    <InputField id="recovery-nic" label="NIC number" icon="register-nic" required autoCapitalize="none" spellCheck={false} value={nic} disabled={pending} error={touched.nic ? errors.nic : undefined} onChange={event => { setNic(event.target.value); setStatus('idle') }} onBlur={() => { setNic(nic.trim()); setTouched(previous => ({ ...previous, nic: true })) }} />
+  return <AuthLayout headingId="recovery-heading" formProps={{ ref: form, noValidate: true, onSubmit: submit, 'aria-busy': pending }}>
+    <div className="heading"><h1 id="recovery-heading" tabIndex={-1} ref={heading}>Reset your password</h1><p>Enter your NIC number and we will email a password reset link to the verified email address on your account.</p></div>
+    <InputField id="recovery-nic" label="NIC number" icon="register-nic" required autoCapitalize="none" spellCheck={false} placeholder="e.g. 200012345678 or 991234567V" value={nic} disabled={pending} error={touched.nic ? errors.nic : undefined} onChange={event => { setNic(event.target.value); setStatus('idle') }} onBlur={() => { setNic(nic.trim()); setTouched(previous => ({ ...previous, nic: true })) }} />
     <Button type="submit" pending={pending}>{pending ? 'Sending request...' : 'Send reset link'}</Button>
     {pending && <StatusMessage kind="pending">Requesting your reset link...</StatusMessage>}
     {status === 'error' && <StatusMessage kind="error">{failure}</StatusMessage>}

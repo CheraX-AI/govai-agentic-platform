@@ -2,10 +2,13 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
-# core-service sends at most 4000 characters; longer questions are refused here
-MAX_MESSAGE_LENGTH = 4000
+from app.agents.validation import MAX_QUESTION_LENGTH
+from app.api.blocks import BLOCKS_VERSION, MAX_REPLY_BYTES, Blocks, go_json_size
+
+# The same limit everywhere (chatcontract, the apps, the knowledge service): what the search accepts
+MAX_MESSAGE_LENGTH = MAX_QUESTION_LENGTH
 
 # A canonical lowercase UUID (versions 1-8, RFC variant), the same rule as chatcontract.ValidConversationID
 CONVERSATION_ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -18,21 +21,46 @@ MAX_OFFSET = 10000
 
 # Models
 
+class BlocksFields(BaseModel):
+    """Optional structured blocks; blocks and blocks_version come together, and the answer stays complete."""
+
+    # The same strict top-level fields as core-service's decoder
+    model_config = ConfigDict(extra="forbid")
+
+    blocks_version: StrictInt | None = None
+    blocks: Blocks | None = None
+
+    @model_validator(mode="after")
+    def check_blocks(self):
+
+        # Both or neither, and only version 1
+        if (self.blocks is None) != (self.blocks_version is None):
+            raise ValueError("blocks and blocks_version must be sent together")
+        if self.blocks_version is not None and self.blocks_version != BLOCKS_VERSION:
+            raise ValueError("unknown blocks_version")
+
+        return self
+
+
 class ChatRequest(BaseModel):
     """One citizen question, and the conversation it belongs to.
 
     Without conversation_id the agent creates a new conversation for the citizen
     (the X-GovAI-Citizen header). With one, the agent checks that it belongs to
-    that citizen. No history is sent: the agent keeps it.
+    that citizen. message_id is chosen by the app for each question and sent again
+    on every retry of it; with it, an unknown conversation_id creates that
+    conversation, and a retry gets the stored answer instead of a second run. No
+    history is sent: the agent keeps it.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     message: StrictStr = Field(min_length=1, max_length=MAX_MESSAGE_LENGTH)
     conversation_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
+    message_id: StrictStr | None = Field(default=None, pattern=CONVERSATION_ID_PATTERN)
 
 
-class ChatResponse(BaseModel):
+class ChatResponse(BlocksFields):
     """The agent's reply and the conversation it belongs to; it does not name its documents."""
 
     answer: str = Field(min_length=1)
@@ -54,8 +82,8 @@ class ConversationsPage(BaseModel):
     next_offset: int | None = None
 
 
-class TurnItem(BaseModel):
-    """One answered question; seq orders the turns of a conversation."""
+class TurnItem(BlocksFields):
+    """One answered question; seq orders the turns of a conversation. Blocks are re-derived from the answer."""
 
     seq: int
     question: str
@@ -73,9 +101,15 @@ class TurnsPage(BaseModel):
 
 # Public functions
 
-def to_chat_response(reply, conversation_id=None):
-    """Build the response from the graph's reply text and the conversation ID."""
+def to_chat_response(reply, conversation_id=None, blocks=None):
+    """Build the response from the graph's reply text, the conversation ID and optional checked blocks."""
 
     response = ChatResponse(answer=reply, conversation_id=conversation_id)
+
+    # Blocks only when the whole reply still fits core-service's limit; the answer alone always goes
+    if blocks:
+        with_blocks = response.model_copy(update={"blocks_version": BLOCKS_VERSION, "blocks": blocks})
+        if go_json_size(with_blocks.model_dump(mode="json", exclude_none=True)) <= MAX_REPLY_BYTES:
+            response = with_blocks
 
     return response

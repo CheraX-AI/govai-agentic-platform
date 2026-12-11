@@ -15,41 +15,36 @@ import (
 )
 
 type Web struct {
-	Enabled          bool
-	Provider         login.KeycloakConfig
-	Origin, CAFile   string
-	DataKey, RateKey []byte
-	Lifetime         time.Duration
-	Limits           RateLimits // set in cmd/api from *_RATE_LIMIT
+	NotificationIssuer    string // set by the app notification configuration, never caller input
+	Provider              login.KeycloakConfig
+	Origin, CAFile        string
+	DataKey, RateKey      []byte
+	Lifetime, IdleTimeout time.Duration
+	Limits                RateLimits // set in cmd/api from *_RATE_LIMIT
 }
 
 // Format hides the value when it is printed with fmt (Println, Printf, Sprintf).
+
 func (Web) Format(output fmt.State, _ rune) {
 	_, _ = io.WriteString(output, "[REDACTED]")
 }
 
 // MarshalJSON hides the value when it is converted to JSON.
+
 func (Web) MarshalJSON() ([]byte, error) {
 	return []byte(`"[REDACTED]"`), nil
 }
 
 // LogValue hides the value when it is written to a slog log.
+
 func (Web) LogValue() slog.Value {
 	return slog.StringValue("[REDACTED]")
 }
 
 // LoadWeb validates browser sessions, cookie settings and trusted origin.
+
 func LoadWeb() (Web, error) {
 	var c Web
-	switch os.Getenv("WEB_SESSION_ENABLED") {
-	case "", "false":
-		return c, nil
-	case "true":
-		c.Enabled = true
-	default:
-		return c, websession.ErrUnavailable
-	}
-
 	if os.Getenv("DATABASE_URL") == "" ||
 		os.Getenv("API_TLS_CERT_FILE") == "" ||
 		os.Getenv("API_TLS_KEY_FILE") == "" {
@@ -95,7 +90,12 @@ func LoadWeb() (Web, error) {
 		return Web{}, websession.ErrUnavailable
 	}
 
-	for _, name := range []string{"PROFILE_DATA_KEY", "NIC_INDEX_KEY", "REGISTRATION_RATE_KEY", "LOGIN_RATE_KEY"} {
+	for _, name := range []string{
+		"PROFILE_DATA_KEY",
+		"NIC_INDEX_KEY",
+		"REGISTRATION_RATE_KEY",
+		"LOGIN_RATE_KEY",
+	} {
 		other, _ := base64.StdEncoding.DecodeString(os.Getenv(name))
 		if hmac.Equal(c.DataKey, other) || hmac.Equal(c.RateKey, other) {
 			return Web{}, websession.ErrUnavailable
@@ -104,11 +104,19 @@ func LoadWeb() (Web, error) {
 
 	value := os.Getenv("WEB_SESSION_LIFETIME")
 	if value == "" {
-		value = "30m"
+		value = "8h"
 	}
 
 	c.Lifetime, err = time.ParseDuration(value)
 	if err != nil || c.Lifetime < time.Minute || c.Lifetime > 24*time.Hour {
+		return Web{}, websession.ErrUnavailable
+	}
+	value = os.Getenv("WEB_SESSION_IDLE_TIMEOUT")
+	if value == "" {
+		value = "30m"
+	}
+	c.IdleTimeout, err = time.ParseDuration(value)
+	if err != nil || c.IdleTimeout < time.Minute || c.IdleTimeout > c.Lifetime {
 		return Web{}, websession.ErrUnavailable
 	}
 

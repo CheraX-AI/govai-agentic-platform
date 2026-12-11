@@ -17,7 +17,6 @@ func (a *localAdmin) configureAuthorization(ctx context.Context, root string) er
 	}
 
 	settings := map[string]string{
-		"API_AUTH_ENABLED":    "true",
 		"API_AUTH_ISSUER":     base + "/realms/GovAI",
 		"API_AUTH_AUDIENCE":   "govai-api",
 		"API_AUTH_CLIENT_IDS": mobileLoginClient,

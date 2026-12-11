@@ -1,12 +1,15 @@
-// Holds the backend conversation ID for the open chat. It is never shown in the UI.
-// Each clear (New Chat, logout, rejected session) starts a new generation, so a
-// reply to a request sent before the clear cannot bring the old ID back.
+// Holds the conversation ID for the open chat. It is never shown in the UI.
+// The app creates it with the first question, so a retried first question reuses it
+// instead of starting a second conversation. Each clear (New Chat, logout, rejected
+// session) starts a new generation, so a reply to an earlier request cannot bring it back.
 
 export type ConversationIdTracker = {
   current(): string | undefined
+  ensure(): string
   snapshot(): number
   save(snapshot: number, id: string | undefined): boolean
   clear(): void
+  adopt(id: string): void
 }
 
 export function createConversationIdTracker(): ConversationIdTracker {
@@ -14,8 +17,14 @@ export function createConversationIdTracker(): ConversationIdTracker {
   let generation = 0
 
   return {
-    // The ID to send; undefined until the backend has created the conversation
+    // The ID to send; undefined before the first question
     current: () => id,
+
+    // The open chat's ID, created with the first question (crypto.randomUUID is a lowercase v4 UUID)
+    ensure() {
+      if (!id) id = crypto.randomUUID()
+      return id
+    },
 
     // Taken when a request starts and passed back to save() with its reply
     snapshot: () => generation,
@@ -29,6 +38,12 @@ export function createConversationIdTracker(): ConversationIdTracker {
 
     clear() {
       id = undefined
+      generation++
+    },
+
+    // Continues a saved chat: later questions are added to it
+    adopt(saved) {
+      id = saved
       generation++
     },
   }

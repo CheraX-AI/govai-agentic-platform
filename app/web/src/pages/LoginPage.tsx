@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Icon } from '../components/Icon'
 import { AuthLayout } from '../components/auth/AuthLayout'
 import { Button } from '../components/Button'
 import { LoginCredentials } from '../components/auth/LoginCredentials'
@@ -75,10 +74,7 @@ export default function LoginPage({ onSuccess, expired = false }: {
   return (
     <AuthLayout
       headingId="login-heading"
-      formProps={{ ref: form, onSubmit: submit, noValidate: true }}
-      banner="University prototype. Use test details only."
-      footerControls={<p>Log in with your email or NIC number.</p>}
-    >
+      formProps={{ ref: form, onSubmit: submit, noValidate: true }}    >
       <div className="heading">
         <h1 id="login-heading" tabIndex={-1} ref={heading}>Welcome back</h1>
         <p>Log in to use government services with GovAI.</p>
@@ -118,11 +114,8 @@ export default function LoginPage({ onSuccess, expired = false }: {
       </div>
       <Button type="submit" pending={pending}>
         {pending ? 'Logging in…' : 'Log in'}
-        {!pending && <Icon name="login-arrow-right" />}
       </Button>
-      {status === 'pending' && (
-        <StatusMessage kind="pending">Signing in securely…</StatusMessage>
-      )}
+      {status === 'pending' && <p className="sr-only" role="status">Logging in…</p>}
       {status === 'success' && (
         <StatusMessage kind="success">Signed in successfully.</StatusMessage>
       )}

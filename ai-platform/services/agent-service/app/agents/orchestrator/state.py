@@ -1,6 +1,6 @@
 """The conversation state the Orchestrator and every agent share."""
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import MessagesState
 
 
@@ -8,6 +8,18 @@ from langgraph.graph import MessagesState
 
 class AgentState(MessagesState):
     """Conversation state shared by every node; messages holds the chat."""
+
+    # What the conversation is about, kept between turns; a ConversationContext as a dict
+    context: dict | None
+
+    # This run's intent: chat, clarify or service_request; a fixed label, never the message
+    intent: str | None
+
+    # The question rewritten for the search; a message, not a str, so even a failed run's checkpoint stores it encrypted
+    clarified_query: HumanMessage | None
+
+    # Earlier facts found for this run; cleared before saving
+    retrieved_memories: list[str]
 
     # The message sent back to the citizen; a message, not a str, so memory stores it encrypted
     reply: AIMessage | None

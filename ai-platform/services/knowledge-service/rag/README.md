@@ -2,7 +2,7 @@
 
 LangChain-based document processing and retrieval for the GovAI knowledge service.
 It reads PDFs from SeaweedFS, extracts their text, splits it into chunks, embeds them
-with NVIDIA, and stores them in ChromaDB, all in memory: no document text is written to
+with Azure OpenAI, and stores them in ChromaDB, all in memory: no document text is written to
 disk. The agent searches them through the internal retrieval API.
 
 For the everyday commands (start, process documents, search, test), see
@@ -20,12 +20,12 @@ rag/
 │   │   ├── chunker.py            # Splits extracted text into chunks
 │   │   └── pipeline.py           # Runs extraction, chunking, and embedding in order
 │   ├── embeddings/
-│   │   ├── config.py             # NVIDIA settings read from .env
-│   │   ├── exceptions.py         # Errors and NVIDIA API error classification
+│   │   ├── config.py             # Azure OpenAI settings read from .env
+│   │   ├── exceptions.py         # Errors and Azure OpenAI error classification
 │   │   ├── models.py             # Pydantic models
 │   │   ├── validators.py         # Chunk, metadata, and vector checks
 │   │   ├── storage.py            # Vector-store input (to_vector_store_batch)
-│   │   └── embedding_service.py  # NVIDIA client, batching, retries, embed_document()
+│   │   └── embedding_service.py  # Azure OpenAI client, batching, retries, embed_document()
 │   ├── storage/
 │   │   ├── config.py             # SeaweedFS settings read from .env
 │   │   ├── exceptions.py         # Storage errors
@@ -40,9 +40,9 @@ rag/
 │   ├── process_documents.py      # SeaweedFS PDFs → chunks → embeddings → ChromaDB
 │   └── search_documents.py       # Searches the stored chunks with a question
 ├── tests/
-│   ├── unit/                     # Unit tests (embedding tests call the real NVIDIA API)
-│   ├── integration/              # Real SeaweedFS, ChromaDB, and NVIDIA; the scripts end to end
-├── .env.example                  # Template for .env (NVIDIA, SeaweedFS, ChromaDB settings, empty secrets)
+│   ├── unit/                     # Unit tests, offline (fake embedding client)
+│   ├── integration/              # Real SeaweedFS, ChromaDB, and Azure OpenAI; the scripts end to end
+├── .env.example                  # Template for .env (Azure OpenAI, SeaweedFS, ChromaDB settings, empty secrets)
 ├── Dockerfile                    # Image for the internal retrieval API (and the scripts)
 ├── .dockerignore                 # Keeps .env, .venv, tests, and caches out of the image
 ├── pytest.ini
@@ -57,7 +57,7 @@ rag/
 | `pypdf` | PDF parser used by `PyPDFLoader` |
 | `langchain-text-splitters` | `RecursiveCharacterTextSplitter` for chunking |
 | `langchain-core` | Shared LangChain `Document` type |
-| `langchain-nvidia-ai-endpoints` | `NVIDIAEmbeddings` for the NVIDIA API |
+| `langchain-openai` | `OpenAIEmbeddings` on the Azure OpenAI v1 endpoint |
 | `pydantic` | Settings, chunk, and result models |
 | `numpy` | Vector checks (NaN and infinity) and similarity maths |
 | `boto3`, `botocore` | S3 client for the SeaweedFS object storage |
@@ -140,7 +140,7 @@ Do not commit government documents to Git.
 
 ## Embedding settings
 
-All embedding settings, including the NVIDIA API key and every model detail, live in
+All embedding settings, including the Azure OpenAI API key and every model detail, live in
 `rag/.env`. The code has no default values, so each variable below is required.
 
 ### Set up `.env`
@@ -151,17 +151,19 @@ All embedding settings, including the NVIDIA API key and every model detail, liv
    Copy-Item .env.example .env
    ```
 
-2. Open `.env` and set `NVIDIA_API_KEY` to your key from
-   [build.nvidia.com](https://build.nvidia.com). Keep the other values or change them.
+2. In the Azure resource that already serves the agent's chat model, deploy
+   `text-embedding-3-small` (Azure AI Foundry, Deployments). Open `.env` and set the
+   endpoint, the key (Keys and Endpoint), and the deployment name. Keep the other values
+   or change them.
 
 | Variable | Example | Purpose |
 | --- | --- | --- |
-| `NVIDIA_API_KEY` | `nvapi-...` | Secret API key; must start with `nvapi-` |
-| `EMBEDDING_MODEL` | `nvidia/llama-nemotron-embed-vl-1b-v2` | NVIDIA embedding model; keep the `nvidia/` prefix |
+| `AZURE_OPENAI_ENDPOINT` | `https://<resource>.openai.azure.com/openai/v1` | The resource's OpenAI v1 endpoint; must be `https://` and end with `/openai/v1` |
+| `AZURE_OPENAI_API_KEY` | | Secret API key of the Azure resource |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | Azure deployment name of the embedding model |
 | `EMBEDDING_BATCH_SIZE` | `50` | Chunks per API request, 1–50 |
-| `EMBEDDING_MAX_RETRIES` | `2` | Retries for rate limits (408, 429) and server errors (5xx), 0–5 |
+| `EMBEDDING_MAX_RETRIES` | `2` | Retries for timeouts (408), rate limits (429), server errors (5xx), and dropped connections, 0–5 |
 | `EMBEDDING_RETRY_DELAY_SECONDS` | `1.0` | Wait before the first retry; doubles on each further retry |
-| `EMBEDDING_TRUNCATE` | `NONE` | Over-long chunks: `NONE` fails them (no text lost), `START` or `END` cuts text |
 
 ### How the settings are loaded
 
@@ -169,7 +171,7 @@ All embedding settings, including the NVIDIA API key and every model detail, liv
 - Real environment variables override values in `.env`, which is useful in CI.
 - The script can use another file with `--env-file`.
 - A missing or blank value stops the run before any PDF is processed, with a message
-  that names the variable, for example `NVIDIA_API_KEY is required in .env`.
+  that names the variable, for example `AZURE_OPENAI_API_KEY is required in .env`.
 
 ### Keeping the key secret
 
@@ -178,8 +180,9 @@ All embedding settings, including the NVIDIA API key and every model detail, liv
   and error messages never include it.
 - Only `.env.example`, with an empty key, is committed.
 
-Every chunk is sent to NVIDIA's cloud. Use it only with documents that are approved
-for that. Changing the model means every document must be embedded again; every stored
+Every chunk is sent to the Azure OpenAI resource. Use it only with documents that are
+approved for that. Text is sent as it is: a chunk longer than the model accepts
+(8,191 tokens) fails instead of being cut, so no text is lost silently. Changing the model means every document must be embedded again; every stored
 chunk records its model, so vectors are never mixed.
 
 ## Document storage (SeaweedFS)
@@ -383,7 +386,7 @@ One record per chunk:
 | Field | Content |
 | --- | --- |
 | ID | `chunk_id`, `<document_id>:<chunk_index>`, stable for the same PDF content |
-| Embedding | The NVIDIA vector |
+| Embedding | The Azure OpenAI vector |
 | Document | The chunk text |
 | Metadata | `document_id`, `department_id`, `service_id`, `document_type`, `document_title`, `source_file`, `page_number`, `chunk_index`, `object_key` (the PDF in SeaweedFS), `embedding_model` |
 
@@ -443,12 +446,12 @@ script:
    SHA-256 in its key;
 2. extracts the text of every page;
 3. splits the text into chunks, each with an `object_key` pointing to the PDF in SeaweedFS;
-4. embeds the chunks with NVIDIA;
+4. embeds the chunks with Azure OpenAI;
 5. stores the fully embedded documents in ChromaDB.
 
 All steps run in memory; nothing but the temporary PDF is written to disk.
 
-It checks SeaweedFS, the NVIDIA settings, and ChromaDB before downloading anything, so a
+It checks SeaweedFS, the Azure OpenAI settings, and ChromaDB before downloading anything, so a
 missing setting or a stopped container fails fast.
 
 | Option | Purpose |
@@ -459,14 +462,14 @@ missing setting or a stopped container fails fast.
 | `--document-type` | `service_guideline` or `department_guideline` (required) |
 | `--status` | `published` (default) or `draft`; only published documents can be found |
 | `--env-file` | Settings file, default `rag/.env` |
-| `--dry-run` | Only extract and chunk, and print the counts (no NVIDIA, no ChromaDB) |
+| `--dry-run` | Only extract and chunk, and print the counts (no Azure OpenAI, no ChromaDB) |
 
 The summary ends with the ChromaDB result:
 
 ```text
 Processed PDFs:  1
 Failed PDFs:     0
-Model:           nvidia / nvidia/llama-nemotron-embed-vl-1b-v2
+Model:           azure-openai / text-embedding-3-small
 Chunks embedded: 9
 Chunks failed:   0
 ChromaDB:        1 documents, 9 chunks stored
@@ -480,7 +483,7 @@ options, settings, SeaweedFS, or ChromaDB.
 A document is stored only when every chunk was embedded. A failed batch is reported,
 and that document is not stored, so a partly embedded version never replaces a complete
 one; run the script again to embed and store it. Every run embeds all chunks again;
-ChromaDB updates the records by `chunk_id`, so nothing is duplicated. If NVIDIA rejects
+ChromaDB updates the records by `chunk_id`, so nothing is duplicated. If Azure rejects
 the API key, embedding stops, but the remaining PDFs are still extracted and chunked.
 
 ## Dashboard (development)
@@ -511,7 +514,7 @@ To check what the stored chunks return for a question, run from the `rag` folder
 python scripts/search_documents.py "How do I register for a TIN?" --department-id IRD --service-id TIN_REGISTRATION --top-k 3
 ```
 
-The question is embedded with the same NVIDIA model, and the closest chunks are printed
+The question is embedded with the same Azure OpenAI model, and the closest chunks are printed
 with their distance (smaller is closer, 0 to 2), file, page, chunk ID, and SeaweedFS key.
 
 | Option | Purpose |
@@ -527,7 +530,7 @@ agent-service reaches the RAG through this API. Citizens and the frontend never 
 it; they talk to the agent, and the agent calls this API when it answers a question.
 
 ```text
-Client ──► agent-service (Knowledge Agent) ──► POST /api/v1/retrieve ──► Retriever ──► NVIDIA + ChromaDB
+Client ──► agent-service (Knowledge Agent) ──► POST /api/v1/retrieve ──► Retriever ──► Azure OpenAI + ChromaDB
 ```
 
 ### Start it
@@ -585,7 +588,7 @@ can be followed through both services. The question itself is never logged.
 | Error | Status | `detail` example |
 | --- | --- | --- |
 | `InvalidQueryError` | 422 | `question: Value error, question is empty` |
-| `QueryEmbeddingError` | 503 | `NVIDIA rejected the API key` |
+| `QueryEmbeddingError` | 503 | `Azure OpenAI rejected the API key` |
 | `RetrievalUnavailableError` | 503 | `ChromaDB is not reachable` |
 | `RetrievalConfigError` and others | 500 | `Documents were embedded with ..., but queries use ...` |
 
@@ -597,15 +600,14 @@ Every error body is `{"detail": "<short message>"}`, without the question or a s
 pytest
 ```
 
-The embedding tests call the **real NVIDIA API** with the settings in `rag/.env`; there
-are no fake models. They need `NVIDIA_API_KEY` and an internet connection. Without a key
-they are skipped, and pytest shows the reason. The other tests run offline.
+The unit tests run offline and never call Azure: they use a fake embedding client that
+raises real `openai` errors (401, 400, 5xx, dropped connections), so batching, retries,
+and the rejected-key handling are covered without spending API credits.
 
-- Only short synthetic sentences are sent, never real government documents.
-- Failures are produced for real: a key NVIDIA rejects (403) and a chunk longer than
-  NVIDIA accepts (400).
-- Retries after server errors (5xx) and rate limits (429) cannot be triggered on demand,
-  so they are not covered by tests.
+The integration tests that embed (`test_pipeline.py`, `test_embedding_quality.py`, and
+the script tests) call the **real Azure OpenAI API** with the settings in `rag/.env`
+and are skipped without them. They send only short synthetic sentences, never real
+government documents, and cost credits, so run them only on purpose.
 
 The integration tests use the **real SeaweedFS and ChromaDB containers** with the
 settings in `rag/.env`, but never the real data: they use a separate
@@ -615,11 +617,12 @@ running container they are skipped, and `pytest -rs` shows why.
 
 | Test file | Needs |
 | --- | --- |
-| `tests/unit/*` | Nothing (embedding service tests need the NVIDIA key; `test_api.py` uses a fake Retriever) |
+| `tests/unit/*` | Nothing (fake embedding client; `test_api.py` uses a fake Retriever) |
 | `tests/integration/test_seaweedfs.py` | SeaweedFS |
-| `tests/integration/test_chromadb.py` | ChromaDB (synthetic vectors, no NVIDIA) |
-| `tests/integration/test_process_documents_script.py` | SeaweedFS, ChromaDB, NVIDIA |
-| `tests/integration/test_search_script.py` | SeaweedFS, ChromaDB, NVIDIA |
+| `tests/integration/test_chromadb.py` | ChromaDB (synthetic vectors, no Azure OpenAI) |
+| `tests/integration/test_embedding_quality.py` | Azure OpenAI |
+| `tests/integration/test_process_documents_script.py` | SeaweedFS, ChromaDB, Azure OpenAI |
+| `tests/integration/test_search_script.py` | SeaweedFS, ChromaDB, Azure OpenAI |
 
 | What | Command |
 | --- | --- |

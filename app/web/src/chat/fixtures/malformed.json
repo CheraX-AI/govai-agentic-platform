@@ -1,0 +1,33 @@
+{
+  "answer": "Fallback answer shown when no block is valid.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "text",
+      "text": "   "
+    },
+    {
+      "type": "steps",
+      "items": []
+    },
+    {
+      "type": "clarification",
+      "question": "Only one?",
+      "options": [
+        {
+          "label": "A"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Click <a href=\"x\">here</a>"
+    },
+    "not a block",
+    {
+      "type": "notice",
+      "level": "danger",
+      "text": "x"
+    }
+  ]
+}

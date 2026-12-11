@@ -11,6 +11,8 @@ import UnavailablePage from '../pages/UnavailablePage'
 import { handleLinkClick, navigate, readRoute, pageTitle, upgradeHashLink } from './routes'
 import type { RecoveryReceipt } from '../services/recoveryApi'
 import { takeResetLink } from '../services/recoveryApi'
+import LegalPage from '../pages/LegalPage'
+import { isLegalPath } from '../legal/documents'
 
 upgradeHashLink()
 let initialResetLink = takeResetLink()
@@ -75,9 +77,20 @@ export default function AppRouter() {
     document.title = `GovAI | ${pageTitle(route.path)}`
   }, [route.path])
 
-  // The site root opens login; recovery progression never creates a session.
+  // Reopening login continues an authenticated session without submitting credentials again.
+  useEffect(() => {
+    if (route.path === '/login' && auth.state.status === 'authenticated') {
+      navigate(route.returnTo, true)
+    }
+  }, [route.path, route.returnTo, auth.state.status])
+
+  // Legal documents are public, signed in or not.
+  if (isLegalPath(route.path)) return <LegalPage path={route.path} />
+
+  // Recovery progression never creates a session.
 
   if (route.path === '/login') {
+    if (auth.state.status === 'authenticated') return null
     return <LoginPage onSuccess={() => navigate(route.returnTo, true)} expired={route.expired} />
   }
   if (route.path === '/verify-code') return <RecoveryRequiredPage />
@@ -106,7 +119,10 @@ export default function AppRouter() {
   if (
     route.path === '/app/home' ||
     route.path === '/app/recent' ||
-    route.path === '/app/chat'
+    route.path === '/app/chat' ||
+    route.path === '/app/profile' ||
+    route.path === '/app/notifications' ||
+    route.path === '/app/notifications/settings'
   ) {
     return <ApplicationRoutes path={route.path} onLogout={() => void logout()} />
   }

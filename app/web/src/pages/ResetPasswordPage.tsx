@@ -35,11 +35,11 @@ export default function ResetPasswordPage({ token, onComplete }: { token: string
       inFlight.current = false
     }
   }
-  return <AuthLayout headingId="reset-heading" formProps={{ noValidate: true, onSubmit: submit, 'aria-busy': pending }} banner="University prototype. Use test details only." footerControls={<p>Your password is sent securely to the GovAI backend and managed by Keycloak. It is not stored in this browser.</p>}>
+  return <AuthLayout headingId="reset-heading" formProps={{ noValidate: true, onSubmit: submit, 'aria-busy': pending }} footerControls={<p>Use your new password the next time you log in.</p>}>
     <div className="heading"><h1 id="reset-heading" tabIndex={-1} ref={heading}>Choose a new password</h1><p>Enter your new password.</p></div>
     <p className="status-message">Use the newest reset link from your email.</p>
-    <PasswordField id="reset-password" label="New password" required autoComplete="new-password" aria-describedby="reset-policy" value={password} disabled={pending || complete} error={touched.password ? errors.password : undefined} onChange={event => { setPassword(event.target.value); setStatus('idle') }} onBlur={() => setTouched(previous => ({ ...previous, password: true }))} />
-    <PasswordField id="reset-confirmation" label="Confirm new password" required autoComplete="new-password" value={confirmation} disabled={pending || complete} error={touched.confirmation ? errors.confirmation : undefined} onChange={event => { setConfirmation(event.target.value); setStatus('idle') }} onBlur={() => setTouched(previous => ({ ...previous, confirmation: true }))} />
+    <PasswordField id="reset-password" label="New password" required autoComplete="new-password" placeholder="Create a new password" aria-describedby="reset-policy" value={password} disabled={pending || complete} error={touched.password ? errors.password : undefined} onChange={event => { setPassword(event.target.value); setStatus('idle') }} onBlur={() => setTouched(previous => ({ ...previous, password: true }))} />
+    <PasswordField id="reset-confirmation" label="Confirm new password" required autoComplete="new-password" placeholder="Re-enter your new password" value={confirmation} disabled={pending || complete} error={touched.confirmation ? errors.confirmation : undefined} onChange={event => { setConfirmation(event.target.value); setStatus('idle') }} onBlur={() => setTouched(previous => ({ ...previous, confirmation: true }))} />
     <p className="create-account" id="reset-policy">At least 8 characters. Confirmation must match exactly.</p>
     <Button type="submit" pending={pending} disabled={complete}>Reset password</Button>
     {pending && <StatusMessage kind="pending">Updating your password...</StatusMessage>}

@@ -11,7 +11,8 @@ from app.agents.knowledge_agent.prompts import (
     PROMPT_VERSION,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
-from app.agents.validation import InvalidQuestionError
+from app.agents.validation import MAX_QUESTION_LENGTH, InvalidQuestionError
+from app.context.models import MAX_SEARCH_QUERY_LENGTH, ConversationContext
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
 from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
@@ -29,7 +30,7 @@ class FakeRagClient:
         self.error = error
         self.calls = []
 
-    def retrieve(self, question, department_id=None, service_id=None, request_id=None):
+    def retrieve(self, question, department_id=None, service_id=None, request_id=None, time_left=None):
 
         self.calls.append(
             {"question": question, "department_id": department_id, "service_id": service_id, "request_id": request_id}
@@ -41,13 +42,15 @@ class FakeRagClient:
 
 
 class RecordingChatModel(FakeListChatModel):
-    """A fake chat model that counts its calls."""
+    """A fake chat model that counts its calls and keeps the messages of the last one."""
 
     calls: int = 0
+    sent: list = []
 
     def invoke(self, messages, config=None, **kwargs):
 
         self.calls += 1
+        self.sent = list(messages)
 
         return super().invoke(messages, config=config, **kwargs)
 
@@ -276,6 +279,100 @@ def test_knowledge_agent_answers_at_a_fixed_low_temperature(tmp_path, monkeypatc
     assert KNOWLEDGE_TEMPERATURE == 0.1
     assert agent.provider.settings.temperature == 0.1
     assert agent.provider.chat_model.temperature == 0.1
+
+
+# Search query
+
+PASSPORT_CONTEXT = ConversationContext(active_service="passport renewal")
+
+
+def test_search_uses_the_rewritten_query_and_the_model_gets_the_question():
+
+    agent, rag_client, chat_model = make_agent(sources=[make_source(1)])
+
+    agent.answer("How much does it cost?", context=PASSPORT_CONTEXT, search_query="passport renewal fee")
+
+    # Only the search is rewritten; the model answers the citizen's own words
+    assert rag_client.calls[0]["question"] == "passport renewal fee"
+    assert chat_model.sent[-1].content == "How much does it cost?"
+
+
+def test_without_a_rewritten_query_the_active_service_is_added_to_the_search():
+
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer("How much does it cost?", context=PASSPORT_CONTEXT)
+
+    assert rag_client.calls[0]["question"] == "passport renewal: How much does it cost?"
+
+
+def test_service_already_in_the_question_is_not_added_again():
+
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer("What is the Passport Renewal fee?", context=PASSPORT_CONTEXT)
+
+    assert rag_client.calls[0]["question"] == "What is the Passport Renewal fee?"
+
+
+def test_without_context_the_search_uses_the_question():
+
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer("How much does it cost?")
+
+    assert rag_client.calls[0]["question"] == "How much does it cost?"
+
+
+def test_rewritten_query_with_personal_details_is_cleaned_before_the_search():
+
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer("Is my form done?", search_query="passport status for synthetic@example.test 0771234567")
+
+    searched = rag_client.calls[0]["question"]
+    assert searched == "passport status for"
+    assert "0771234567" not in searched
+    assert "@" not in searched
+
+
+def test_rewritten_query_too_short_after_cleaning_falls_back():
+
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer("How much does it cost?", context=PASSPORT_CONTEXT, search_query="ab 0771234567")
+
+    assert rag_client.calls[0]["question"] == "passport renewal: How much does it cost?"
+
+
+def test_long_rewritten_query_is_shortened_before_the_search():
+
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer("How much does it cost?", search_query="x" * (MAX_SEARCH_QUERY_LENGTH + 50))
+
+    assert rag_client.calls[0]["question"] == "x" * MAX_SEARCH_QUERY_LENGTH
+
+
+def test_service_prefix_that_would_make_the_search_too_long_is_left_out():
+
+    # The knowledge service refuses text over its limit, so the question goes alone
+    question = "x" * MAX_QUESTION_LENGTH
+    agent, rag_client, _ = make_agent(sources=[])
+
+    agent.answer(question, context=PASSPORT_CONTEXT)
+
+    assert rag_client.calls[0]["question"] == question
+
+
+def test_short_message_is_not_searched_even_with_a_rewritten_query():
+
+    agent, rag_client, chat_model = make_agent(sources=[], replies=["Hello!"])
+
+    agent.answer("hi", context=PASSPORT_CONTEXT, search_query="passport renewal")
+
+    assert rag_client.calls == []
+    assert chat_model.calls == 1
 
 
 # Removing document numbers

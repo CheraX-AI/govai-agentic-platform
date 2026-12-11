@@ -1,13 +1,17 @@
 import { NavigationItem } from './NavigationItem'
+import { SidebarRecent } from './SidebarRecent'
+import type { RecentChats } from './SidebarRecent'
 import { SidebarAccount } from './SidebarAccount'
 
-export type ApplicationPage = 'home' | 'recent' | 'chat'
+export type ApplicationPage =
+  | 'home' | 'recent' | 'chat' | 'profile' | 'notifications' | 'notification-settings'
 
-export function Sidebar({ page, onLogout, onNewChat, conversationAvailable }: {
+export function Sidebar({ page, onLogout, onNewChat, recent, preview = false }: {
+  preview?: boolean
+  recent?: RecentChats
   page: ApplicationPage
   onLogout: () => void
   onNewChat?: () => void
-  conversationAvailable?: boolean
 }) {
   return (
     <nav className="application-sidebar" aria-label="Application">
@@ -19,8 +23,8 @@ export function Sidebar({ page, onLogout, onNewChat, conversationAvailable }: {
           <small>Government Assistant</small>
         </span>
       </a>
-      <p className="sidebar-section-label">Workspace</p>
-      <div className="primary-navigation">
+      <h2 className="sidebar-section-label" id="sidebar-workspace">Workspace</h2>
+      <div className="primary-navigation" role="group" aria-labelledby="sidebar-workspace">
         <NavigationItem
           label="New chat"
           icon="new-chat"
@@ -29,26 +33,20 @@ export function Sidebar({ page, onLogout, onNewChat, conversationAvailable }: {
           newChat
           active={page === 'home'}
         />
-        {conversationAvailable && (
+        {recent ? <SidebarRecent active={page === 'recent'} recent={recent} /> : (
           <NavigationItem
-            label="Current conversation"
-            icon="message"
-            href="/app/chat"
-            active={page === 'chat'}
+            label="Recent chats"
+            icon={page === 'recent' ? 'recent-active' : 'recent'}
+            href="/app/recent"
+            active={page === 'recent'}
           />
         )}
-        <NavigationItem
-          label="Recent chats"
-          icon={page === 'recent' ? 'recent-active' : 'recent'}
-          href="/app/recent"
-          active={page === 'recent'}
-        />
         <NavigationItem label="My requests" icon="requests" />
         <NavigationItem label="Services" icon="services" />
         <NavigationItem label="Artifacts" icon="artifacts" />
       </div>
       <div className="sidebar-utilities">
-        <SidebarAccount onLogout={onLogout} />
+        <SidebarAccount onLogout={onLogout} preview={preview} />
       </div>
     </nav>
   )

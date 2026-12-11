@@ -1,0 +1,43 @@
+{
+  "answer": "Unsafe links are never shown; this answer is the fallback.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "download",
+      "items": [
+        {
+          "title": "Script link",
+          "url": "javascript:alert(1)//.gov.lk"
+        }
+      ]
+    },
+    {
+      "type": "download",
+      "items": [
+        {
+          "title": "Plain http",
+          "url": "http://www.test.gov.lk/f.pdf"
+        }
+      ]
+    },
+    {
+      "type": "office_details",
+      "name": "Non-government host",
+      "website": "https://evil.example/www.gov.lk"
+    },
+    {
+      "type": "office_details",
+      "name": "User info",
+      "website": "https://user@www.test.gov.lk/"
+    },
+    {
+      "type": "download",
+      "items": [
+        {
+          "title": "Lookalike",
+          "url": "https://www.gov.lk.evil.example/f.pdf"
+        }
+      ]
+    }
+  ]
+}

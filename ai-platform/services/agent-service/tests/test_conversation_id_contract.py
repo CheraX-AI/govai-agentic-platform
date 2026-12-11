@@ -47,3 +47,32 @@ def test_go_invalid_ids_are_rejected():
     for conversation_id in cases["invalid"]:
         with pytest.raises(ValidationError):
             ChatRequest(message="Synthetic question", conversation_id=conversation_id)
+
+
+# The message limit and the message ID follow the same contract
+
+SHARED_LIMIT = SHARED_CASES.parent / "message_limit.json"
+
+
+def test_message_limit_is_the_one_chatcontract_uses():
+
+    if not SHARED_LIMIT.is_file():
+        pytest.skip("backend/pkg/chatcontract/testdata/message_limit.json is not available")
+
+    with open(SHARED_LIMIT, "r", encoding="utf-8") as file:
+        limit = json.load(file)["max_message_runes"]
+
+    assert ChatRequest(message="ක" * limit).message
+    with pytest.raises(ValidationError):
+        ChatRequest(message="x" * (limit + 1))
+
+
+def test_message_ids_follow_the_conversation_id_rule():
+
+    cases = load_cases()
+
+    for message_id in cases["valid"]:
+        assert ChatRequest(message="Synthetic question", message_id=message_id).message_id == message_id
+    for message_id in cases["invalid"]:
+        with pytest.raises(ValidationError):
+            ChatRequest(message="Synthetic question", message_id=message_id)

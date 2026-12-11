@@ -22,19 +22,26 @@ type WebSessionService interface {
 	Check(context.Context, string) (websession.Identity, string, error)
 	CSRF(context.Context, string) (string, error)
 	Refresh(context.Context, string, string) error
+	Activity(context.Context, string, string) error
 	End(context.Context, string, string) error
 }
 
 type WebSessionHandler struct {
-	service      WebSessionService
-	limiter      RegistrationLimiter
-	loginLimiter RegistrationLimiter
-	origin       string
-	chat         *webChat
+	service       WebSessionService
+	limiter       RegistrationLimiter
+	loginLimiter  RegistrationLimiter
+	origin        string
+	chat          *webChat
+	conversations *webConversations
+	notifications *webNotifications
+	profile       *ProfileHandler
 }
 
 // NewWebSessionHandler binds browser requests to an approved origin.
-func NewWebSessionHandler(s WebSessionService, l RegistrationLimiter, origin string) (*WebSessionHandler, error) {
+
+func NewWebSessionHandler(
+	s WebSessionService, l RegistrationLimiter, origin string,
+) (*WebSessionHandler, error) {
 	u, err := url.Parse(origin)
 	if s == nil ||
 		l == nil ||
@@ -54,6 +61,7 @@ func NewWebSessionHandler(s WebSessionService, l RegistrationLimiter, origin str
 }
 
 // SetLoginLimiter is configuration-only and must be called before serving.
+
 func (h *WebSessionHandler) SetLoginLimiter(l RegistrationLimiter) {
 	if l != nil {
 		h.loginLimiter = l
@@ -111,7 +119,10 @@ func clearWebCookie(c *gin.Context) {
 // begin supplies security policy and a bounded source/concurrency permit to all
 // browser handlers. A missing Origin is allowed only for reads with a custom
 // header; cross-origin scripts must pass the separate exact CORS allowlist.
-func (h *WebSessionHandler) begin(c *gin.Context, write bool, isLogin ...bool) (context.Context, func(), bool) {
+
+func (h *WebSessionHandler) begin(
+	c *gin.Context, write bool, isLogin ...bool,
+) (context.Context, func(), bool) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
 	c.Header("X-Content-Type-Options", "nosniff")
@@ -139,7 +150,11 @@ func (h *WebSessionHandler) begin(c *gin.Context, write bool, isLogin ...bool) (
 		return nil, nil, false
 	}
 
-	if (write && c.Request.Method != "POST") || (!write && c.Request.Method != "GET") {
+	writeMethod := "POST"
+	if h.profile != nil && (c.Request.URL.Path == "/api/v1/web/profile" || (h.profile.photo != nil && c.Request.URL.Path == "/api/v1/web/profile/photo")) {
+		writeMethod = "PUT"
+	}
+	if (write && c.Request.Method != writeMethod) || (!write && c.Request.Method != "GET") {
 		webFail(c, 405, "method_not_allowed")
 		return nil, nil, false
 	}
@@ -183,6 +198,7 @@ func (h *WebSessionHandler) begin(c *gin.Context, write bool, isLogin ...bool) (
 }
 
 // Login starts a browser session and sets its secure cookie.
+
 func (h *WebSessionHandler) Login(c *gin.Context) {
 	ctx, done, ok := h.begin(c, true, true)
 	if !ok {
@@ -190,7 +206,9 @@ func (h *WebSessionHandler) Login(c *gin.Context) {
 	}
 
 	defer done()
+
 	// Existing sessions must be explicitly logged out before switching accounts.
+
 	for _, cookie := range c.Request.Cookies() {
 		if cookie.Name == WebSessionCookie {
 			webFail(c, 409, "logout_required")
@@ -218,7 +236,8 @@ func (h *WebSessionHandler) Login(c *gin.Context) {
 
 	controller := http.NewResponseController(c.Writer)
 	deadline, _ := ctx.Deadline()
-	if err = controller.SetReadDeadline(deadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	if err = controller.SetReadDeadline(deadline); err != nil &&
+		!errors.Is(err, http.ErrNotSupported) {
 		webFail(c, 503, "session_unavailable")
 		return
 	}
@@ -294,6 +313,7 @@ func (h *WebSessionHandler) Login(c *gin.Context) {
 }
 
 // Check returns the current browser session state.
+
 func (h *WebSessionHandler) Check(c *gin.Context) {
 	ctx, done, ok := h.begin(c, false)
 	if !ok {
@@ -318,10 +338,16 @@ func (h *WebSessionHandler) Check(c *gin.Context) {
 		return
 	}
 
-	c.JSON(200, gin.H{"subject": identity.Subject})
+	c.JSON(200, gin.H{
+		"subject":              identity.Subject,
+		"expires_at":           identity.Expires,
+		"idle_expires_at":      identity.IdleExpires,
+		"idle_timeout_seconds": int64(identity.IdleTimeout / time.Second),
+	})
 }
 
 // CSRF returns the current session request token.
+
 func (h *WebSessionHandler) CSRF(c *gin.Context) {
 	ctx, done, ok := h.begin(c, false)
 	if !ok {
@@ -331,12 +357,16 @@ func (h *WebSessionHandler) CSRF(c *gin.Context) {
 	defer done()
 	raw, ok := webCookie(c)
 	if !ok {
+		clearWebCookie(c)
 		webFail(c, 401, "session_rejected")
 		return
 	}
 
 	token, err := h.service.CSRF(ctx, raw)
 	if err != nil {
+		if errors.Is(err, websession.ErrDenied) {
+			clearWebCookie(c)
+		}
 		webError(c, err)
 		return
 	}
@@ -350,12 +380,19 @@ func (h *WebSessionHandler) CSRF(c *gin.Context) {
 }
 
 // Refresh rotates browser credentials after request checks.
-func (h *WebSessionHandler) Refresh(c *gin.Context) { h.write(c, false) }
+
+func (h *WebSessionHandler) Refresh(c *gin.Context) { h.write(c, "refresh") }
+
+// Activity uses the same cookie, origin and CSRF boundary as refresh.
+
+func (h *WebSessionHandler) Activity(c *gin.Context) { h.write(c, "activity") }
 
 // Logout ends the browser session after request checks.
-func (h *WebSessionHandler) Logout(c *gin.Context) { h.write(c, true) }
 
-func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
+func (h *WebSessionHandler) Logout(c *gin.Context) { h.write(c, "logout") }
+
+func (h *WebSessionHandler) write(c *gin.Context, action string) {
+	logout := action == "logout"
 	ctx, done, ok := h.begin(c, true)
 	if !ok {
 		return
@@ -364,6 +401,9 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 	defer done()
 	raw, ok := webCookie(c)
 	if !ok {
+		if logout {
+			clearWebCookie(c)
+		}
 		webFail(c, 401, "session_rejected")
 		return
 	}
@@ -373,7 +413,9 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 		webFail(c, 403, "csrf_required")
 		return
 	}
+
 	// Session mutation routes take no body or token values from JavaScript.
+
 	if c.Request.ContentLength != 0 || len(c.Request.TransferEncoding) > 0 {
 		webFail(c, 400, "body_not_allowed")
 		return
@@ -382,6 +424,8 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 	var err error
 	if logout {
 		err = h.service.End(ctx, raw, tokens[0])
+	} else if action == "activity" {
+		err = h.service.Activity(ctx, raw, tokens[0])
 	} else {
 		err = h.service.Refresh(ctx, raw, tokens[0])
 	}
@@ -397,6 +441,9 @@ func (h *WebSessionHandler) write(c *gin.Context, logout bool) {
 	}
 
 	if err != nil {
+		if logout && errors.Is(err, websession.ErrDenied) {
+			clearWebCookie(c)
+		}
 		webError(c, err)
 		return
 	}

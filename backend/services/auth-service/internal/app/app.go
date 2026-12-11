@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/app/wiring"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/config"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/external/postgres"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/http/handlers"
@@ -17,17 +18,25 @@ import (
 )
 
 // App is the assembled authentication service, ready to Run.
+
 type App struct {
-	server  *http.Server
-	port    string
-	tls     bool
-	closers []func()
+	notifications      notificationWorker
+	emailVerifications emailVerificationWorker
+	server             *http.Server
+	port               string
+	closers            []func()
 }
 
-// New connects the database, builds every enabled feature and mounts the routes.
+// New connects the database, builds every feature and mounts the routes.
 // On failure it releases whatever it had already opened.
+
 func New(ctx context.Context, cfg Config) (_ *App, err error) {
-	a := &App{port: cfg.Base.Port, tls: cfg.tlsEnabled()}
+	cfg, err = cfg.prepareNotificationEvents()
+	if err != nil {
+		return nil, err
+	}
+
+	a := &App{port: cfg.Base.Port}
 	defer func() {
 		if err != nil {
 			a.Close()
@@ -36,18 +45,21 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 
 	gin.SetMode(gin.ReleaseMode)
 
-	var apiTLS *tls.Config
-	if a.tls {
-		cert, err := tls.LoadX509KeyPair(os.Getenv("API_TLS_CERT_FILE"), os.Getenv("API_TLS_KEY_FILE"))
-		if err != nil {
-			return nil, config.ErrRegistrationConfig
-		}
-
-		apiTLS = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+	cert, err := tls.LoadX509KeyPair(
+		os.Getenv("API_TLS_CERT_FILE"),
+		os.Getenv("API_TLS_KEY_FILE"),
+	)
+	if err != nil {
+		return nil, config.ErrRegistrationConfig
 	}
 
+	apiTLS := &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
 	pool, store, err := a.openDatabase(ctx, cfg.Database)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := a.prepareNotificationWorker(ctx, cfg, pool); err != nil {
 		return nil, err
 	}
 
@@ -65,27 +77,33 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 		WebSessions:    f.web,
 		Recovery:       f.recovery,
 	})
-	if pool != nil {
-		router.GET("/api/ready", readyHandler(cfg, pool))
+	endpoint, closeEndpoint, err := wiring.NotificationRecipient(
+		cfg.Registration,
+		pool,
+		cfg.NotificationRecipient.Token,
+	)
+	if err != nil {
+		return nil, err
 	}
+	a.onClose(closeEndpoint)
+	router.POST("/internal/notifications/recipient", gin.WrapH(endpoint))
+	router.GET("/api/ready", readyHandler(pool, cfg.Registration.ExpiryEnabled))
 
 	a.server = &http.Server{
 		Addr:              ":" + cfg.Base.Port,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
+		WriteTimeout:      45 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		TLSConfig:         apiTLS,
-	}
-	if a.tls {
-		a.server.WriteTimeout = 45 * time.Second
 	}
 
 	return a, nil
 }
 
 // Close releases every resource New opened, newest first. Safe to call twice.
+
 func (a *App) Close() {
 	for i := len(a.closers) - 1; i >= 0; i-- {
 		a.closers[i]()
@@ -95,14 +113,19 @@ func (a *App) Close() {
 }
 
 // onClose registers a cleanup step for Close.
+
 func (a *App) onClose(close func()) {
 	a.closers = append(a.closers, close)
 }
 
-// openDatabase connects to PostgreSQL when DATABASE_URL is set; otherwise it returns nils.
-func (a *App) openDatabase(ctx context.Context, c config.Database) (*pgxpool.Pool, *postgres.Store, error) {
+// openDatabase connects to PostgreSQL; DATABASE_URL is required.
+
+func (a *App) openDatabase(
+	ctx context.Context,
+	c config.Database,
+) (*pgxpool.Pool, *postgres.Store, error) {
 	if c.URL == "" {
-		return nil, nil, nil
+		return nil, nil, config.ErrRegistrationConfig
 	}
 
 	pool, err := postgres.Open(ctx, c.URL)
@@ -125,13 +148,17 @@ func (a *App) openDatabase(ctx context.Context, c config.Database) (*pgxpool.Poo
 }
 
 // readyHandler reports whether the database and every enabled feature's schema are ready.
-func readyHandler(cfg Config, pool *pgxpool.Pool) gin.HandlerFunc {
+
+func readyHandler(pool *pgxpool.Pool, expiry bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
 		ctx := c.Request.Context()
 		if postgres.Ready(ctx, pool) != nil ||
-			(cfg.Web.Enabled && postgres.WebSessionsReady(ctx, pool) != nil) ||
-			(len(cfg.Recovery.FenceKey) > 0 && postgres.RecoveryReady(ctx, pool) != nil) {
+			(expiry && postgres.RegistrationExpiryReady(ctx, pool) != nil) ||
+			postgres.WebSessionsReady(ctx, pool) != nil ||
+			postgres.RecoveryReady(ctx, pool) != nil ||
+			postgres.CitizenDetailsReady(ctx, pool) != nil ||
+			postgres.NotificationOutboxReady(ctx, pool) != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "not_ready"})
 			return
 		}

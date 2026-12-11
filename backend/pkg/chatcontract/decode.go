@@ -103,7 +103,7 @@ func DecodeReply(body []byte) (Reply, error) {
 		return Reply{}, ErrResponse
 	}
 
-	object, err := fields(body, "answer", "sources", conversationIDField)
+	object, err := fields(body, "answer", "sources", conversationIDField, "blocks_version", "blocks")
 	if err != nil {
 		return Reply{}, err
 	}
@@ -113,12 +113,17 @@ func DecodeReply(body []byte) (Reply, error) {
 		return Reply{}, ErrResponse
 	}
 
-	conversationID, ok := optionalConversationID(object)
+	conversationID, ok := optionalID(object, conversationIDField)
 	if !ok {
 		return Reply{}, ErrResponse
 	}
 
-	reply := Reply{Answer: answer, Sources: []Source{}, ConversationID: conversationID}
+	version, blocks, err := decodeBlocks(object)
+	if err != nil {
+		return Reply{}, ErrResponse
+	}
+
+	reply := Reply{Answer: answer, Sources: []Source{}, ConversationID: conversationID, BlocksVersion: version, Blocks: blocks}
 	if raw, ok := object["sources"]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		raw = bytes.TrimSpace(raw)
 		if len(raw) == 0 || raw[0] != '[' {

@@ -317,6 +317,9 @@ func (s *Store) reserveLocked(ss *session, r registration.Reservation) error {
 		encrypted)
 	if e != nil {
 		var pe *pgconn.PgError
+		if errors.As(e, &pe) && pe.Code == "23514" && pe.Message == "expired registration key" {
+			return registration.ErrRequestConflict
+		}
 		if errors.As(e, &pe) &&
 			pe.Code == "23505" &&
 			pe.ConstraintName == "registration_operations_nic_digest_key" {

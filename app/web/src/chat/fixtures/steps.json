@@ -1,0 +1,22 @@
+{
+  "answer": "1. Fill the form. 2. Hand it in.",
+  "blocks_version": 1,
+  "blocks": [
+    {
+      "type": "steps",
+      "title": "How to apply (synthetic)",
+      "items": [
+        {
+          "title": "Fill the form",
+          "text": "Complete synthetic form TF-1."
+        },
+        {
+          "text": "Hand it in at the counter."
+        },
+        {
+          "text": "Keep the receipt."
+        }
+      ]
+    }
+  ]
+}

@@ -11,10 +11,6 @@ import (
 
 // WebChat attaches the core chat client to browser sessions.
 func WebChat(c config.WebChat, h *handler.WebSessionHandler) (func(), error) {
-	if !c.Enabled {
-		return func() {}, nil
-	}
-
 	if h == nil {
 		return nil, chatgateway.ErrUnavailable
 	}
@@ -38,6 +34,12 @@ func WebChat(c config.WebChat, h *handler.WebSessionHandler) (func(), error) {
 	}
 
 	if err = h.EnableChat(client); err != nil {
+		client.Close()
+		return nil, err
+	}
+
+	// Saved chats go to the same core host, so they are on exactly when chat is
+	if err = h.EnableConversations(client); err != nil {
 		client.Close()
 		return nil, err
 	}

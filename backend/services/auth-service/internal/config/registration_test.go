@@ -11,7 +11,7 @@ import (
 func registrationEnv(t *testing.T) {
 	t.Helper()
 	values := map[string]string{
-		"REGISTRATION_ENABLED": "true", "DATABASE_URL": "postgres://app@127.0.0.1/db?sslmode=disable",
+		"DATABASE_URL":      "postgres://app@127.0.0.1/db?sslmode=disable",
 		"API_TLS_CERT_FILE": "private-cert.pem", "API_TLS_KEY_FILE": "private-key.pem",
 		"REGISTRATION_FINGERPRINT_KEY": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)),
 		"REGISTRATION_RATE_KEY":        base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)),
@@ -30,8 +30,8 @@ func registrationEnv(t *testing.T) {
 func TestRegistrationConfiguration(t *testing.T) {
 	registrationEnv(t)
 	c, e := LoadRegistration()
-	if e != nil || !c.Enabled {
-		t.Fatal("valid configuration rejected")
+	if e != nil || !c.ExpiryEnabled || !c.Admin.ConditionalExpiry {
+		t.Fatal("valid configuration rejected or expiry not on by default")
 	}
 
 	if strings.Contains(fmt.Sprintf("%+v", c), "never-print") {
@@ -39,7 +39,6 @@ func TestRegistrationConfiguration(t *testing.T) {
 	}
 
 	for key, value := range map[string]string{
-		"REGISTRATION_ENABLED":         "yes",
 		"DATABASE_URL":                 "",
 		"API_TLS_KEY_FILE":             "",
 		"REGISTRATION_KEYCLOAK_URL":    "http://localhost:8180",
@@ -54,11 +53,16 @@ func TestRegistrationConfiguration(t *testing.T) {
 		})
 	}
 
-	t.Run("disabled", func(t *testing.T) {
-		t.Setenv("REGISTRATION_ENABLED", "false")
-		t.Setenv("REGISTRATION_KEYCLOAK_URL", "bad")
-		if c, e := LoadRegistration(); e != nil || c.Enabled {
-			t.Fatal("disabled mode changed")
+	t.Run("expiry-off", func(t *testing.T) {
+		t.Setenv("REGISTRATION_EXPIRY_ENABLED", "false")
+		if c, e := LoadRegistration(); e != nil || c.ExpiryEnabled || c.Admin.ConditionalExpiry {
+			t.Fatal("expiry setting ignored")
+		}
+	})
+	t.Run("expiry-invalid", func(t *testing.T) {
+		t.Setenv("REGISTRATION_EXPIRY_ENABLED", "yes")
+		if _, e := LoadRegistration(); e == nil {
+			t.Fatal("invalid expiry setting accepted")
 		}
 	})
 	t.Run("independent-keys", func(t *testing.T) {

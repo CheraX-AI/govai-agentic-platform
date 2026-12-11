@@ -17,6 +17,7 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/config"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/database"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/history"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -86,24 +87,33 @@ func run() error {
 		return err
 	}
 
-	// Keep chat unavailable until an agent client is configured.
-	var agent chat.Agent = chat.Unavailable{}
-	if agentConfig.Enabled {
-		agentTransport, err := trustedTransport(agentConfig.CAFile)
-		if err != nil {
-			return err
-		}
+	agentTransport, err := trustedTransport(agentConfig.CAFile)
+	if err != nil {
+		return err
+	}
 
-		defer agentTransport.CloseIdleConnections()
-		// One agent connection per chat that may run at the same time.
-		agentConfig.HTTP.MaxConns = c.MaxConcurrent
-		connected, err := chat.NewHTTP(agentConfig.HTTP, &http.Client{Transport: agentTransport})
+	defer agentTransport.CloseIdleConnections()
+	// One agent connection per chat that may run at the same time.
+	agentConfig.HTTP.MaxConns = c.MaxConcurrent
+	agent, err := chat.NewHTTP(agentConfig.HTTP, &http.Client{Transport: agentTransport})
+	if err != nil {
+		return config.ErrConfig
+	}
+
+	defer agent.Close()
+
+	// Saved chats use the same agent host and token; without a conversations URL the routes stay off
+	var saved history.Agent
+	if agentConfig.History != nil {
+		historyAgent, err := history.NewHTTP(*agentConfig.History, &http.Client{Transport: agentTransport})
 		if err != nil {
 			return config.ErrConfig
 		}
 
-		defer connected.Close()
-		agent = connected
+		defer historyAgent.Close()
+		saved = historyAgent
+	} else {
+		slog.Warn("conversation history routes are off: KNOWLEDGE_AGENT_URL does not end in /api/v1/chat")
 	}
 
 	// Mount protected chat routes and start the HTTPS server.
@@ -111,6 +121,7 @@ func run() error {
 		Origins:       c.Origins,
 		Timeout:       c.RequestTimeout,
 		MaxConcurrent: c.MaxConcurrent,
+		History:       saved,
 	})
 	if err != nil {
 		return err
@@ -130,7 +141,7 @@ func run() error {
 	defer stop()
 	done := make(chan error, 1)
 	go func() {
-		slog.Info("starting core chat API", "port", c.Port, "agent_configured", agentConfig.Enabled)
+		slog.Info("starting core chat API", "port", c.Port)
 		done <- server.ListenAndServeTLS("", "")
 	}()
 	select {

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Sidebar } from './Sidebar'
 import type { ApplicationPage } from './Sidebar'
+import type { RecentChats } from './SidebarRecent'
 import { ContentContainer } from './ContentContainer'
 import { TopBar } from './TopBar'
 import '../../styles/application.css'
@@ -12,13 +13,13 @@ export function ApplicationLayout({
   children,
   onLogout,
   onNewChat,
-  conversationAvailable,
+  recent,
 }: {
   page: ApplicationPage
   children: ReactNode
   onLogout: () => void
   onNewChat?: () => void
-  conversationAvailable?: boolean
+  recent?: RecentChats
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const opener = useRef<HTMLElement | null>(null)
@@ -65,8 +66,13 @@ export function ApplicationLayout({
     return () => media.removeEventListener('change', onResize)
   }, [])
 
+  const notificationPage = page === 'notifications' || page === 'notification-settings'
+
   return (
-    <div className="application-layout">
+    <div className={notificationPage
+      ? 'application-layout notification-light'
+      : 'application-layout'}
+    >
       <a
         className="skip-link"
         href="#application-content"
@@ -83,7 +89,7 @@ export function ApplicationLayout({
             page={page}
             onLogout={onLogout}
             onNewChat={onNewChat}
-            conversationAvailable={conversationAvailable}
+            recent={recent}
           />
         </aside>
         <div className="application-main">
@@ -113,13 +119,15 @@ export function ApplicationLayout({
             <h2 id="navigation-title">Navigation</h2>
             <button type="button" autoFocus onClick={closeMenu}>Close menu</button>
           </div>
-          <div onClick={event => {
+          <div className="navigation-content" onClick={event => {
 
             // Navigation commands such as New chat are buttons, not just links.
 
-            // The account gear only opens its menu, so the drawer stays open.
+            // Disclosures stay open; notification navigation closes the drawer.
             const target = event.target as HTMLElement
-            if (target.closest('a[href], button:not(:disabled)') && !target.closest('.sidebar-account-settings')) {
+            const disclosure = target.closest('.sidebar-account-settings, .notification-disclosure, .sidebar-recent-toggle')
+            const navigate = target.closest('[data-close-navigation]')
+            if (target.closest('a[href], button:not(:disabled)') && (!disclosure || navigate)) {
               closeMenu()
             }
           }}>
@@ -127,7 +135,7 @@ export function ApplicationLayout({
               page={page}
               onLogout={onLogout}
               onNewChat={onNewChat}
-              conversationAvailable={conversationAvailable}
+              recent={recent}
             />
           </div>
         </div>

@@ -1,0 +1,94 @@
+
+name: Backend CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, Dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-ci:
+    name: Test - ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Auth Package
+            module: backend/pkg/authn
+
+          - name: Chat Contract
+            module: backend/pkg/chatcontract
+
+          - name: Auth Service
+            module: backend/services/auth-service
+
+          - name: Core Service
+            module: backend/services/core-service
+
+          - name: Notification Contract
+            module: backend/pkg/notificationcontract
+
+          - name: Notification Service
+            module: backend/services/notification-service
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.*
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Verify dependencies
+        run: go mod verify
+
+      - name: Check formatting
+        run: |
+          UNFORMATTED=$(gofmt -l .)
+
+          if [ -n "$UNFORMATTED" ]; then
+            echo "Unformatted Go files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
+      - name: Static analysis
+        run: go vet ./...
+
+      - name: Run unit tests
+        run: |
+          go test -race -count=1 \
+            -coverprofile=coverage.out \
+            ./...
+
+      - name: Display test coverage
+        run: go tool cover -func=coverage.out
+
+      - name: Validate build
+        run: go build ./...
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ strategy.job-index }}
+          path: ${{ matrix.module }}/coverage.out
+          retention-days: 14

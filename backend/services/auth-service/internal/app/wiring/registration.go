@@ -1,9 +1,11 @@
 // Package wiring composes real registration dependencies without modifying
-// a realm, applying migrations or making startup Keycloak requests.
+// a realm or applying migrations. Expiry opt-in probes the provider capability.
 package wiring
 
 import (
+	"context"
 	"crypto/hmac"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -15,9 +17,8 @@ import (
 )
 
 // Registration connects the handler, registration service and persistent stores.
-func Registration(c config.Registration, store *postgres.Store) (*handler.RegistrationHandler, func(), error) {
-	if !c.Enabled ||
-		store == nil ||
+func Registration(c config.Registration, store *postgres.Store, contexts ...context.Context) (*handler.RegistrationHandler, func(), error) {
+	if store == nil ||
 		len(c.FingerprintKey) != 32 ||
 		len(c.RateKey) != 32 ||
 		hmac.Equal(c.FingerprintKey, c.RateKey) {
@@ -79,5 +80,64 @@ func Registration(c config.Registration, store *postgres.Store) (*handler.Regist
 		return fail()
 	}
 
-	return h, admin.Close, nil
+	// Without the Keycloak expiry extension, unverified sign-ups are kept.
+	if !c.ExpiryEnabled {
+		return h, admin.Close, nil
+	}
+	if !admin.SupportsSafeExpiry() {
+		slog.Error("registration expiry unavailable: atomic verified-account protection required")
+		return fail()
+	}
+	if len(contexts) != 1 || contexts[0] == nil || store.RegistrationExpiryReady(contexts[0]) != nil {
+		return fail()
+	}
+	probe, stopProbe := context.WithTimeout(contexts[0], 10*time.Second)
+	probeErr := admin.CheckExpirySupport(probe)
+	stopProbe()
+	if probeErr != nil {
+		observeAdmin("expiry_capability", probeErr)
+		return fail()
+	}
+	ctx, cancel := context.WithCancel(contexts[0])
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+			work, stop := context.WithTimeout(ctx, 30*time.Second)
+			result, err := registration.ExpireRegistrations(work, store, observedExpiryAdmin{admin}, c.Admin.BaseURL+"/realms/"+c.Admin.Realm, time.Now())
+			stop()
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				slog.Warn("registration expiry worker unavailable")
+				continue
+			}
+			if result.Removed+result.Preserved+result.Pending > 0 {
+				slog.Info("registration expiry scan", "removed", result.Removed, "preserved", result.Preserved, "pending", result.Pending)
+			}
+		}
+	}()
+	return h, func() { cancel(); <-done; admin.Close() }, nil
+}
+
+// Keep cleanup dependency diagnostics fixed and free of user identifiers.
+type observedExpiryAdmin struct{ registration.ExpiryAdmin }
+
+func (a observedExpiryAdmin) ReadOwned(ctx context.Context, subject, op string) (registration.Identity, error) {
+	u, err := a.ExpiryAdmin.ReadOwned(ctx, subject, op)
+	observeAdmin("expiry_read", err)
+	return u, err
+}
+func (a observedExpiryAdmin) DeleteUnverifiedOwned(ctx context.Context, subject, op string) (bool, error) {
+	ok, err := a.ExpiryAdmin.DeleteUnverifiedOwned(ctx, subject, op)
+	observeAdmin("expiry_delete", err)
+	return ok, err
 }

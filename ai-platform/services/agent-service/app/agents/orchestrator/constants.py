@@ -5,9 +5,12 @@
 
 INPUT_VALIDATION_NODE = "input_validation"
 INPUT_SAFETY_NODE = "input_safety"
+INTENT_NODE = "intent"
 ROUTER_NODE = "router"
+CONTEXT_UPDATE_NODE = "context_update"
 KNOWLEDGE_AGENT_NODE = "knowledge_agent"
 SMALL_TALK_NODE = "small_talk"
+SUMMARIZE_NODE = "summarize"
 REMEMBER_NODE = "remember"
 RESPONSE_VALIDATION_NODE = "response_validation"
 FALLBACK_NODE = "fallback"

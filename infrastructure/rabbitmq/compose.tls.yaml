@@ -1,0 +1,10 @@
+# TLS override: use with compose.yaml for any broker outside local development.
+
+services:
+  rabbitmq:
+    ports: !override
+      - "127.0.0.1:5671:5671"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - ./rabbitmq.tls.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ${RABBITMQ_TLS_DIR:-./tls}:/etc/rabbitmq/tls:ro

@@ -48,7 +48,7 @@ func NewRouter(options RouterOptions) *gin.Engine {
 
 		if (options.Login != nil &&
 			c.Request.URL.Path == "/api/v1/auth/login") ||
-			(options.Protected != nil && c.Request.URL.Path == "/api/v1/me") {
+			(options.Protected != nil && (c.Request.URL.Path == "/api/v1/me" || (options.Protected.profile != nil && c.Request.URL.Path == "/api/v1/profile"))) {
 			c.Header("Cache-Control", "no-store")
 			c.Header("Pragma", "no-cache")
 		}
@@ -79,7 +79,13 @@ func NewRouter(options RouterOptions) *gin.Engine {
 				"duration_ms",
 				time.Since(started).Milliseconds())
 		}()
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
+		limit := int64(1 << 20)
+		if (options.Protected != nil && options.Protected.profile != nil && options.Protected.profile.photo != nil && c.Request.URL.Path == "/api/v1/profile/photo") || (options.WebSessions != nil && options.WebSessions.profile != nil && options.WebSessions.profile.photo != nil && c.Request.URL.Path == "/api/v1/web/profile/photo") {
+			limit = 2<<20 + 1
+			c.Header("Cache-Control", "no-store")
+			c.Header("Pragma", "no-cache")
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		c.Next()
 	})
 	router.Use(func(c *gin.Context) {
@@ -114,7 +120,7 @@ func NewRouter(options RouterOptions) *gin.Engine {
 		}
 
 		c.Header("Access-Control-Allow-Origin", origin)
-		c.Header("Access-Control-Expose-Headers", "X-Request-ID")
+		c.Header("Access-Control-Expose-Headers", "X-Request-ID, Retry-After")
 		if c.Request.Method == http.MethodOptions {
 			c.Writer.Header().Add("Vary", "Access-Control-Request-Method")
 			c.Writer.Header().Add("Vary", "Access-Control-Request-Headers")
@@ -125,6 +131,9 @@ func NewRouter(options RouterOptions) *gin.Engine {
 				allowedMethod = "POST"
 			}
 
+			if options.Protected != nil && options.Protected.profile != nil && (c.Request.URL.Path == "/api/v1/profile" || (options.Protected.profile.photo != nil && c.Request.URL.Path == "/api/v1/profile/photo")) && method == "PUT" {
+				allowedMethod = "PUT"
+			}
 			if method != allowedMethod {
 				abortJSON(c, http.StatusForbidden, gin.H{"error": "CORS method not allowed"})
 				return
@@ -133,6 +142,11 @@ func NewRouter(options RouterOptions) *gin.Engine {
 			for _, header := range strings.Split(c.GetHeader("Access-Control-Request-Headers"), ",") {
 				switch strings.ToLower(strings.TrimSpace(header)) {
 				case "", "authorization", "content-type":
+				case "if-match":
+					if options.Protected == nil || options.Protected.profile == nil || options.Protected.profile.photo == nil || c.Request.URL.Path != "/api/v1/profile/photo" {
+						abortJSON(c, 403, gin.H{"error": "CORS header not allowed"})
+						return
+					}
 				case "idempotency-key":
 					if !registrationPath {
 						abortJSON(c, http.StatusForbidden, gin.H{"error": "CORS header not allowed"})
@@ -146,6 +160,9 @@ func NewRouter(options RouterOptions) *gin.Engine {
 
 			c.Header("Access-Control-Allow-Methods", allowedMethod)
 			allowedHeaders := "Authorization, Content-Type"
+			if options.Protected != nil && options.Protected.profile != nil && options.Protected.profile.photo != nil && c.Request.URL.Path == "/api/v1/profile/photo" {
+				allowedHeaders += ", If-Match"
+			}
 			if registrationPath {
 				allowedHeaders += ", Idempotency-Key"
 			}
@@ -163,14 +180,29 @@ func NewRouter(options RouterOptions) *gin.Engine {
 
 	health := func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) }
 	if web := options.WebSessions; web != nil {
+		if web.notifications != nil {
+			router.POST("/api/v1/web/notifications", web.Notifications)
+		}
 		if web.chat != nil {
 			router.POST("/api/v1/web/chat", web.Chat)
 		}
+		if web.conversations != nil {
+			router.POST("/api/v1/web/conversations", web.Conversations)
+		}
 
+		if web.profile != nil {
+			if web.profile.photo != nil {
+				router.GET("/api/v1/web/profile/photo", web.Profile)
+				router.PUT("/api/v1/web/profile/photo", web.Profile)
+			}
+			router.GET("/api/v1/web/profile", web.Profile)
+			router.PUT("/api/v1/web/profile", web.Profile)
+		}
 		router.POST("/api/v1/web/login", web.Login)
 		router.GET("/api/v1/web/session", web.Check)
 		router.GET("/api/v1/web/csrf", web.CSRF)
 		router.POST("/api/v1/web/refresh", web.Refresh)
+		router.POST("/api/v1/web/activity", web.Activity)
 		router.POST("/api/v1/web/logout", web.Logout)
 	}
 
@@ -208,9 +240,13 @@ func NewRouter(options RouterOptions) *gin.Engine {
 		})
 	}
 
-	router.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "route not found"}) })
+	router.NoRoute(func(c *gin.Context) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "route not found"})
+	})
 	router.NoMethod(
-		func(c *gin.Context) { c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"}) },
+		func(c *gin.Context) {
+			c.JSON(http.StatusMethodNotAllowed, gin.H{"error": "method not allowed"})
+		},
 	)
 	return router
 }

@@ -530,8 +530,8 @@ func (l *lab) postgresScenario(ctx context.Context, caFile string) error {
 	l.lifeCheck(
 		"POSTGRES_NIC_DUPLICATE_NO_IDENTITY",
 		e == nil &&
-			status == http.StatusAccepted &&
-			bytes.Equal(receipt, duplicateReceipt) &&
+			status == http.StatusConflict &&
+			bytes.Contains(duplicateReceipt, []byte(`"code":"account_already_registered"`)) &&
 			da.creates == 0 &&
 			l.userCount(ctx, otherEmail) == 0,
 	)
@@ -543,8 +543,8 @@ func (l *lab) postgresScenario(ctx context.Context, caFile string) error {
 	l.lifeCheck(
 		"POSTGRES_EMAIL_DUPLICATE_NO_ADOPTION",
 		e == nil &&
-			status == http.StatusAccepted &&
-			bytes.Equal(receipt, emailDuplicateReceipt) &&
+			status == http.StatusConflict &&
+			bytes.Contains(emailDuplicateReceipt, []byte(`"code":"account_already_registered"`)) &&
 			duplicateOp.Phase == registration.Duplicate &&
 			duplicateOp.Subject == "" &&
 			ea.enables == 0 &&
@@ -658,7 +658,6 @@ func (l *lab) postgresScenario(ctx context.Context, caFile string) error {
 	// this listener remains private to the disposable integration test.
 	runtimeHandler, closeRuntime, e := wiring.Registration(
 		config.Registration{
-			Enabled:        true,
 			Admin:          cfg,
 			FingerprintKey: d.fingerprintKey,
 			RateKey:        freshKey(),

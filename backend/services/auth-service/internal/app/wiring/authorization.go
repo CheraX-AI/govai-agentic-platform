@@ -11,7 +11,7 @@ import (
 
 // Authorization connects JWT verification to the protected route (/api/v1/me).
 func Authorization(c config.Authorization, store *postgres.Store) (*handler.Protected, func(), error) {
-	if !c.Enabled || store == nil {
+	if store == nil {
 		return nil, nil, config.ErrAuthorizationConfig
 	}
 
