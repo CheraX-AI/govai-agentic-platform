@@ -1,6 +1,7 @@
 """Department boundary and synthetic fixtures; no citizen data or network calls."""
 from pathlib import Path
 from typing import Literal, Protocol
+import hashlib
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -21,12 +22,23 @@ class RequiredDocument(StrictModel):
     required: bool
 
 
+DOCUMENT_URI = "govai-mock://forms/demo_tin_registration/1.0/document"
+MAX_DOCUMENT_BYTES = 65536
+
+
+class FormDocumentReference(StrictModel):
+    filename: Literal["demo_tin_registration_v1.pdf"]
+    media_type: Literal["application/pdf"]
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class FormDefinition(StrictModel):
     form_id: Literal["demo_tin_registration"]
     version: Literal["1.0"]
     title: str = Field(min_length=1, max_length=160)
     fields: list[FormField] = Field(min_length=1, max_length=32)
     required_documents: list[RequiredDocument] = Field(min_length=1, max_length=16)
+    form_document: FormDocumentReference
 
     @model_validator(mode="after")
     def unique_fields(self) -> "FormDefinition":
@@ -66,6 +78,16 @@ class DocumentRequirements(MockResult):
     required_documents: list[RequiredDocument]
 
 
+class FormDocument(MockResult):
+    form_id: Literal["demo_tin_registration"]
+    version: Literal["1.0"]
+    filename: Literal["demo_tin_registration_v1.pdf"]
+    media_type: Literal["application/pdf"]
+    resource_uri: Literal[DOCUMENT_URI] = DOCUMENT_URI
+    size_bytes: int = Field(gt=0, le=MAX_DOCUMENT_BYTES)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class DepartmentError(Exception):
     """Only fixed, safe codes cross this boundary; never include request values."""
     def __init__(self, code: str):
@@ -77,15 +99,18 @@ class DepartmentAdapter(Protocol):
     async def list_services(self) -> ServiceCatalog: ...
     async def get_form(self, form_id: str) -> ApplicationForm: ...
     async def get_requirements(self, form_id: str) -> DocumentRequirements: ...
+    async def get_form_document(self, form_id: str) -> FormDocument: ...
+    async def read_form_document(self, form_id: str) -> bytes: ...
 
 
 class MockDepartmentAdapter:
-    def __init__(self, fixture: Path | None = None):
+    def __init__(self, fixture: Path | None = None, *, document: Path | None = None):
         path = fixture or Path(__file__).with_name("mock_department.json")
         raw = path.read_bytes()
         if len(raw) > 65536:
             raise ValueError("Development fixture exceeds size limit")
         self._form = FormDefinition.model_validate_json(raw)
+        self._document_path = document or Path(__file__).parent / "fixtures" / self._form.form_document.filename
 
     def _owned_form(self, form_id: str) -> FormDefinition:
         if form_id != self._form.form_id:
@@ -108,3 +133,26 @@ class MockDepartmentAdapter:
         form = self._owned_form(form_id)
         return DocumentRequirements(form_id=form.form_id, version=form.version,
                                     required_documents=form.required_documents)
+
+    async def read_form_document(self, form_id: str) -> bytes:
+        form = self._owned_form(form_id)
+        try:
+            with self._document_path.open("rb") as file:
+                payload = file.read(MAX_DOCUMENT_BYTES + 1)
+        except OSError:
+            raise DepartmentError("form_document_unavailable") from None
+        if len(payload) > MAX_DOCUMENT_BYTES:
+            raise DepartmentError("form_document_too_large")
+        if not payload.startswith(b"%PDF-") or b"%%EOF" not in payload[-1024:]:
+            raise DepartmentError("invalid_form_document")
+        if hashlib.sha256(payload).hexdigest() != form.form_document.sha256:
+            raise DepartmentError("form_document_version_mismatch")
+        return payload
+
+    async def get_form_document(self, form_id: str) -> FormDocument:
+        form = self._owned_form(form_id)
+        payload = await self.read_form_document(form_id)
+        return FormDocument(form_id=form.form_id, version=form.version,
+                            filename=form.form_document.filename,
+                            media_type=form.form_document.media_type,
+                            size_bytes=len(payload), sha256=hashlib.sha256(payload).hexdigest())

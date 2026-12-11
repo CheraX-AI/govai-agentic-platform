@@ -3,12 +3,40 @@
   "version": "1.0",
   "title": "Synthetic TIN registration demo",
   "fields": [
-    {"name": "full_name", "type": "string", "required": true, "expected_source": "confirmed_profile"},
-    {"name": "nic_number", "type": "string", "required": true, "expected_source": "confirmed_profile"},
-    {"name": "date_of_birth", "type": "date", "required": true, "expected_source": "confirmed_profile"},
-    {"name": "email", "type": "string", "required": true, "expected_source": "citizen_if_missing"}
+    {
+      "name": "full_name",
+      "type": "string",
+      "required": true,
+      "expected_source": "confirmed_profile"
+    },
+    {
+      "name": "nic_number",
+      "type": "string",
+      "required": true,
+      "expected_source": "confirmed_profile"
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "required": true,
+      "expected_source": "confirmed_profile"
+    },
+    {
+      "name": "email",
+      "type": "string",
+      "required": true,
+      "expected_source": "citizen_if_missing"
+    }
   ],
   "required_documents": [
-    {"document_type": "NIC", "required": true}
-  ]
+    {
+      "document_type": "NIC",
+      "required": true
+    }
+  ],
+  "form_document": {
+    "filename": "demo_tin_registration_v1.pdf",
+    "media_type": "application/pdf",
+    "sha256": "280e9ceb94e7c579fb963d54403f9d024bc6e3547738a0f73fc246dbb471d5ab"
+  }
 }

@@ -7,13 +7,21 @@ The synthetic TIN form is a proposed team contract, not an official IRD form.
 Files:
   mock_department.json: synthetic form and document requirements
   department.py: typed adapter boundary, validation and mock implementation
-  server.py: three MCP tools, strict arguments, explicit mock-only stdio entrypoint
+  fixtures/demo_tin_registration_v1.pdf: blank, clearly labelled synthetic form
+  server.py: four MCP tools, strict arguments, explicit mock-only stdio entrypoint
   test_server.py: real MCP client discovery, tool calls and boundary checks
-  smoke_test.py: short protocol smoke test using the SDK's in-memory transport
+  smoke_test.py: four-tool and PDF-resource smoke test using in-memory MCP
 
 From this directory in PowerShell:
   .\.venv\Scripts\python.exe -m pytest -q
   .\.venv\Scripts\python.exe smoke_test.py
+
+get_form_document returns metadata and an MCP resource_link. Its fixed
+govai-mock resource is read via MCP read_resource, not an arbitrary HTTP URL.
+The template is a blank demonstration PDF, not an official form or a generated
+citizen draft. It has no personal records or interactive PDF fields. A 64 KiB
+limit, PDF header/trailer and pinned SHA-256 detect missing, invalid, oversize
+or mismatched document files. The hash is in mock_department.json.
 
 For a separate local stdio MCP host (terminal alone waits for protocol input):
   $env:GOVAI_MCP_MODE = 'mock'
@@ -33,5 +41,5 @@ or secrets yet; Member 4's eventual HTTP adapter belongs behind the same boundar
 Backend failures use safe structured errors and a bounded tool timeout. This
 development timeout will need alignment with the agreed agent request budget.
 
-Remaining: HTTP adapter and integration contracts, form-document representation, trusted identity/consent delegation,
+Remaining: HTTP adapter and final department document contract, trusted identity/consent delegation,
 owner-scoped core tools, draft validation, deployment configuration and CI.
