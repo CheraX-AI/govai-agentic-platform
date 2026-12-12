@@ -37,6 +37,14 @@ func TestDepartmentEndpoints(t *testing.T) {
 		map[string]any{"name": "full_name", "type": "string", "required": true},
 		map[string]any{"name": "nic_number", "type": "string", "required": true},
 		map[string]any{"name": "date_of_birth", "type": "date", "required": true, "format": "date"},
+		map[string]any{"name": "gender", "type": "string", "required": true},
+		map[string]any{"name": "nationality", "type": "string", "required": true},
+		map[string]any{"name": "preferred_language", "type": "string", "required": true},
+		map[string]any{"name": "address_line_1", "type": "string", "required": true},
+		map[string]any{"name": "address_line_2", "type": "string", "required": false},
+		map[string]any{"name": "district", "type": "string", "required": true},
+		map[string]any{"name": "province", "type": "string", "required": true},
+		map[string]any{"name": "mobile_number", "type": "string", "required": true},
 		map[string]any{"name": "email", "type": "string", "required": true, "format": "email"},
 	}
 	if schema["form_id"] != "demo_tin_registration" || schema["version"] != "1.0" ||

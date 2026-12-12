@@ -1,6 +1,6 @@
 # Dummy Department Service
 
-This standalone demo API serves a synthetic TIN registration form for GovAI's MCP tools. The sample PDF is marked for demo use and requires no real citizen information.
+This standalone demo API serves a synthetic TIN registration form for GovAI's MCP tools. The fillable sample PDF groups applicant details, address, and contact information. Use synthetic values when filling it.
 
 ## Run locally
 
@@ -14,6 +14,8 @@ go run ./cmd/api
 The default base URL is `http://127.0.0.1:5004`. Set `DUMMY_DEPARTMENT_ADDR` to override the listen address. The service needs no database, credentials, or other GovAI services.
 
 Run `go test ./...` from the service directory.
+
+Open [the demo application](http://127.0.0.1:5004/application) to enter and check fictional details on one page. The preview holds the values on the page until it is reloaded.
 
 ## API contract for MCP
 
@@ -52,6 +54,14 @@ The form ID is `demo_tin_registration` and the version is the string `"1.0"`. Th
     {"name": "full_name", "type": "string", "required": true},
     {"name": "nic_number", "type": "string", "required": true},
     {"name": "date_of_birth", "type": "date", "required": true, "format": "date"},
+    {"name": "gender", "type": "string", "required": true},
+    {"name": "nationality", "type": "string", "required": true},
+    {"name": "preferred_language", "type": "string", "required": true},
+    {"name": "address_line_1", "type": "string", "required": true},
+    {"name": "address_line_2", "type": "string", "required": false},
+    {"name": "district", "type": "string", "required": true},
+    {"name": "province", "type": "string", "required": true},
+    {"name": "mobile_number", "type": "string", "required": true},
     {"name": "email", "type": "string", "required": true, "format": "email"}
   ]
 }
@@ -70,12 +80,20 @@ The form ID is `demo_tin_registration` and the version is the string `"1.0"`. Th
     {"name": "full_name", "type": "string", "required": true},
     {"name": "nic_number", "type": "string", "required": true},
     {"name": "date_of_birth", "type": "date", "required": true, "format": "date"},
+    {"name": "gender", "type": "string", "required": true},
+    {"name": "nationality", "type": "string", "required": true},
+    {"name": "preferred_language", "type": "string", "required": true},
+    {"name": "address_line_1", "type": "string", "required": true},
+    {"name": "address_line_2", "type": "string", "required": false},
+    {"name": "district", "type": "string", "required": true},
+    {"name": "province", "type": "string", "required": true},
+    {"name": "mobile_number", "type": "string", "required": true},
     {"name": "email", "type": "string", "required": true, "format": "email"}
   ]
 }
 ```
 
-`date` uses the `YYYY-MM-DD` calendar-date format. `nic_number` is a required string. Draft validation against these rules, draft storage and retrieval, and citizen ownership checks belong to core-service.
+`date` uses the `YYYY-MM-DD` calendar-date format. Address line 2 is optional. The remaining fields are required. Use strings for NIC and mobile numbers to preserve leading zeros. Draft validation against these rules, draft storage and retrieval, and citizen ownership checks belong to core-service.
 
 ### Download the form
 

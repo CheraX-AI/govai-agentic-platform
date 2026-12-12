@@ -15,6 +15,12 @@ const (
 //go:embed demo_tin_registration_v1.0.pdf
 var tinDocument []byte
 
+//go:embed application.html
+var applicationHTML []byte
+
+//go:embed application.js
+var applicationJS []byte
+
 type formField struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
@@ -61,6 +67,14 @@ func New() http.Handler {
 			{Name: "full_name", Type: "string", Required: true},
 			{Name: "nic_number", Type: "string", Required: true},
 			{Name: "date_of_birth", Type: "date", Required: true, Format: "date"},
+			{Name: "gender", Type: "string", Required: true},
+			{Name: "nationality", Type: "string", Required: true},
+			{Name: "preferred_language", Type: "string", Required: true},
+			{Name: "address_line_1", Type: "string", Required: true},
+			{Name: "address_line_2", Type: "string", Required: false},
+			{Name: "district", Type: "string", Required: true},
+			{Name: "province", Type: "string", Required: true},
+			{Name: "mobile_number", Type: "string", Required: true},
 			{Name: "email", Type: "string", Required: true, Format: "email"},
 		},
 	}
@@ -77,6 +91,17 @@ func New() http.Handler {
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/application", http.StatusTemporaryRedirect)
+	})
+	mux.HandleFunc("GET /application", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(applicationHTML)
+	})
+	mux.HandleFunc("GET /application.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(applicationJS)
+	})
 	mux.HandleFunc("GET /services", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, catalogue)
 	})
