@@ -31,7 +31,7 @@ jobs:
 
           - name: MCP Tool Service
             directory: ai-platform/services/mcp-tool-service
-            test_args: test_server.py test_http_department.py test_synthetic_profile.py
+            test_args: tests
             python_version: "3.12"
 
     defaults:
@@ -43,6 +43,22 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Checkout reviewed department service
+        if: matrix.name == 'MCP Tool Service'
+        uses: actions/checkout@v4
+        with:
+          ref: 135d443c0df1f1d74e88216ec5cdf9047a93d205
+          path: .ci/department-service
+          persist-credentials: false
+          sparse-checkout: backend/services/dummy-department-service
+
+      - name: Set up Go for actual department service
+        if: matrix.name == 'MCP Tool Service'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ github.workspace }}/.ci/department-service/backend/services/dummy-department-service/go.mod
+          cache: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -56,6 +72,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install pytest pytest-cov ruff mypy
+
+      - name: Install MCP package
+        if: matrix.name == 'MCP Tool Service'
+        run: python -m pip install --no-deps -e .
 
       - name: Verify dependencies
         run: python -m pip check
@@ -72,6 +92,7 @@ jobs:
         run: mypy . --ignore-missing-imports
 
       - name: Run unit tests
+        if: matrix.name != 'MCP Tool Service'
         run: |
           python -m pytest ${{ matrix.test_args }} \
             -v \
@@ -80,12 +101,13 @@ jobs:
             --cov-report=xml:coverage.xml \
             --junitxml=test-results.xml
 
-      - name: Smoke-test mock MCP tools
+      - name: Run MCP checks against actual Go service
         if: matrix.name == 'MCP Tool Service'
         run: |
-          python smoke_test.py
-          python http_smoke_test.py
-          python profile_smoke_test.py
+          python scripts/run_department_checks.py \
+            --source-dir "${{ github.workspace }}/.ci/department-service/backend/services/dummy-department-service" \
+            -- -v --cov=. --cov-report=term-missing \
+            --cov-report=xml:coverage.xml --junitxml=test-results.xml
 
       - name: Upload test reports
         if: always()
