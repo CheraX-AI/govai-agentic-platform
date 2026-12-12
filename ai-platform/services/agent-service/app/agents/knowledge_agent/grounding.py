@@ -13,7 +13,7 @@ from app.agents.knowledge_agent.schemas import (
     EvidenceReference,
     KnowledgeSource,
 )
-from app.graph.constants import INSUFFICIENT_KNOWLEDGE_REPLY
+from app.agents.orchestrator.constants import INSUFFICIENT_KNOWLEDGE_REPLY
 from app.llm.exceptions import UnsafeOutputError
 from app.llm.safety import checked_output
 
@@ -66,7 +66,9 @@ def validate_grounded_answer(raw, sources, today=None):
     try:
         if not isinstance(raw, str) or len(raw.encode("utf-8")) > MAX_ANSWER_BYTES:
             raise ValueError("Invalid draft")
-        draft = AnswerDraft.model_validate(json.loads(raw, object_pairs_hook=unique_fields))
+        draft = AnswerDraft.model_validate(
+            json.loads(raw, object_pairs_hook=unique_fields)
+        )
         if not draft.claims:
             return GroundedAnswer(answer=INSUFFICIENT_KNOWLEDGE_REPLY)
 
@@ -129,7 +131,9 @@ def validate_grounded_answer(raw, sources, today=None):
             ):
                 raise ValueError("Unverified destination")
             number = len(references) + 1
-            references.append(AnswerSource(number=number, title=title, page=source.page_number))
+            references.append(
+                AnswerSource(number=number, title=title, page=source.page_number)
+            )
             provenance.append(
                 EvidenceReference(
                     number=number,
@@ -137,7 +141,9 @@ def validate_grounded_answer(raw, sources, today=None):
                     page=source.page_number,
                     source_id=source.chunk_id,
                     document_id=source.document_id,
-                    passage_sha256=hashlib.sha256(source.text.encode("utf-8")).hexdigest(),
+                    passage_sha256=hashlib.sha256(
+                        source.text.encode("utf-8")
+                    ).hexdigest(),
                     document_date=source.document_date,
                     valid_until=source.valid_until,
                 )
@@ -148,7 +154,8 @@ def validate_grounded_answer(raw, sources, today=None):
         answer = "\n\n".join(blocks)
         if undated:
             answer += (
-                "\n\nDocument date unavailable; verify time-sensitive details with the authority."
+                "\n\nDocument date unavailable; "
+                "verify time-sensitive details with the authority."
             )
         return GroundedAnswer(
             answer=checked_output(answer), sources=references, provenance=provenance
@@ -162,7 +169,6 @@ def validate_grounded_answer(raw, sources, today=None):
         ValidationError,
         UnsafeOutputError,
     ):
-
         # Never expose the rejected draft, source contents or parsing exceptions.
 
         return GroundedAnswer(answer=INSUFFICIENT_KNOWLEDGE_REPLY)

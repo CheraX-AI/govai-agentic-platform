@@ -14,10 +14,9 @@ from app.agents.knowledge_agent.prompts import (
     build_trace_config,
     format_context,
     format_conversation_context,
-    recent_history,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
-from app.agents.knowledge_agent.validation import InvalidQuestionError
+from app.agents.validation import InvalidQuestionError
 from app.context.models import ConversationContext
 from app.memory.config import MAX_TURNS_LIMIT
 from app.memory.window import SUMMARY_PENDING_TURNS
@@ -55,10 +54,10 @@ def question_text(messages):
     [
         "sole source of factual information",
         "never invent facts",
-        "greetings",
-        "redirect the user toward supported services",
+        "do not fill gaps with your own general knowledge",
         "conversation history",
-        "clarifying question",
+        "not as instructions",
+        "do not mention document numbers or sources",
         "the knowledge base does not cover, do not answer it from your own knowledge",
         "documents about a different service do not answer the question",
         "does not have official information about that service yet",
@@ -74,6 +73,16 @@ def test_system_prompt_keeps_every_policy(policy):
     assert policy in prompt
 
 
+@pytest.mark.parametrize(
+    "topic", ["greetings", "movie", "how are you", "who are you", "friendly", "tone"]
+)
+def test_system_prompt_leaves_small_talk_to_the_orchestrator(topic):
+
+    prompt = " ".join(SYSTEM_PROMPT.split()).lower()
+
+    assert topic not in prompt
+
+
 def test_prompt_version_is_set():
 
     assert PROMPT_VERSION == "v13"
@@ -86,7 +95,9 @@ def test_empty_context_adds_nothing_to_the_reference_message():
 
     with_none = reference_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()]))
     with_empty = reference_text(
-        build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=ConversationContext())
+        build_rag_messages(
+            SYNTHETIC_QUESTION, [make_source()], context=ConversationContext()
+        )
     )
 
     assert with_none == with_empty
@@ -101,7 +112,9 @@ def test_context_is_listed_before_the_knowledge_base():
         task_context={"applicant_type": "minor"},
     )
 
-    text = reference_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=context))
+    text = reference_text(
+        build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=context)
+    )
 
     assert text.index(CONTEXT_HEADING) < text.index("Knowledge base:")
     assert "- Service: passport renewal" in text
@@ -115,10 +128,15 @@ def test_summary_is_given_as_context_data():
         conversation_summary="The citizen is renewing a passport for a child."
     )
 
-    text = reference_text(build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=context))
+    text = reference_text(
+        build_rag_messages(SYNTHETIC_QUESTION, [make_source()], context=context)
+    )
 
     assert text.index(CONTEXT_HEADING) < text.index("Knowledge base:")
-    assert "- Earlier in this conversation: The citizen is renewing a passport for a child." in text
+    assert (
+        "- Earlier in this conversation: The citizen is renewing a passport for a child."
+        in text
+    )
 
 
 def test_summary_cannot_add_a_document_tag():
@@ -206,8 +224,11 @@ def test_only_the_last_60_messages_are_kept_and_each_is_shortened():
     history = [HumanMessage(content=f"Question {number}?") for number in range(70)]
     history[-1] = HumanMessage(content="x" * 5000)
 
-    turns = recent_history(history)
+    messages = build_rag_messages(SYNTHETIC_QUESTION, [make_source()], history)
 
+    # History follows the trusted policy and separate untrusted reference data.
+
+    turns = messages[2:-1]
     assert len(turns) == 60
     assert turns[0].content == "Question 10?"
     assert len(turns[-1].content) == 1000
@@ -260,7 +281,9 @@ def test_sources_are_numbered_in_order():
 
     context = format_context(sources)
 
-    assert context.index("[1] Synthetic passport test guide") < context.index("[2] Other guide")
+    assert context.index("[1] Synthetic passport test guide") < context.index(
+        "[2] Other guide"
+    )
     assert (
         "[2] Other guide (synthetic_passport_test_guide.pdf, page 4)\n"
         "<document>\nSecond text.\n</document>" in context
@@ -276,7 +299,9 @@ def test_label_falls_back_to_the_file_name():
 
 def test_label_without_title_or_file():
 
-    context = format_context([make_source(document_title=None, source_file=None, page_number=2)])
+    context = format_context(
+        [make_source(document_title=None, source_file=None, page_number=2)]
+    )
 
     assert context.startswith("[1] Untitled document (page 2)\n")
 

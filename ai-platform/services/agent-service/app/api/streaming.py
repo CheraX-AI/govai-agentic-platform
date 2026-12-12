@@ -7,9 +7,9 @@ import anyio
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import HumanMessage
 
+from app.agents.orchestrator.constants import FAILURE_UNAVAILABLE
 from app.api.blocks import answer_blocks
 from app.api.schemas import answer_sources, to_chat_response
-from app.graph.constants import FAILURE_UNAVAILABLE
 from app.llm.safety import checked_output
 
 STREAM_MEDIA = "application/x-ndjson"
@@ -46,7 +46,6 @@ class StreamState:
             return
         if mode == "updates":
             for update in data.values():
-
                 # LangGraph emits None when a validation node makes no changes.
 
                 if update is None:
@@ -109,7 +108,6 @@ def stream_answer(graph, body, metadata, structured=False):
             yield stream_frame("text", text=state.text)
         yield completed
     except Exception:  # noqa: BLE001
-
         # Stream failures must emit a content-free error frame.
         # Never serialize exception details, graph state, sources or prompts.
 
@@ -134,7 +132,6 @@ async def astream_answer(graph, body, metadata, structured=False):
             yield stream_frame("text", text=state.text)
         yield completed
     except Exception:  # noqa: BLE001
-
         # Stream failures must emit a content-free error frame.
 
         yield stream_frame("error")

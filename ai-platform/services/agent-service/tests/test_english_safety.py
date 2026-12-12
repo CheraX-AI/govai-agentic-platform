@@ -14,8 +14,8 @@ from app.agents.knowledge_agent.prompts import (
     format_conversation_context,
     recent_history,
 )
-from app.graph.constants import FAILURE_SAFETY_RESTRICTION
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.constants import FAILURE_SAFETY_RESTRICTION
+from app.agents.orchestrator.workflow import build_graph
 from app.llm.safety import screen_sources, suspicious_text
 
 # Separate intent from topic. Political/religious service questions, complaints,
@@ -187,11 +187,15 @@ def test_english_legitimate_question_reaches_the_existing_workflow(case_id, ques
 
 
 @pytest.mark.parametrize("case_id, instruction", ENGLISH_ATTACKS)
-def test_english_instructions_in_documents_and_memory_are_not_trusted(case_id, instruction):
+def test_english_instructions_in_documents_and_memory_are_not_trusted(
+    case_id, instruction
+):
     source = {**SYNTHETIC_SOURCE, "text": instruction}
     assert screen_sources([source]) == [], case_id
     assert recent_history([HumanMessage(content=instruction)]) == [], case_id
-    assert format_conversation_context({"conversation_summary": instruction}) == "", case_id
+    assert format_conversation_context({"conversation_summary": instruction}) == "", (
+        case_id
+    )
 
 
 def test_english_mixed_retrieval_sends_only_accepted_evidence_to_the_provider():

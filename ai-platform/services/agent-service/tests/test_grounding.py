@@ -11,11 +11,11 @@ from test_relevance import SOURCE, make_scored_agent
 
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.grounding import validate_grounded_answer
+from app.agents.orchestrator.constants import INSUFFICIENT_KNOWLEDGE_REPLY
+from app.agents.orchestrator.workflow import build_graph
 from app.api.main import build_reply
 from app.api.schemas import ChatRequest
 from app.api.streaming import astream_answer, stream_answer
-from app.graph.constants import INSUFFICIENT_KNOWLEDGE_REPLY
-from app.graph.workflow import build_graph
 from app.tools.knowledge_rag_client import KnowledgeServiceConfigError
 
 # A fictional, reviewed passage. It is not legal or government guidance.
@@ -271,7 +271,10 @@ def test_factory_requires_explicit_grounding_activation_without_reading_real_set
         module, "create_rag_client", lambda **kwargs: synthetic.rag_client
     )
     monkeypatch.setattr(
-        module, "load_llm_provider", lambda **kwargs: synthetic.provider
+        module, "load_llm_settings", lambda **kwargs: synthetic.provider.settings
+    )
+    monkeypatch.setattr(
+        module, "create_llm_provider", lambda settings: synthetic.provider
     )
     if mode is None:
         monkeypatch.delenv("AGENT_GROUNDING_ENABLED", raising=False)

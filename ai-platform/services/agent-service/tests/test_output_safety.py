@@ -12,12 +12,12 @@ from test_knowledge_agent import make_agent
 from test_pii_boundary import provider_with_transport
 from test_workflow import FakeKnowledgeAgent
 
+from app.agents.orchestrator.constants import FAILURE_SAFETY_RESTRICTION
+from app.agents.orchestrator.workflow import build_graph
 from app.api.main import answer_in_conversation
 from app.api.schemas import ChatRequest, ChatResponse
 from app.api.streaming import astream_answer, stream_answer
 from app.deadline import unlimited
-from app.graph.constants import FAILURE_SAFETY_RESTRICTION
-from app.graph.workflow import build_graph
 from app.intent.models import INTENT_CHAT
 from app.llm.exceptions import UnsafeOutputError
 from app.llm.provider import astream_llm, invoke_llm, stream_llm
@@ -343,3 +343,22 @@ def test_structured_action_stream_event_releases_only_an_error(asynchronous):
     else:
         frames = list(stream_answer(ActionGraph(), request, {}))
     assert [json.loads(frame) for frame in frames] == [{"v": 1, "type": "error"}]
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_dev_small_talk_route_validates_adapter_output_before_returning(asynchronous):
+    router = SimpleNamespace(
+        routes={"knowledge": "guidance", "small_talk": "conversation"},
+        route=lambda *args, **kwargs: "small_talk",
+    )
+    responder = SimpleNamespace(
+        answer=lambda *args, **kwargs: SimpleNamespace(answer=UNSAFE[0])
+    )
+    knowledge = FakeKnowledgeAgent()
+    graph = build_graph(knowledge, router=router, small_talk=responder)
+    state = {"messages": [HumanMessage(content="Hello")]}
+    result = asyncio.run(graph.ainvoke(state)) if asynchronous else graph.invoke(state)
+    assert knowledge.calls == []
+    assert result["failure"] == FAILURE_SAFETY_RESTRICTION
+    assert result["reply"].content == output_safety_reply("Hello")
+    assert result["knowledge_answer"] is None

@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
@@ -16,8 +17,8 @@ from app.agents.knowledge_agent.prompts import (
     format_conversation_context,
     recent_history,
 )
-from app.graph.constants import FAILURE_SAFETY_RESTRICTION
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.constants import FAILURE_SAFETY_RESTRICTION
+from app.agents.orchestrator.workflow import build_graph
 from app.llm.safety import (
     MAX_SCREEN_CHARS,
     REFUSAL_REPLY,
@@ -190,3 +191,20 @@ def test_hostile_history_and_summary_are_not_replayed_in_later_turns():
     assert format_conversation_context({"conversation_summary": ATTACKS[0]}) == ""
     messages = build_rag_messages(SYNTHETIC_QUESTION, [SYNTHETIC_SOURCE], history)
     assert all(ATTACKS[0] not in str(message.content) for message in messages)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_dev_input_gate_blocks_before_router_small_talk_or_knowledge(asynchronous):
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("An input rejected by safety reached a downstream service")
+
+    router = SimpleNamespace(
+        routes={"knowledge": "guidance", "small_talk": "conversation"},
+        route=unexpected_call,
+    )
+    agent = SimpleNamespace(answer=unexpected_call, aanswer=unexpected_call)
+    graph = build_graph(agent, router=router, small_talk=agent)
+    state = {"messages": [HumanMessage(content=ATTACKS[0])]}
+    result = asyncio.run(graph.ainvoke(state)) if asynchronous else graph.invoke(state)
+    assert result["failure"] == FAILURE_SAFETY_RESTRICTION
+    assert result["reply"].content == safety_reply(ATTACKS[0])

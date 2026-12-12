@@ -1,19 +1,33 @@
 # agent-service
 
-LangGraph agents for GovAI. Clients talk only to the agents; the Knowledge Agent
-answers questions from the government documents in the knowledge service (RAG),
-which it reaches through the knowledge service's internal retrieval API.
+LangGraph agents for GovAI. Clients talk only to the agents. The Orchestrator
+(`app/agents/orchestrator`) validates each message, routes it to an agent, and keeps the
+conversation memory. The Knowledge Agent answers questions from the government
+documents in the knowledge service (RAG), through its internal retrieval API.
 
 ```text
 core-service (Go) ── POST /api/v1/chat ──► app/api (FastAPI)
 Client (Chainlit chat, LangGraph Studio)         │
-   └─► graph: intent node ◄──────────────────────┘
-         ├─ chat or unclear message ─► short reply or clarifying question (no RAG)
-         └─ service request ─► knowledge_agent node ─► KnowledgeAgent
+   └─► Orchestrator graph ◄──────────────────────┘
+         input_validation ─► input_safety ─► router
+           ├─ knowledge ─► [context_update] ─► KnowledgeAgent
+           └─ small_talk ─► SmallTalkResponder
+         then response_validation ─► [summarize] ─► [remember]
+         KnowledgeAgent
+         ├─ search query from the context step, else the follow-up rewritten to stand alone
          ├─ KnowledgeRagClient ── POST /api/v1/retrieve ──► knowledge-service (RAG)
          ├─ RAG prompt with the numbered chunks
-         └─ Azure OpenAI chat model ─► answer (sources are not shown)
+         └─ Masked Azure OpenAI call ─► validated answer
 ```
+
+All model paths use the same external-provider privacy boundary. The optional
+grounding mode retains server-built citations; the default legacy mode removes
+model-written document-number markers. Model text is buffered until validation
+before it is released through the streaming API.
+
+A new agent (e.g. Application or Booking) adds a route in `orchestrator/constants.py`,
+its description in `orchestrator/prompts.py`, and its node in `build_graph()`. It answers
+through `answer(question, request_id=None, history=())`, like the Knowledge Agent.
 
 ## Folder structure
 
@@ -27,9 +41,6 @@ agent-service/
 │   │   ├── responses.py            # Fixed error responses and request IDs
 │   │   ├── auth.py                 # Service token check (constant time) and X-GovAI-Citizen
 │   │   └── config.py               # AGENT_API_AUTH_MODE and AGENT_API_TOKEN read from .env
-│   ├── graph/
-│   │   ├── constants.py            # Node names, citizen replies, and failure codes
-│   │   └── workflow.py             # AgentState, IntentNode, ContextUpdateNode, KnowledgeAgentNode, SummarizeNode, RememberNode, build_graph(), create_graph()
 │   ├── intent/
 │   │   ├── models.py               # IntentDecision: chat, clarify or service_request, and the checks on its reply
 │   │   └── router.py               # IntentRouter: one small LLM call per message for the intent, and the reply for chat or clarify
@@ -39,41 +50,42 @@ agent-service/
 │   │   └── summarizer.py           # Summarizer: folds older turns into the conversation summary, five at a time
 │   ├── conversations/
 │   │   ├── models.py               # Conversation, turn and start types; not-found and busy errors
-│   │   ├── citations.py            # Encrypted snapshot shape and historical reference labels
 │   │   ├── rules.py                # Turn rules: busy, reopen, replay, title
 │   │   ├── service.py              # ConversationService: start/finish turns, keep memory in step, history, delete
-│   │   ├── retention.py            # Owner-run retention and legacy checkpoint cleanup
 │   │   └── store.py                # ConversationStore: PostgreSQL (long-term memory)
 │   ├── memory/
 │   │   ├── config.py               # AGENT_MEMORY_* settings read from .env (memory off when the URL is blank)
 │   │   ├── checkpointer.py         # open_checkpointer(): LangGraph AsyncPostgresSaver (short-term memory)
 │   │   ├── encryption.py           # Key ring: AES-256-GCM with key IDs, for turns and checkpoints
-│   │   ├── privacy.py              # Masked checkpoints and bounded ownership metadata
 │   │   ├── errors.py               # MemoryUnavailableError, MemoryDataError
-│   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize
+│   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize; recent history for prompts
 │   ├── agents/
+│   │   ├── orchestrator/           # The Orchestrator: validation, routing, memory
+│   │   │   ├── constants.py        # Node names, routes, citizen replies, and failure codes
+│   │   │   ├── state.py            # AgentState: the conversation state every node shares
+│   │   │   ├── nodes.py            # InputValidationNode, AgentNode (runs any agent), KnowledgeAgentNode, RememberNode
+│   │   │   ├── memory_nodes.py     # IntentNode, ContextUpdateNode, SummarizeNode
+│   │   │   ├── router.py           # Router: picks the agent for each message (falls back to knowledge)
+│   │   │   ├── small_talk.py       # SmallTalkResponder: greetings, questions about GovAI, redirects
+│   │   │   ├── prompts.py          # Router and small-talk prompts
+│   │   │   └── workflow.py         # build_graph(), create_agents(), create_graph()
+│   │   ├── validation.py           # clean_question: question limits and citizen replies (shared)
 │   │   └── knowledge_agent/
-│   │       ├── agent.py            # KnowledgeAgent: retrieve, generate and validate the answer
-│   │       ├── relevance.py        # Recheck a calibrated distance and evidence metadata
-│   │       ├── grounding.py        # Opt-in structured claims and server-built citations
+│   │       ├── agent.py            # KnowledgeAgent: rewrite, retrieve, prompt, LLM, remove [n] markers
+│   │       ├── rewrite.py          # Rewrites a follow-up into a standalone search query
 │   │       ├── schemas.py          # KnowledgeSource, ServiceScope, KnowledgeAnswer
 │   │       ├── prompts.py          # Builds the chat messages from SYSTEM_PROMPT, the documents and the chat; LangSmith run config
-│   │       ├── system_prompt.py    # SYSTEM_PROMPT: the only instruction that shapes the chat reply
-│   │       └── validation.py       # clean_question: question limits and citizen replies
+│   │       └── answer_prompt.py    # SYSTEM_PROMPT for the answer step: grounded answers from the knowledge base only
 │   ├── tools/
 │   │   └── knowledge_rag_client.py # KnowledgeRagClient for the knowledge-service retrieval API
 │   └── llm/
 │       ├── config.py               # Azure OpenAI chat model settings read from .env
 │       ├── exceptions.py           # LLM errors and safe error summaries
-│       ├── privacy.py              # Mask external model messages and metadata
-│       ├── provider.py             # Model client, calls and safe error classification
-│       └── safety.py               # Bounded English screening and fixed safety replies
+│       ├── provider.py             # LLMProvider: create the Azure OpenAI client, invoke it, classify errors
+│       └── tracing.py              # LangSmith run config for any agent's LLM call
 ├── scripts/
 │   ├── chat_ui.py                  # Chainlit chat with the agent graph
-│   ├── evaluate_retrieval.py       # Evaluate saved retrieval scores without network calls
 │   ├── check_llm.py                # Sends one synthetic question to the configured model
-│   ├── check_privacy_postgres.py    # Isolated local PostgreSQL privacy regression checks
-│   ├── prune_memory.py             # Bounded retention; dry run unless --apply is supplied
 │   ├── create_memory_database.sql  # One-time: memory database and its two logins
 │   ├── memory_tables.sql           # Conversation tables, status trigger, runtime grants (also on checkpoints)
 │   ├── setup_memory_tables.py      # Creates the checkpoint tables, then applies memory_tables.sql (owner login)
@@ -229,13 +241,15 @@ Add these to `agent-service/.env` (all required, no defaults):
 
    Or run everything in Docker, see [Run with Docker](#run-with-docker).
 
-Studio and Chainlit are development tools for synthetic data only. Citizen API
-requests disable external tracing; see the GA-219 section in `ai-platform/README.md`.
+Every question is one LangSmith trace: the graph run, the `router_route` call, then
+either `small_talk_answer`, or `knowledge_agent_rewrite` (follow-ups without a context query only),
+the `knowledge_rag_retrieve` retriever step (the chunks used), and the
+`knowledge_agent_answer` Azure OpenAI call.
 
 ### Use in code
 
 ```python
-from app.graph.workflow import create_graph
+from app.agents.orchestrator.workflow import create_graph
 from langchain_core.messages import HumanMessage
 
 graph = create_graph()
@@ -244,7 +258,8 @@ result = graph.invoke(
     {"run_name": "govai_chat", "metadata": {"request_id": request_id}},
 )
 reply = result["messages"][-1].content          # the answer text
-answer = result["knowledge_answer"]            # answer, scope, prompt_version (None on failure)
+answer = result["knowledge_answer"]            # answer, scope, prompt_version (None on failure or small talk)
+route = result["route"]                         # "knowledge" or "small_talk" (None when the message was invalid)
 ```
 
 ### Errors
@@ -253,14 +268,16 @@ The graph never shows internal errors. The details are logged with the request I
 
 | Situation | Reply |
 | --- | --- |
-| A greeting, thanks or small talk (e.g. "Hi", "Ayubowan", "ස්තූතියි", "நன்றி") | The intent node's short reply in the same language; no documents and no answer call |
-| A request too vague to tell what the citizen wants, e.g. "I need help" | The intent node asks one clarifying question; no documents |
+| Greeting, thanks, a question about GovAI, or an unrelated request | The router sends it to small talk: a short reply, no documents |
 | Documents found | The answer, without naming the documents |
-| A government service the documents do not cover | The model says GovAI has no official information on it yet and points to the relevant authority; it never answers from its own knowledge |
-| Not about government services | The model declines and redirects to government services, following `SYSTEM_PROMPT` |
+| A government service the documents do not cover | The Knowledge Agent says GovAI has no official information on it yet and points to the relevant authority; it never answers from its own knowledge |
+| No matching documents | The Knowledge Agent says it could not find the information, following `SYSTEM_PROMPT` |
+| Router fails or replies with an unknown route | The message goes to the Knowledge Agent |
+| Query rewrite fails | The citizen's own words are searched |
+| Small-talk model call fails | The same "temporarily unavailable" message as below |
 | Knowledge service down or timed out (`KnowledgeServiceUnavailableError`) | "The GovAI assistant is temporarily unavailable. Please try again in a few moments." |
 | Azure OpenAI failed (`LLMError` subclasses) | The same message |
-| Empty or too long question | A reply that says how to ask (the knowledge service is not called) |
+| Empty or too long question | A reply that says how to ask (no router, agent or knowledge service call) |
 | A message under 3 characters, e.g. "hi" or "ok" | Not searched; the model answers it without documents |
 | Missing setting | `create_graph()` stops with a message naming the variable |
 
@@ -374,7 +391,7 @@ request ID and outcome, never the question, answer, token or citizen.
 | `AGENT_API_AUTH_MODE` | `bearer` (normal) or `none` (local test only: only callers on this machine are accepted, so it never works from Docker) |
 | `AGENT_API_TOKEN` | 32+ printable ASCII characters; the same value as core-service's `KNOWLEDGE_AGENT_BEARER_TOKEN` |
 | `AGENT_REQUEST_DEADLINE_SECONDS` | 5-30, default 25: keep it below core-service's `KNOWLEDGE_AGENT_TIMEOUT` |
-| `LANGSMITH_ALLOW_CONTENT` | Legacy synthetic-development setting; it does not override citizen API tracing suppression |
+| `LANGSMITH_ALLOW_CONTENT` | `true` only for synthetic test questions: the API refuses to start with tracing on unless both `LANGSMITH_HIDE_*` are `true` or this is set |
 | `AGENT_MEMORY_*` | Conversations and memory, see "Conversations and memory" |
 
 Make a token with `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
@@ -460,18 +477,18 @@ Both stores are tables in the PostgreSQL database `govai_agent`.
   bounded and no turn is lost: later turns summarize them, one batch per turn. The Knowledge Agent
   gets the summary in its system message, as data. A new topic keeps the summary.
 - **Future work.** Summarizing asynchronously, after the reply, so the citizen never waits for it.
-- **Intent.** Every message first goes to the intent node: one small LLM call with the same
+- **Intent (optional).** When `build_graph()` gets an `intent_router`, every valid message first goes to the intent node, before the router (the API does not pass one: the router and small talk answer chat): one small LLM call with the same
   `LLM_MODEL`, its own client (150 output tokens, a 3-second timeout, no retry) and a compact
   prompt (version `intent-v1`). It gets the context's service and intent, the previous question
   and the last 300 characters of the previous reply (emails and long digit runs removed), and the
   newest message. `chat` (greetings, thanks, "who are you") gets a short natural reply and
   `clarify` (it cannot tell what the citizen wants) gets one clarifying question; both skip the
   context call, the search and the answer call, and are saved as answered turns, with the context
-  left as it was. `service_request`, including follow-ups, goes to the workflow below unchanged.
+  left as it was. `service_request`, including follow-ups, goes on to the router unchanged.
   The node never states service facts: a reply over 400 characters or holding a number or a link
   is rejected, and the message goes to the workflow instead, whose answers come from the documents.
   A failed or invalid call, less than 12 seconds left, or an empty or too long message also goes
-  to the workflow. Logs and traces get only the intent label. Without memory the node still runs.
+  to the router. Logs and traces get only the intent label. Without memory the node still runs.
 - **Conversation context.** Before each answer a small LLM call (only the previous context, the
   citizen's previous question (at most 200 characters, emails and long digit runs removed) and the
   newest message, never the chat) updates the active service, the intent and up to 6 task details;
@@ -619,20 +636,23 @@ Then open http://127.0.0.1:8502 for the chat, or LangGraph Studio at
 
 ## Prompt templates
 
-The Knowledge Agent prompts are in `app/agents/knowledge_agent/prompts.py`.
+Each agent keeps its own prompts. The Orchestrator's router and small-talk prompts
+(GovAI persona, greetings, off-topic redirects) are in `app/agents/orchestrator/prompts.py`.
+The Knowledge Agent prompts are in `app/agents/knowledge_agent/`:
 
 | Name | Purpose |
 | --- | --- |
-| `PROMPT_VERSION` | `v8`; change it whenever a prompt's wording changes |
-| `SYSTEM_PROMPT` | The agent's whole behaviour, in `system_prompt.py` |
+| `PROMPT_VERSION` | `v11`, in `prompts.py`; change it whenever the answer prompt's wording changes |
+| `SYSTEM_PROMPT` | Grounding rules only, in `answer_prompt.py`: knowledge base as sole source, history only to resolve references, no sources named. The Knowledge Agent always answers at temperature 0.1 (`KNOWLEDGE_TEMPERATURE` in `agent.py`), whatever `LLM_TEMPERATURE` says |
+| `REWRITE_PROMPT` | Turns a follow-up into a standalone search query, in `rewrite.py` (`REWRITE_PROMPT_VERSION`) |
 | `AVAILABLE_DOCUMENTS_SCOPE` | The default scope: every published document in the knowledge service |
 | `build_rag_messages(question, sources, history)` | System message (`SYSTEM_PROMPT` + knowledge base), the earlier chat, then the question |
 | `format_context(sources)` | Numbers the documents and wraps their text in `<document>` tags |
 | `build_trace_config(service_scope)` | LangSmith run name, tags, and metadata for a Knowledge Agent call |
 
-`clean_question(question)` is in `validation.py`: it normalises whitespace and checks the question is not empty and at most 1000 characters, raising `InvalidQuestionError` with a reply for the citizen. `build_rag_messages` calls it too.
+`clean_question(question)` is in `app/agents/validation.py`: it normalises whitespace and checks the question is not empty and at most 1000 characters, raising `InvalidQuestionError` with a reply for the citizen. `build_rag_messages` calls it too.
 
-`SYSTEM_PROMPT` is the only instruction that shapes the chat reply: edit `system_prompt.py` to change how the agent behaves.
+`SYSTEM_PROMPT` shapes the Knowledge Agent's answer: edit `answer_prompt.py` to change how it answers.
 
 The question and document text are inserted as values, so braces or instructions
 inside them are never treated as template code. A `<document>` tag inside a chunk is
@@ -708,6 +728,62 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
   approval to process citizen data through them.
 - Set the hide variables to `false` only when testing with synthetic questions.
 - Tests never send traces: `tests/conftest.py` turns tracing off for every test run.
+
+## Privacy boundary for the planned extraction workflow
+
+The current provider remains Azure OpenAI. This branch masks external chat and
+embedding payloads; it does not yet provide a local OCR or application-filling
+model adapter. No runtime setting enables original personal values for AI calls.
+The Dev orchestrator has been integrated in this working branch. Its router,
+small-talk and follow-up rewrite paths share the masked provider and sanitized
+history boundary. This does not establish a merge or deployment on Dev.
+
+### Prepared behavior and regression coverage
+
+`tests/test_pii_boundary.py` intercepts actual outgoing SDK request bodies. Tests
+cover non-streaming, synchronous streaming and asynchronous streaming. The router, small-talk and rewrite calls are tested against actual serialized
+SDK requests using multilingual synthetic fixtures. A prompt
+or metadata claim such as `provider_location=local`, `masking_enabled=false` or
+`allow_personal_data=true` cannot bypass the external-provider masking boundary.
+These names are adversarial test inputs, not supported configuration settings.
+The original source messages and fields remain unchanged by outbound masking.
+Images continue to be rejected before any provider request, in all three modes,
+until a separate document-processing boundary is implemented.
+
+Run from `ai-platform/services/agent-service`:
+
+```powershell
+python -m pytest tests/test_pii_boundary.py tests/test_data_privacy.py -q
+```
+
+### Integration contract pending local-server details
+
+The agreed initial document scope is English. Start Member 3's extraction work
+with local Tesseract and PDF text extraction; an LLM fallback depends on measured
+results. Original documents and candidate fields belong in that authorized
+workflow, not in ordinary chat, vector-search collections or model diagnostics.
+
+| Boundary | Planned handling |
+| --- | --- |
+| Private upload | Validate type, size and ownership; retain original files privately. |
+| Local extraction | Read original input inside the approved worker; return validated candidates and source references. |
+| Citizen review | Only the authenticated owner can correct and confirm candidate values. |
+| Draft filling | Read only permitted, confirmed profile fields through backend-authorized tools; save a draft for review. |
+| External AI | Continue masking unnecessary personal values; never fall back from an original-data local request to an external model. |
+| Storage and telemetry | Keep encryption, owner isolation, redacted errors/logs and restricted tracing independent of model location. |
+
+There is no reversible placeholder map. A later authorized operation obtains
+original values from the private document or protected confirmed profile; it must
+not try to reconstruct them from masked chat or checkpoint history. A private IP,
+a hostname containing `local`, a request header or an LLM-produced flag does not
+establish permission by itself.
+
+Before enabling an original-data local model call, agree the model server and API,
+approved endpoint, task-specific input/output contract, authenticated owner/tool
+context, logging/trace behavior and network restrictions. Verify the actual
+outgoing payload with synthetic data, including retries, redirects, error paths
+and refusal to fall back externally. No endpoint or local-model protocol is
+guessed here, and no external-provider privacy check is relaxed by this preparation.
 
 ## Tests
 

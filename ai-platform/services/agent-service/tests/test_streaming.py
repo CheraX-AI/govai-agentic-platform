@@ -10,11 +10,11 @@ from langchain_core.messages import AIMessage
 
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
+from app.agents.orchestrator.workflow import build_graph
 from app.api.config import AgentAPISettings
 from app.api.main import CHAT_PATH, create_app
 from app.api.schemas import ChatRequest
 from app.api.streaming import STREAM_MEDIA, stream_answer
-from app.graph.workflow import build_graph
 from app.llm.provider import stream_llm
 
 AUTH = {
@@ -165,7 +165,7 @@ def test_provider_stream_closes_and_bounds():
 
 
 def test_invalid_question_retains_existing_advice_response():
-    from app.agents.knowledge_agent.validation import InvalidQuestionError
+    from app.agents.validation import InvalidQuestionError
 
     class Agent:
         def answer(

@@ -1,4 +1,5 @@
-"""Live tests: conversations and short-term memory (LangGraph checkpoints) in the real PostgreSQL database.
+"""Live tests: conversations and short-term memory (LangGraph checkpoints) in the real PostgreSQL
+database.
 
 Skipped unless agent-service/.env (or the environment) has the AGENT_MEMORY_* settings and
 the database is set up (README, Conversations and memory). Each Worker is one API process
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 from psycopg import errors as database_errors
 
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
+from app.agents.orchestrator.workflow import build_graph
 from app.api.config import AgentAPISettings
 from app.api.conversations import CONVERSATIONS_PATH
 from app.api.main import CHAT_PATH, create_app
@@ -27,7 +29,6 @@ from app.conversations.models import (
 )
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
-from app.graph.workflow import build_graph
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import MemoryConfigError, load_memory_settings
 from app.memory.encryption import (
@@ -44,6 +45,7 @@ CHECKPOINT_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
 
 # Fakes
 
+
 class RecordingKnowledgeAgent:
     """Answers every question, optionally slowly, and records the history it was given."""
 
@@ -53,19 +55,33 @@ class RecordingKnowledgeAgent:
         self.histories = []
         self.lock = threading.Lock()
 
-    def answer(self, question, request_id=None, history=(), context=None, deadline=None, search_query=None):
+    def answer(
+        self,
+        question,
+        request_id=None,
+        history=(),
+        context=None,
+        deadline=None,
+        search_query=None,
+    ):
 
         time.sleep(self.delay_seconds)
         with self.lock:
             self.histories.append([message.content for message in history])
 
-        answer = KnowledgeAnswer(answer=f"Answer to: {question}", scope="govai_documents", prompt_version="v2")
+        answer = KnowledgeAnswer(
+            answer=f"Answer to: {question}",
+            scope="govai_documents",
+            prompt_version="v2",
+        )
 
         return answer
 
 
 class Worker:
-    """One API process: its own store pool, checkpointer pool and event loop, as uvicorn builds them."""
+    """One API process: its own store pool, checkpointer pool and event loop, as uvicorn builds
+    them.
+    """
 
     def __init__(self, settings, agent):
 
@@ -97,13 +113,16 @@ class Worker:
     def delete(self, citizen, conversation_id):
 
         headers = {"Authorization": f"Bearer {TEST_TOKEN}", "X-GovAI-Citizen": citizen}
-        response = self.client.delete(f"{CONVERSATIONS_PATH}/{conversation_id}", headers=headers)
+        response = self.client.delete(
+            f"{CONVERSATIONS_PATH}/{conversation_id}", headers=headers
+        )
 
         return response
 
     def close(self):
 
         # The API's shutdown closes the store; the test closes the checkpointer it opened
+
         if not self.closed:
             self.closed = True
             self.client.__exit__(None, None, None)
@@ -113,6 +132,7 @@ class Worker:
 def open_conversations(settings):
 
     # The store and the checkpointer, as the API's startup opens them
+
     ring = build_key_ring(settings)
     store = open_conversation_store(settings, ring)
     try:
@@ -121,17 +141,25 @@ def open_conversations(settings):
         store.close()
         raise
 
-    service = ConversationService(store, checkpointer, settings.max_turns, settings.in_flight_seconds, settings.replay_seconds)
+    service = ConversationService(
+        store,
+        checkpointer,
+        settings.max_turns,
+        settings.in_flight_seconds,
+        settings.replay_seconds,
+    )
 
     return service
 
 
 # Fixtures
 
+
 @pytest.fixture(scope="module")
 def settings():
 
     # The memory settings must be in .env
+
     try:
         loaded = load_memory_settings()
     except MemoryConfigError as error:
@@ -147,11 +175,14 @@ def settings():
 def open_worker(settings):
 
     # Opens workers on demand and closes every one after the test
+
     opened = []
 
     def open_one(agent=None):
         try:
-            worker = Worker(settings, agent if agent is not None else RecordingKnowledgeAgent())
+            worker = Worker(
+                settings, agent if agent is not None else RecordingKnowledgeAgent()
+            )
         except MemoryUnavailableError as error:
             pytest.skip(str(error))
         opened.append(worker)
@@ -179,6 +210,7 @@ def conversations(worker):
 def new_citizen(settings):
 
     # Fresh citizens; everything they created is deleted afterwards
+
     created = []
 
     def make():
@@ -217,7 +249,9 @@ def answered(conversations, citizen, question, conversation_id=None):
 def checkpoint_rows(store, table, conversation_id):
 
     with store.pool.connection() as connection:
-        rows = connection.execute(f"SELECT * FROM {table} WHERE thread_id = %s", (conversation_id,)).fetchall()
+        rows = connection.execute(
+            f"SELECT * FROM {table} WHERE thread_id = %s", (conversation_id,)
+        ).fetchall()
 
     return rows
 
@@ -225,25 +259,34 @@ def checkpoint_rows(store, table, conversation_id):
 def block_turn_reads(monkeypatch, store):
 
     # Proves an answer came from the checkpoint: reading the turns for a restore fails the test
+
     def fail(*args, **kwargs):
-        raise AssertionError("the turns must not be read while the checkpoint is current")
+        raise AssertionError(
+            "the turns must not be read while the checkpoint is current"
+        )
 
     monkeypatch.setattr(store, "recent_turns", fail)
 
 
 # PostgreSQL: the same turn rules as the fake store
 
+
 def test_context_is_sealed_with_the_answer_and_read_back(conversations, citizen):
 
     started = conversations.start(citizen, None, "Synthetic first question?")
-    conversations.complete(started, "Synthetic answer.", {"active_service": "synthetic service"})
+    conversations.complete(
+        started, "Synthetic answer.", {"active_service": "synthetic service"}
+    )
 
     with conversations.store.pool.connection() as connection:
         row = connection.execute(
-            "SELECT context_ciphertext FROM conversation_turns WHERE turn_id = %s", (started.turn_id,)
+            "SELECT context_ciphertext FROM conversation_turns WHERE turn_id = %s",
+            (started.turn_id,),
         ).fetchone()
 
-    assert conversations.store.latest_context(started.conversation_id) == {"active_service": "synthetic service"}
+    assert conversations.store.latest_context(started.conversation_id) == {
+        "active_service": "synthetic service"
+    }
     assert b"synthetic service" not in bytes(row["context_ciphertext"])
 
 
@@ -252,20 +295,34 @@ def test_app_ids_and_attempts_hold_in_the_real_database(conversations, citizen):
     conversation_id = str(uuid.uuid4())
     message_id = str(uuid.uuid4())
 
-    # The app's conversation ID is created, and a retry of the same message reopens the turn as attempt 2
-    first = conversations.start(citizen, conversation_id, "Synthetic first question?", message_id)
+    # The app's conversation ID is created, and a retry of the same message reopens the turn as
+    # attempt 2
+
+    first = conversations.start(
+        citizen, conversation_id, "Synthetic first question?", message_id
+    )
     conversations.fail(first)
-    retried = conversations.start(citizen, conversation_id, "Synthetic first question?", message_id)
+    retried = conversations.start(
+        citizen, conversation_id, "Synthetic first question?", message_id
+    )
 
     # The first attempt can no longer save; the retry can, and a later retry replays it
+
     with pytest.raises(MemoryUnavailableError):
-        conversations.store.complete_turn(conversation_id, first.turn_id, "Late answer.", None, first.attempt)
+        conversations.store.complete_turn(
+            conversation_id, first.turn_id, "Late answer.", None, first.attempt
+        )
     conversations.complete(retried, "Synthetic answer.")
-    replayed = conversations.start(citizen, conversation_id, "Synthetic first question?", message_id)
+    replayed = conversations.start(
+        citizen, conversation_id, "Synthetic first question?", message_id
+    )
 
     # Another citizen cannot take the ID over
+
     with pytest.raises(ConversationNotFoundError):
-        conversations.start(f"{citizen}-other", conversation_id, "Their question?", str(uuid.uuid4()))
+        conversations.start(
+            f"{citizen}-other", conversation_id, "Their question?", str(uuid.uuid4())
+        )
 
     assert first.created and retried.attempt == 2
     assert replayed.replayed_answer == "Synthetic answer."
@@ -280,9 +337,13 @@ def test_turn_rules_hold_in_the_real_database(conversations, citizen):
         conversations.start(citizen, conversation_id, "Synthetic first question?")
 
     conversations.fail(started)
-    reopened = conversations.start(citizen, conversation_id, "Synthetic first question?")
+    reopened = conversations.start(
+        citizen, conversation_id, "Synthetic first question?"
+    )
     conversations.complete(reopened, "Synthetic answer.")
-    replayed = conversations.start(citizen, conversation_id, "Synthetic first question?")
+    replayed = conversations.start(
+        citizen, conversation_id, "Synthetic first question?"
+    )
 
     assert reopened.kind == START_REOPEN
     assert reopened.turn_id == started.turn_id
@@ -317,6 +378,7 @@ def test_recent_turns_after_a_summarized_turn(conversations, citizen):
     unknown = conversations.store.recent_turns(conversation_id, 10, str(uuid.uuid4()))
 
     # Only the turns after the summarized one; an unknown turn counts as none, so nothing is lost
+
     assert [turn.question for turn in after] == ["Q3?", "Q4?"]
     assert after[0].turn_id != started.turn_id
     assert [turn.question for turn in unknown] == ["Q1?", "Q2?", "Q3?", "Q4?"]
@@ -337,7 +399,9 @@ def test_oldest_turns_after_the_summary_are_read_oldest_first(conversations, cit
     unknown = conversations.store.oldest_turns(conversation_id, 10, str(uuid.uuid4()))
     grouped = conversations.unsummarized_turns(conversation_id, started.turn_id, 2)
 
-    # The oldest answered turns after the cursor; the limit keeps the oldest, and failed turns are skipped
+    # The oldest answered turns after the cursor; the limit keeps the oldest, and failed turns are
+    # skipped
+
     assert [turn.question for turn in after] == ["Q3?", "Q4?"]
     assert [turn.question for turn in from_start] == ["Q1?", "Q2?", "Q3?"]
     assert [turn.question for turn in unknown] == ["Q1?", "Q2?", "Q3?", "Q4?", "Q5?"]
@@ -359,7 +423,10 @@ def test_list_shows_only_conversations_with_an_answer(conversations, citizen):
     assert conversations.store.owns(citizen, pending.conversation_id)
 
     # A retry that is answered makes the conversation appear
-    retried = conversations.start(citizen, ghost.conversation_id, "Synthetic failed question?")
+
+    retried = conversations.start(
+        citizen, ghost.conversation_id, "Synthetic failed question?"
+    )
     conversations.complete(retried, "Synthetic answer.")
     listed, _ = conversations.conversations(citizen, 0, 20)
 
@@ -372,13 +439,21 @@ def test_rows_hold_ciphertext_only(conversations, citizen):
 
     with conversations.store.pool.connection() as connection:
         turn = connection.execute(
-            "SELECT question_ciphertext, answer_ciphertext, status FROM conversation_turns WHERE conversation_id = %s",
+            "SELECT question_ciphertext, answer_ciphertext, status "
+            "FROM conversation_turns WHERE conversation_id = %s",
             (conversation_id,),
         ).fetchone()
-        title = connection.execute("SELECT title_ciphertext FROM conversations WHERE id = %s", (conversation_id,)).fetchone()
+        title = connection.execute(
+            "SELECT title_ciphertext FROM conversations WHERE id = %s",
+            (conversation_id,),
+        ).fetchone()
 
     assert turn["status"] == COMPLETED
-    for value in (turn["question_ciphertext"], turn["answer_ciphertext"], title["title_ciphertext"]):
+    for value in (
+        turn["question_ciphertext"],
+        turn["answer_ciphertext"],
+        title["title_ciphertext"],
+    ):
         assert b"Synthetic secret" not in bytes(value)
 
 
@@ -408,6 +483,7 @@ def test_runtime_login_cannot_change_the_checkpoint_schema(conversations):
 
 # Short-term memory across requests
 
+
 def test_follow_ups_remember_the_conversation(worker, citizen, monkeypatch):
 
     first = worker.ask(citizen, "Synthetic first question?")
@@ -428,7 +504,9 @@ def test_follow_ups_remember_the_conversation(worker, citizen, monkeypatch):
 
 def test_memory_keeps_the_last_turns_in_one_checkpoint(worker, citizen, settings):
 
-    conversation_id = worker.ask(citizen, "Synthetic question 0?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic question 0?").json()[
+        "conversation_id"
+    ]
     for number in range(1, settings.max_turns + 2):
         worker.ask(citizen, f"Synthetic question {number}?", conversation_id)
 
@@ -442,7 +520,9 @@ def test_memory_survives_an_api_restart(open_worker, citizen, monkeypatch):
 
     agent = RecordingKnowledgeAgent()
     first_run = open_worker(agent)
-    conversation_id = first_run.ask(citizen, "Synthetic first question?").json()["conversation_id"]
+    conversation_id = first_run.ask(citizen, "Synthetic first question?").json()[
+        "conversation_id"
+    ]
     first_run.close()
 
     restarted = open_worker(agent)
@@ -450,26 +530,37 @@ def test_memory_survives_an_api_restart(open_worker, citizen, monkeypatch):
     response = restarted.ask(citizen, "Synthetic follow-up?", conversation_id)
 
     assert response.status_code == 200
-    assert agent.histories[-1] == ["Synthetic first question?", "Answer to: Synthetic first question?"]
+    assert agent.histories[-1] == [
+        "Synthetic first question?",
+        "Answer to: Synthetic first question?",
+    ]
 
 
 def test_lost_checkpoint_is_restored_from_the_turns(worker, citizen):
 
-    conversation_id = worker.ask(citizen, "Synthetic first question?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic first question?").json()[
+        "conversation_id"
+    ]
     worker.checkpointer.delete_thread(conversation_id)
 
     worker.ask(citizen, "Synthetic follow-up?", conversation_id)
 
-    assert worker.agent.histories[-1] == ["Synthetic first question?", "Answer to: Synthetic first question?"]
+    assert worker.agent.histories[-1] == [
+        "Synthetic first question?",
+        "Answer to: Synthetic first question?",
+    ]
 
 
 # Several workers and concurrent requests
+
 
 def test_two_workers_continue_one_conversation(open_worker, citizen, monkeypatch):
 
     agent = RecordingKnowledgeAgent()
     first, second = open_worker(agent), open_worker(agent)
-    conversation_id = first.ask(citizen, "Synthetic question A?").json()["conversation_id"]
+    conversation_id = first.ask(citizen, "Synthetic question A?").json()[
+        "conversation_id"
+    ]
     block_turn_reads(monkeypatch, first.store)
     block_turn_reads(monkeypatch, second.store)
 
@@ -493,8 +584,12 @@ def test_concurrent_conversations_on_two_workers_stay_apart(open_worker, new_cit
     def chat(index):
         worker = workers[index % 2]
         citizen = new_citizen()
-        conversation_id = worker.ask(citizen, f"Synthetic opening {index}?").json()["conversation_id"]
-        follow_up = workers[(index + 1) % 2].ask(citizen, f"Synthetic follow-up {index}?", conversation_id)
+        conversation_id = worker.ask(citizen, f"Synthetic opening {index}?").json()[
+            "conversation_id"
+        ]
+        follow_up = workers[(index + 1) % 2].ask(
+            citizen, f"Synthetic follow-up {index}?", conversation_id
+        )
         results[index] = follow_up
 
     threads = [threading.Thread(target=chat, args=(index,)) for index in range(6)]
@@ -508,6 +603,7 @@ def test_concurrent_conversations_on_two_workers_stay_apart(open_worker, new_cit
         assert response.status_code == 200
 
     # Each follow-up saw only its own conversation's opening and answer
+
     for history in agent.histories:
         assert len(history) in (0, 2)
         if history:
@@ -522,19 +618,27 @@ def test_same_question_twice_at_once_runs_once(open_worker, citizen):
     responses = []
 
     def ask(worker):
-        responses.append(worker.ask(citizen, "Synthetic same question?", conversation_id))
+        responses.append(
+            worker.ask(citizen, "Synthetic same question?", conversation_id)
+        )
 
-    threads = [threading.Thread(target=ask, args=(worker,)) for worker in (first, second)]
+    threads = [
+        threading.Thread(target=ask, args=(worker,)) for worker in (first, second)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=60)
 
     # The second gets 409 while the first runs, or the stored answer just after it
+
     statuses = sorted(response.status_code for response in responses)
     turns = first.store.recent_turns(conversation_id, 10)
     assert statuses in ([200, 409], [200, 200])
-    assert [turn.question for turn in turns] == ["Synthetic opening?", "Synthetic same question?"]
+    assert [turn.question for turn in turns] == [
+        "Synthetic opening?",
+        "Synthetic same question?",
+    ]
 
 
 def test_overlapping_questions_leave_no_turn_out_of_memory(open_worker, citizen):
@@ -544,9 +648,14 @@ def test_overlapping_questions_leave_no_turn_out_of_memory(open_worker, citizen)
     conversation_id = first.ask(citizen, "Synthetic opening?").json()["conversation_id"]
 
     # Two different questions at once, on two workers: both start from the same memory
+
     threads = [
-        threading.Thread(target=first.ask, args=(citizen, "Synthetic question X?", conversation_id)),
-        threading.Thread(target=second.ask, args=(citizen, "Synthetic question Y?", conversation_id)),
+        threading.Thread(
+            target=first.ask, args=(citizen, "Synthetic question X?", conversation_id)
+        ),
+        threading.Thread(
+            target=second.ask, args=(citizen, "Synthetic question Y?", conversation_id)
+        ),
     ]
     for thread in threads:
         thread.start()
@@ -556,6 +665,7 @@ def test_overlapping_questions_leave_no_turn_out_of_memory(open_worker, citizen)
     first.ask(citizen, "Synthetic last question?", conversation_id)
 
     # The newest checkpoint misses one of them, so the last question restores both from the turns
+
     history = agent.histories[-1]
     assert "Synthetic question X?" in history
     assert "Synthetic question Y?" in history
@@ -563,10 +673,13 @@ def test_overlapping_questions_leave_no_turn_out_of_memory(open_worker, citizen)
 
 # Isolation and deleting
 
+
 def test_another_citizen_gets_404_and_memory_is_untouched(worker, new_citizen):
 
     owner, other = new_citizen(), new_citizen()
-    conversation_id = worker.ask(owner, "Synthetic private question?").json()["conversation_id"]
+    conversation_id = worker.ask(owner, "Synthetic private question?").json()[
+        "conversation_id"
+    ]
     before = checkpoint_rows(worker.store, "checkpoints", conversation_id)
 
     asked = worker.ask(other, "Let me in?", conversation_id)
@@ -580,7 +693,9 @@ def test_another_citizen_gets_404_and_memory_is_untouched(worker, new_citizen):
 
 def test_delete_removes_the_turns_and_every_checkpoint_row(worker, citizen):
 
-    conversation_id = worker.ask(citizen, "Synthetic question?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic question?").json()[
+        "conversation_id"
+    ]
     worker.ask(citizen, "Synthetic follow-up?", conversation_id)
 
     response = worker.delete(citizen, conversation_id)
@@ -593,9 +708,12 @@ def test_delete_removes_the_turns_and_every_checkpoint_row(worker, citizen):
 
 # Encryption
 
+
 def test_checkpoint_tables_hold_ciphertext_only(worker, citizen, settings):
 
-    conversation_id = worker.ask(citizen, "Synthetic secret question?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic secret question?").json()[
+        "conversation_id"
+    ]
     worker.ask(citizen, "Synthetic secret follow-up?", conversation_id)
 
     checkpoints = checkpoint_rows(worker.store, "checkpoints", conversation_id)
@@ -608,15 +726,21 @@ def test_checkpoint_tables_hold_ciphertext_only(worker, citizen, settings):
         assert "Answer to" not in str(row)
 
     # Every stored value names the current key; "empty" marks a channel with no value
+
     for row in blobs + writes:
-        assert row["type"] == "empty" or row["type"].endswith(f"+{CIPHER_PREFIX}{settings.data_key_id}")
+        assert row["type"] == "empty" or row["type"].endswith(
+            f"+{CIPHER_PREFIX}{settings.data_key_id}"
+        )
 
 
 # Failures and recovery
 
+
 def test_unsaved_answer_is_503_and_never_remembered(worker, citizen, monkeypatch):
 
-    conversation_id = worker.ask(citizen, "Synthetic first question?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic first question?").json()[
+        "conversation_id"
+    ]
 
     def refuse(*args, **kwargs):
         raise MemoryUnavailableError("synthetic database error")
@@ -628,35 +752,51 @@ def test_unsaved_answer_is_503_and_never_remembered(worker, citizen, monkeypatch
     worker.ask(citizen, "Synthetic next question?", conversation_id)
 
     assert failed.status_code == 503
-    assert worker.agent.histories[-1] == ["Synthetic first question?", "Answer to: Synthetic first question?"]
+    assert worker.agent.histories[-1] == [
+        "Synthetic first question?",
+        "Answer to: Synthetic first question?",
+    ]
 
 
 def test_unreadable_checkpoint_is_rebuilt_from_the_turns(worker, citizen):
 
     # A checkpoint sealed with a key that is no longer in the key ring
+
     serde = worker.checkpointer.serde
     worker.checkpointer.serde = create_serializer(KeyRing(255, {255: bytes(32)}))
-    conversation_id = worker.ask(citizen, "Synthetic first question?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic first question?").json()[
+        "conversation_id"
+    ]
     worker.checkpointer.serde = serde
 
     response = worker.ask(citizen, "Synthetic follow-up?", conversation_id)
 
     assert response.status_code == 200
-    assert worker.agent.histories[-1] == ["Synthetic first question?", "Answer to: Synthetic first question?"]
+    assert worker.agent.histories[-1] == [
+        "Synthetic first question?",
+        "Answer to: Synthetic first question?",
+    ]
 
 
 def test_api_reconnects_after_its_connections_are_dropped(worker, citizen):
 
-    conversation_id = worker.ask(citizen, "Synthetic first question?").json()["conversation_id"]
+    conversation_id = worker.ask(citizen, "Synthetic first question?").json()[
+        "conversation_id"
+    ]
 
     # As after a database restart: every connection of the pools is closed by the server
+
     with worker.store.pool.connection() as connection:
         connection.execute(
             "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE usename = current_user AND application_name = 'govai-agent' AND pid <> pg_backend_pid()"
+            "WHERE usename = current_user AND application_name = 'govai-agent' "
+            "AND pid <> pg_backend_pid()"
         )
 
     response = worker.ask(citizen, "Synthetic follow-up?", conversation_id)
 
     assert response.status_code == 200
-    assert worker.agent.histories[-1] == ["Synthetic first question?", "Answer to: Synthetic first question?"]
+    assert worker.agent.histories[-1] == [
+        "Synthetic first question?",
+        "Answer to: Synthetic first question?",
+    ]

@@ -7,7 +7,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from app.agents.knowledge_agent.schemas import AnswerSource
-from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH
+from app.agents.validation import MAX_QUESTION_LENGTH
 from app.api.blocks import BLOCKS_VERSION, MAX_REPLY_BYTES, Blocks, go_json_size
 
 # The same limit everywhere (chatcontract, the apps, the knowledge service): what the search accepts

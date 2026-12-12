@@ -9,11 +9,11 @@ from helpers import SYNTHETIC_SOURCE, TEST_API_KEY, TEST_MODEL
 
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.agents.knowledge_agent.schemas import KnowledgeSource
+from app.agents.orchestrator.workflow import build_graph
 from app.api.config import AgentAPISettings
 from app.api.main import CHAT_PATH, create_app
 from app.api.schemas import ChatRequest
 from app.api.streaming import STREAM_MEDIA, astream_answer
-from app.graph.workflow import build_graph
 from app.llm.provider import astream_llm
 from app.tools.knowledge_rag_client import KnowledgeRagClient, RagClientSettings
 
@@ -50,7 +50,8 @@ def test_asgi_disconnect_cancels_real_graph_and_provider(phase):
 
         agent = KnowledgeAgent(SimpleNamespace(chat_model=Model()), Rag())
         app = create_app(
-            graph=build_graph(agent), settings=AgentAPISettings(auth_mode="bearer", token=TOKEN)
+            graph=build_graph(agent),
+            settings=AgentAPISettings(auth_mode="bearer", token=TOKEN),
         )
         raw = json.dumps({"message": "Synthetic question"}).encode()
         supplied = False
@@ -66,9 +67,9 @@ def test_asgi_disconnect_cancels_real_graph_and_provider(phase):
 
         async def send(message):
             messages.append(message)
-            if message["type"] == "http.response.body" and b'"type": "text"' in message.get(
-                "body", b""
-            ):
+            if message[
+                "type"
+            ] == "http.response.body" and b'"type": "text"' in message.get("body", b""):
                 first.set()
 
         scope = {
@@ -119,14 +120,19 @@ def test_async_answer_matches_sync_policy_and_short_question_advice():
                 return self.retrieve()
 
         agent = KnowledgeAgent(
-            SimpleNamespace(chat_model=FakeListChatModel(responses=["Synthetic [1] answer"])), Rag()
+            SimpleNamespace(
+                chat_model=FakeListChatModel(responses=["Synthetic [1] answer"])
+            ),
+            Rag(),
         )
         chunks = []
         answer = await agent.aanswer("Synthetic question", on_text=chunks.append)
         assert answer.answer == "Synthetic answer" == "".join(chunks)
         frames = [
             json.loads(s)
-            async for s in astream_answer(build_graph(agent), ChatRequest(message="x"), {})
+            async for s in astream_answer(
+                build_graph(agent), ChatRequest(message="x"), {}
+            )
         ]
         assert frames[-1]["type"] == "complete"
 

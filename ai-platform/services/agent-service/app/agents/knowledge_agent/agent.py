@@ -14,20 +14,22 @@ from app.agents.knowledge_agent.prompts import (
     build_rag_messages,
     build_trace_config,
 )
+from app.agents.knowledge_agent.rewrite import rewrite_query
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.agents.knowledge_agent.validation import (
+from app.agents.orchestrator.constants import INSUFFICIENT_KNOWLEDGE_REPLY
+from app.agents.validation import (
     MAX_QUESTION_LENGTH,
     MIN_SEARCH_LENGTH,
     clean_question,
 )
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, load_context, redact_text
 from app.deadline import unlimited
-from app.graph.constants import INSUFFICIENT_KNOWLEDGE_REPLY
+from app.llm.config import load_llm_settings
 from app.llm.exceptions import LLMError
 from app.llm.provider import (
     astream_llm,
+    create_llm_provider,
     invoke_llm_in_time,
-    load_llm_provider,
     stream_llm,
 )
 from app.llm.safety import checked_output, safety_reply, screen_sources, suspicious_text
@@ -39,6 +41,10 @@ from app.tools.knowledge_rag_client import (
 logger = logging.getLogger(__name__)
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+# Low, so answers stay close to the retrieved documents
+
+KNOWLEDGE_TEMPERATURE = 0.1
 
 # A document number the model may still write, e.g. [2] or [1, 3], with the space before it
 
@@ -52,6 +58,10 @@ SAVE_RESERVE_SECONDS = 2
 
 ANSWER_MIN_SECONDS = 6
 
+# The extra rewrite call is skipped when the request would then be short of time
+
+REWRITE_MIN_SECONDS = 12
+
 
 # Agent
 
@@ -60,7 +70,11 @@ class KnowledgeAgent:
     """Answers questions from the documents the knowledge service returns."""
 
     def __init__(
-        self, provider, rag_client, service_scope=AVAILABLE_DOCUMENTS_SCOPE, grounding_enabled=False
+        self,
+        provider,
+        rag_client,
+        service_scope=AVAILABLE_DOCUMENTS_SCOPE,
+        grounding_enabled=False,
     ):
 
         self.provider = provider
@@ -103,12 +117,16 @@ class KnowledgeAgent:
         if suspicious_text(question, allow_explanation=True):
             return self.build_answer(safety_reply(question))
 
+        # Preserve Dev's follow-up rewrite, through the same masked provider boundary.
+
+        if search_query is None and deadline.remaining() >= REWRITE_MIN_SECONDS:
+            search_query = self.rewrite_search_query(question, history, request_id)
+
         # A message like "hi" or "ok" is too short to search, so the model answers it without
         # documents
 
         sources = []
         if len(question) >= MIN_SEARCH_LENGTH:
-
             # Find the matching chunks, limited to the scope's department and service if it has them
 
             query = build_search_query(question, search_query, context)
@@ -118,7 +136,9 @@ class KnowledgeAgent:
                     department_id=self.service_scope.department_id,
                     service_id=self.service_scope.service_id,
                     request_id=request_id,
-                    time_left=deadline.remaining() - SAVE_RESERVE_SECONDS - ANSWER_MIN_SECONDS,
+                    time_left=deadline.remaining()
+                    - SAVE_RESERVE_SECONDS
+                    - ANSWER_MIN_SECONDS,
                 )
 
         # Reject whole suspect passages before they can influence generation.
@@ -139,7 +159,9 @@ class KnowledgeAgent:
 
         messages = build_rag_messages(question, sources, history, context)
         if self.grounding_enabled and sources:
-            messages = build_rag_messages(question, sources, history, context, grounded=True)
+            messages = build_rag_messages(
+                question, sources, history, context, grounded=True
+            )
         with deadline.step("answer"):
             if on_text is None:
                 answer_text = invoke_llm_in_time(
@@ -165,7 +187,9 @@ class KnowledgeAgent:
             if on_text:
                 on_text(validated.answer)
             return self.build_answer(
-                validated.answer, validated.sources or None, validated.provenance or None
+                validated.answer,
+                validated.sources or None,
+                validated.provenance or None,
             )
 
         # The legacy path removes document numbers until grounding is enabled.
@@ -180,7 +204,15 @@ class KnowledgeAgent:
 
         return answer
 
-    async def aanswer(self, question, request_id=None, history=(), on_text=None):
+    async def aanswer(
+        self,
+        question,
+        request_id=None,
+        history=(),
+        on_text=None,
+        context=None,
+        search_query=None,
+    ):
         """Async streaming counterpart; same retrieval scope, prompts and citation policy."""
         question = clean_question(question)
         if suspicious_text(question, allow_explanation=True):
@@ -188,7 +220,7 @@ class KnowledgeAgent:
         sources = []
         if len(question) >= MIN_SEARCH_LENGTH:
             sources = await self.rag_client.aretrieve(
-                question,
+                build_search_query(question, search_query, context),
                 department_id=self.service_scope.department_id,
                 service_id=self.service_scope.service_id,
                 request_id=request_id,
@@ -198,9 +230,11 @@ class KnowledgeAgent:
             return self.build_answer(safety_reply(question, documents=True))
         if len(question) >= MIN_SEARCH_LENGTH and not accepted:
             return self.build_answer(INSUFFICIENT_KNOWLEDGE_REPLY)
-        messages = build_rag_messages(question, accepted, history)
+        messages = build_rag_messages(question, accepted, history, context)
         if self.grounding_enabled and accepted:
-            messages = build_rag_messages(question, accepted, history, grounded=True)
+            messages = build_rag_messages(
+                question, accepted, history, context, grounded=True
+            )
 
         # Even alternate adapters cannot publish unchecked partial text here.
 
@@ -215,7 +249,9 @@ class KnowledgeAgent:
             if on_text:
                 on_text(validated.answer)
             return self.build_answer(
-                validated.answer, validated.sources or None, validated.provenance or None
+                validated.answer,
+                validated.sources or None,
+                validated.provenance or None,
             )
         answer_text = checked_output(remove_citations(raw))
         if on_text:
@@ -224,6 +260,32 @@ class KnowledgeAgent:
         return self.build_answer(answer_text)
 
     # Helper methods
+
+    def rewrite_search_query(self, question, history, request_id):
+
+        # The first question of a conversation is already standalone
+
+        if not history:
+            return None
+
+        try:
+            # Resolve what the follow-up refers to from the recent chat
+
+            labels = {"service_scope": self.service_scope.scope_id}
+            query = rewrite_query(self.provider, question, history, labels)
+
+        except LLMError as error:
+            # Searching with the citizen's own words is still better than no answer
+
+            logger.warning(
+                "query rewrite failed",
+                extra={"request_id": request_id, "error_type": type(error).__name__},
+            )
+            return None
+
+        # An empty rewrite is no use; keep the citizen's words
+
+        return query or None
 
     def stream_answer(self, messages, on_text):
 
@@ -273,7 +335,7 @@ class KnowledgeAgent:
 
 
 def create_knowledge_agent(env_file=ENV_FILE):
-    """Build the Knowledge Agent with the RAG client and the Azure OpenAI LLM from .env."""
+    """Build the Knowledge Agent with the RAG client and its own Azure OpenAI client from .env."""
 
     # The RAG client first: it needs no connection to be created
 
@@ -281,11 +343,15 @@ def create_knowledge_agent(env_file=ENV_FILE):
 
     # The Azure OpenAI chat model
 
-    provider = load_llm_provider(env_file=env_file)
+    settings = load_llm_settings(env_file=env_file)
+    settings = settings.model_copy(update={"temperature": KNOWLEDGE_TEMPERATURE})
+    provider = create_llm_provider(settings)
 
     mode = os.environ.get("AGENT_GROUNDING_ENABLED", "false").strip().lower()
     if mode not in ("true", "false"):
-        raise KnowledgeServiceConfigError("AGENT_GROUNDING_ENABLED must be true or false")
+        raise KnowledgeServiceConfigError(
+            "AGENT_GROUNDING_ENABLED must be true or false"
+        )
     agent = KnowledgeAgent(
         provider=provider, rag_client=rag_client, grounding_enabled=mode == "true"
     )

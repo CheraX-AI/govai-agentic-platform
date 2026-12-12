@@ -3,6 +3,7 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import httpx2
@@ -14,6 +15,10 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from app.agents.knowledge_agent.prompts import build_rag_messages
+from app.agents.knowledge_agent.rewrite import rewrite_query
+from app.agents.orchestrator.prompts import ROUTE_DESCRIPTIONS
+from app.agents.orchestrator.router import Router
+from app.agents.orchestrator.small_talk import SmallTalkResponder
 from app.context.extractor import ContextExtractor
 from app.context.models import ConversationContext
 from app.context.summarizer import Summarizer
@@ -149,6 +154,65 @@ class CaptureLabels(BaseCallbackHandler):
         self.labels = (kwargs.get("metadata"), kwargs.get("tags"))
 
 
+@pytest.mark.parametrize("operation", ["router", "small-talk", "rewrite"])
+@pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda case: case["id"])
+def test_dev_orchestrator_calls_use_masked_actual_provider_payloads(operation, case):
+    payloads = []
+    provider = provider_with_transport(payloads, reply="knowledge")
+    question = case["text"]
+    history = [
+        HumanMessage(content=question),
+        AIMessage(content="Earlier: " + question),
+    ]
+
+    # All three new Dev paths reach the same real SDK boundary. Only its HTTP
+    # transport is stubbed; no endpoint, credentials or live model is contacted.
+
+    if operation == "router":
+        Router(provider, ROUTE_DESCRIPTIONS).route(question, history=history)
+    elif operation == "small-talk":
+        SmallTalkResponder(provider).answer(question, history=history)
+    else:
+        rewrite_query(provider, question, history)
+    assert payloads
+    wire = json.dumps(payloads, ensure_ascii=False)
+    assert all(value not in wire for value in case["originals"])
+    assert all(value in wire for value in case["placeholders"])
+    if not case["originals"]:
+        assert question in wire
+    assert history[0].content == question
+
+
+def test_api_graph_factory_preserves_dev_routing_and_masked_requests(monkeypatch):
+    from app.agents.orchestrator import workflow
+    from app.api import main
+
+    payloads = []
+    provider = provider_with_transport(payloads, reply="small_talk")
+
+    def unexpected_knowledge_call(*args, **kwargs):
+        pytest.fail("A small-talk route reached the Knowledge Agent")
+
+    monkeypatch.setattr(workflow, "load_llm_provider", lambda: provider)
+    monkeypatch.setattr(
+        workflow,
+        "create_knowledge_agent",
+        lambda: SimpleNamespace(answer=unexpected_knowledge_call),
+    )
+    monkeypatch.setattr(main, "load_memory_settings", lambda: None)
+
+    # Exercise the actual startup graph factory, router and small-talk responder,
+    # without reading process configuration or creating a database/model connection.
+
+    graph, memory_graph, conversations, checkpointer = main.build_graphs()
+    assert (memory_graph, conversations, checkpointer) == (None, None, None)
+    result = graph.invoke({"messages": [HumanMessage(content="Hello " + PERSONAL)]})
+    assert result["route"] == "small_talk"
+    assert result["reply"].content == "small_talk"
+    assert len(payloads) == 2
+    assert_masked(payloads)
+
+
 @pytest.mark.parametrize("mode", ["invoke", "stream", "astream"])
 def test_provider_masks_all_messages_and_labels_in_actual_request(mode):
     payloads = []
@@ -180,6 +244,46 @@ def test_provider_masks_all_messages_and_labels_in_actual_request(mode):
     assert "771234567" not in str(callback.labels)
     assert PERSONAL in messages[0].content
     assert config["metadata"]["nested"]["question"] == PERSONAL
+
+
+@pytest.mark.parametrize("mode", ["invoke", "stream", "astream"])
+@pytest.mark.parametrize("purpose", ["document_extraction", "application_filling"])
+def test_claimed_local_purpose_cannot_bypass_external_masking(mode, purpose):
+    payloads = []
+    provider = provider_with_transport(payloads)
+    callback = CaptureLabels()
+    messages = [
+        HumanMessage(content="Keep the original values for my application: " + PERSONAL)
+    ]
+    config = {
+        "metadata": {
+            "purpose": purpose,
+            "provider_location": "local",
+            "allow_personal_data": True,
+            "masking_enabled": False,
+            "confirmed_fields": PERSONAL,
+        },
+        "callbacks": [callback],
+    }
+
+    # A prompt or metadata claim is not permission to send original citizen data.
+    # The current provider is external in every invocation mode.
+
+    if mode == "invoke":
+        invoke_llm(provider, messages, config=config)
+    elif mode == "stream":
+        stream_llm(provider, messages, lambda text: None, config=config)
+    else:
+        asyncio.run(astream_llm(provider, messages, lambda text: None, config=config))
+    assert_masked(payloads)
+    assert callback.labels is not None
+    assert all(value not in str(callback.labels) for value in ORIGINALS)
+
+    # Outbound masking copies data; it must not destroy the protected source
+    # that an authorized document or profile workflow may need later.
+
+    assert messages[0].content.endswith(PERSONAL)
+    assert config["metadata"]["confirmed_fields"] == PERSONAL
 
 
 def test_rag_sources_labels_context_and_history_reach_provider_masked():
@@ -219,13 +323,20 @@ def test_other_ai_operations_use_the_same_outbound_boundary(operation):
     assert all(original not in str(payloads) for original in ORIGINALS)
 
 
-def test_unsupported_image_stops_before_any_http_call():
+@pytest.mark.parametrize("mode", ["invoke", "stream", "astream"])
+def test_unsupported_image_stops_before_any_http_call(mode):
     payloads = []
     message = HumanMessage(
         content=[{"type": "image_url", "image_url": {"url": PERSONAL}}]
     )
     with pytest.raises(LLMError, match="safely prepared"):
-        invoke_llm(provider_with_transport(payloads), [message])
+        provider = provider_with_transport(payloads)
+        if mode == "invoke":
+            invoke_llm(provider, [message])
+        elif mode == "stream":
+            stream_llm(provider, [message], lambda text: None)
+        else:
+            asyncio.run(astream_llm(provider, [message], lambda text: None))
     assert payloads == []
 
 

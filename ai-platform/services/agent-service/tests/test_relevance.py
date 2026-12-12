@@ -12,10 +12,10 @@ from test_knowledge_agent import make_agent
 from test_knowledge_rag_client import make_env
 
 from app.agents.knowledge_agent.schemas import KnowledgeSource
+from app.agents.orchestrator.constants import INSUFFICIENT_KNOWLEDGE_REPLY
+from app.agents.orchestrator.workflow import build_graph
 from app.api.schemas import ChatRequest
 from app.api.streaming import astream_answer, stream_answer
-from app.graph.constants import INSUFFICIENT_KNOWLEDGE_REPLY
-from app.graph.workflow import build_graph
 from app.tools.knowledge_rag_client import (
     KnowledgeRagClient,
     KnowledgeServiceConfigError,
@@ -50,7 +50,9 @@ def make_scored_agent(results, model=MODEL, cutoff=TEST_DISTANCE):
     client = KnowledgeRagClient(
         settings,
         http_client=httpx.Client(base_url=settings.base_url, transport=transport),
-        async_http_client=httpx.AsyncClient(base_url=settings.base_url, transport=transport),
+        async_http_client=httpx.AsyncClient(
+            base_url=settings.base_url, transport=transport
+        ),
     )
     agent, _, provider = make_agent(replies=["Synthetic grounded answer."])
     agent.rag_client = client
@@ -96,7 +98,9 @@ def test_weak_or_unidentified_evidence_never_reaches_generation(override, asynch
     agent, requests, model = make_scored_agent([{**SOURCE, **override}])
     published = []
     if asynchronous:
-        answer = asyncio.run(agent.aanswer(SYNTHETIC_QUESTION, on_text=published.append))
+        answer = asyncio.run(
+            agent.aanswer(SYNTHETIC_QUESTION, on_text=published.append)
+        )
     else:
         answer = agent.answer(SYNTHETIC_QUESTION, on_text=published.append)
     assert answer.answer == INSUFFICIENT_KNOWLEDGE_REPLY
@@ -131,7 +135,9 @@ def test_mixed_results_only_send_passing_evidence_to_the_answer_model():
 
 def test_contextual_follow_up_uses_the_existing_service_prefix():
     agent, requests, model = make_scored_agent([SOURCE])
-    answer = agent.answer("What form do I need?", context={"active_service": "TIN registration"})
+    answer = agent.answer(
+        "What form do I need?", context={"active_service": "TIN registration"}
+    )
     assert requests[0]["question"] == "TIN registration: What form do I need?"
     assert answer.answer == "Synthetic grounded answer."
     assert model.sent[-1].content == "What form do I need?"
@@ -145,7 +151,9 @@ def test_empty_retrieval_stream_completes_with_fixed_fallback_only(asynchronous)
     if asynchronous:
 
         async def collect():
-            return [json.loads(frame) async for frame in astream_answer(graph, request, {})]
+            return [
+                json.loads(frame) async for frame in astream_answer(graph, request, {})
+            ]
 
         frames = asyncio.run(collect())
     else:
@@ -160,17 +168,25 @@ def test_nonfinite_scores_are_rejected_without_a_provider_call():
     from app.agents.knowledge_agent.relevance import select_evidence
 
     for distance in (float("nan"), float("inf"), -float("inf")):
-        source = KnowledgeSource(**{**SOURCE, "distance": distance, "embedding_model": MODEL})
+        source = KnowledgeSource(
+            **{**SOURCE, "distance": distance, "embedding_model": MODEL}
+        )
         assert select_evidence([source], TEST_DISTANCE, MODEL) == []
 
 
 def test_english_evaluation_is_a_draft_without_fabricated_scores_or_cutoff():
-    fixture = json.loads(Path(__file__).with_name("relevance_english.json").read_text("utf-8"))
+    fixture = json.loads(
+        Path(__file__).with_name("relevance_english.json").read_text("utf-8")
+    )
     assert fixture["review_status"] == "draft_pending_team_review"
     assert fixture["cutoff"] is None
     assert fixture["embedding_model"] is None
     assert len({case["id"] for case in fixture["cases"]}) == len(fixture["cases"])
-    assert {case["kind"] for case in fixture["cases"]} == {"relevant", "irrelevant", "borderline"}
+    assert {case["kind"] for case in fixture["cases"]} == {
+        "relevant",
+        "irrelevant",
+        "borderline",
+    }
     for case in fixture["cases"]:
         if case["kind"] == "relevant":
             assert case["expected_passages"]
@@ -237,6 +253,8 @@ def test_offline_evaluation_counts_selection_errors_and_keeps_borderline_for_rev
 
 
 @pytest.mark.parametrize("metric", ["similarity", "euclidean"])
-def test_offline_evaluation_cannot_treat_another_score_metric_as_cosine_distance(metric):
+def test_offline_evaluation_cannot_treat_another_score_metric_as_cosine_distance(
+    metric,
+):
     with pytest.raises(ValueError, match="Wrong metric"):
         evaluator()({}, {"metric": metric}, TEST_DISTANCE)
