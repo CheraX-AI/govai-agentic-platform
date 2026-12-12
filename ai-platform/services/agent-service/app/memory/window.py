@@ -2,6 +2,10 @@
 
 from langchain_core.messages import AIMessage, HumanMessage
 
+# Memory holds at most 30 turns (20, plus 10 waiting for their summary), so all of them fit; each is shortened
+HISTORY_MESSAGES = 60
+HISTORY_MESSAGE_CHARS = 1000
+
 # Older turns are summarized five at a time, so the model is not called after every message
 SUMMARY_BATCH_TURNS = 5
 
@@ -146,6 +150,34 @@ def split_kept(messages, answered):
         forget.extend(kept.pop(-2))
 
     return kept, forget
+
+
+def recent_history(history, max_messages=HISTORY_MESSAGES, max_chars=HISTORY_MESSAGE_CHARS):
+    """The last messages as plain citizen and assistant turns, each shortened."""
+
+    turns = []
+    for message in list(history)[-max_messages:]:
+        text = " ".join(str(message.text).split())[:max_chars]
+        if isinstance(message, HumanMessage):
+            turns.append(HumanMessage(content=text))
+        else:
+            turns.append(AIMessage(content=text))
+
+    return turns
+
+
+def history_transcript(history, max_messages=HISTORY_MESSAGES, max_chars=HISTORY_MESSAGE_CHARS):
+    """The recent conversation as "Citizen:" and "Assistant:" lines, or "(none)" when it is empty."""
+
+    # Shorten the history the same way as for chat prompts
+    lines = []
+    for message in recent_history(history, max_messages, max_chars):
+        speaker = "Citizen" if isinstance(message, HumanMessage) else "Assistant"
+        lines.append(f"{speaker}: {message.content}")
+
+    transcript = "\n".join(lines) if lines else "(none)"
+
+    return transcript
 
 
 def split_turns(messages):

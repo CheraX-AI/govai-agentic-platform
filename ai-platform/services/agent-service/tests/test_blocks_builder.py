@@ -2,7 +2,7 @@
 
 from app.agents.knowledge_agent.blocks_builder import build_blocks
 from app.api.blocks import answer_blocks
-from app.graph.constants import (
+from app.agents.orchestrator.constants import (
     FAILURE_INSUFFICIENT_KNOWLEDGE,
     FAILURE_INVALID_QUESTION,
     FAILURE_SAFETY_RESTRICTION,

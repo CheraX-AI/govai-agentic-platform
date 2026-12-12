@@ -3,7 +3,7 @@
 import re
 import unicodedata
 
-from app.graph.constants import FAILURE_INVALID_QUESTION, FAILURE_SAFETY_RESTRICTION
+from app.agents.orchestrator.constants import FAILURE_INVALID_QUESTION, FAILURE_SAFETY_RESTRICTION
 from app.intent.models import INTENT_CLARIFY
 
 HEADING_PATTERN = re.compile(r"^#{1,6}\s+(.+)$")

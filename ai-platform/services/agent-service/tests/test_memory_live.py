@@ -22,7 +22,7 @@ from app.api.main import CHAT_PATH, create_app
 from app.conversations.models import COMPLETED, START_REOPEN, ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.workflow import build_graph
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import MemoryConfigError, load_memory_settings
 from app.memory.encryption import CIPHER_PREFIX, KeyRing, build_key_ring, create_serializer

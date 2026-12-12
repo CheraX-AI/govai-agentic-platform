@@ -1,4 +1,4 @@
-"""The Knowledge Agent: retrieves documents, asks the LLM, and returns an answer that does not name its sources."""
+"""The Knowledge Agent: rewrites the question for search, retrieves documents, and answers only from them."""
 
 import logging
 import re
@@ -10,17 +10,22 @@ from app.agents.knowledge_agent.prompts import (
     build_rag_messages,
     build_trace_config,
 )
+from app.agents.knowledge_agent.rewrite import rewrite_query
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
-from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH, MIN_SEARCH_LENGTH, clean_question
+from app.agents.validation import MAX_QUESTION_LENGTH, MIN_SEARCH_LENGTH, clean_question
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, load_context, redact_text
 from app.deadline import unlimited
+from app.llm.config import load_llm_settings
 from app.llm.exceptions import LLMError
-from app.llm.provider import astream_llm, invoke_llm_in_time, load_llm_provider, stream_llm
+from app.llm.provider import astream_llm, create_llm_provider, invoke_llm_in_time, stream_llm
 from app.tools.knowledge_rag_client import create_rag_client
 
 logger = logging.getLogger(__name__)
 
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+# Low, so answers stay close to the retrieved documents
+KNOWLEDGE_TEMPERATURE = 0.1
 
 # A document number the model may still write, e.g. [2] or [1, 3], with the space before it
 CITATION_PATTERN = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
@@ -30,6 +35,9 @@ SAVE_RESERVE_SECONDS = 2
 
 # The search never takes the time the answer needs
 ANSWER_MIN_SECONDS = 6
+
+# The extra rewrite call is skipped when the request would then be short of time
+REWRITE_MIN_SECONDS = 12
 
 
 def stable_partial_text(raw):
@@ -64,6 +72,10 @@ class KnowledgeAgent:
 
         question = clean_question(question)
         deadline = deadline or unlimited()
+
+        # Without a query from the context step, a follow-up such as "Online" is rewritten to stand alone
+        if search_query is None and deadline.remaining() >= REWRITE_MIN_SECONDS:
+            search_query = self.rewrite_search_query(question, history, request_id)
 
         # A message like "hi" or "ok" is too short to search, so the model answers it without documents
         sources = []
@@ -103,16 +115,16 @@ class KnowledgeAgent:
 
         return answer
 
-    async def aanswer(self, question, request_id=None, history=(), on_text=None):
+    async def aanswer(self, question, request_id=None, history=(), on_text=None, context=None, search_query=None):
         """Async streaming counterpart; same retrieval scope, prompts and citation policy."""
         question = clean_question(question)
         sources = []
         if len(question) >= MIN_SEARCH_LENGTH:
             sources = await self.rag_client.aretrieve(
-                question, department_id=self.service_scope.department_id,
+                build_search_query(question, search_query, context), department_id=self.service_scope.department_id,
                 service_id=self.service_scope.service_id, request_id=request_id,
             )
-        messages = build_rag_messages(question, sources, history)
+        messages = build_rag_messages(question, sources, history, context)
         published = ""
 
         def publish(raw):
@@ -137,6 +149,25 @@ class KnowledgeAgent:
         return self.build_answer(answer_text)
 
     # Helper methods
+
+    def rewrite_search_query(self, question, history, request_id):
+
+        # The first question of a conversation is already standalone
+        if not history:
+            return None
+
+        try:
+            # Resolve what the follow-up refers to from the recent chat
+            labels = {"service_scope": self.service_scope.scope_id}
+            query = rewrite_query(self.provider, question, history, labels)
+
+        except LLMError as error:
+            # Searching with the citizen's own words is still better than no answer
+            logger.warning("query rewrite failed", extra={"request_id": request_id, "error_type": type(error).__name__})
+            return None
+
+        # An empty rewrite is no use; keep the citizen's words
+        return query or None
 
     def stream_answer(self, messages, on_text):
 
@@ -191,13 +222,15 @@ class KnowledgeAgent:
 # Public functions
 
 def create_knowledge_agent(env_file=ENV_FILE):
-    """Build the Knowledge Agent with the RAG client and the Azure OpenAI LLM from .env."""
+    """Build the Knowledge Agent with the RAG client and its own Azure OpenAI client from .env."""
 
     # The RAG client first: it needs no connection to be created
     rag_client = create_rag_client(env_file=env_file)
 
-    # The Azure OpenAI chat model
-    provider = load_llm_provider(env_file=env_file)
+    # Grounded answers use a fixed low temperature, whatever LLM_TEMPERATURE says for the other agents
+    settings = load_llm_settings(env_file=env_file)
+    settings = settings.model_copy(update={"temperature": KNOWLEDGE_TEMPERATURE})
+    provider = create_llm_provider(settings)
 
     agent = KnowledgeAgent(provider=provider, rag_client=rag_client)
 

@@ -27,7 +27,7 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from app.agents.knowledge_agent.agent import KnowledgeAgent
 from app.api.config import AgentAPISettings
 from app.api.main import CHAT_PATH, create_app
-from app.graph.workflow import build_graph
+from app.agents.orchestrator.workflow import build_graph
 from app.llm.config import LLMSettings
 from app.llm.exceptions import LLMTimeoutError
 from app.llm.provider import LLMProvider

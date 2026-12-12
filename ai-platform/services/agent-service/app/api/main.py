@@ -9,7 +9,6 @@ from fastapi.responses import JSONResponse
 from app.api.streaming import STREAM_MEDIA, astream_answer, CancellableStreamingResponse
 from langchain_core.messages import HumanMessage
 
-from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.api.auth import require_citizen
 from app.api.blocks import answer_blocks
 from app.api.config import load_api_settings
@@ -21,10 +20,9 @@ from app.context.summarizer import create_summarizer
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
 from app.conversations.store import open_conversation_store
+from app.agents.orchestrator.constants import FAILURE_UNAVAILABLE
+from app.agents.orchestrator.workflow import build_graph, create_agents
 from app.deadline import BUDGET_HEADER, Deadline, budget_seconds
-from app.graph.constants import FAILURE_UNAVAILABLE
-from app.graph.workflow import build_graph
-from app.intent.router import create_intent_router
 from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import load_memory_settings
 from app.memory.encryption import build_key_ring, create_serializer
@@ -123,10 +121,9 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
 def build_graphs():
 
-    # One Knowledge Agent and one intent router shared by both graphs
-    knowledge_agent = create_knowledge_agent()
-    intent_router = create_intent_router()
-    graph = build_graph(knowledge_agent, intent_router=intent_router)
+    # One set of agents shared by both graphs
+    agents = create_agents()
+    graph = build_graph(**agents)
 
     # Memory is off when AGENT_MEMORY_DATABASE_URL is blank
     settings = load_memory_settings()
@@ -154,14 +151,13 @@ def build_graphs():
 
     # The context and summary nodes need memory, so their LLM clients are made only here
     memory_graph = build_graph(
-        knowledge_agent,
-        checkpointer,
-        settings.max_turns,
-        create_context_extractor(),
-        create_summarizer(settings.summary_max_tokens),
+        **agents,
+        checkpointer=checkpointer,
+        max_turns=settings.max_turns,
+        context_extractor=create_context_extractor(),
+        summarizer=create_summarizer(settings.summary_max_tokens),
         # The summary reads older turns from PostgreSQL through the conversation service
         turn_source=conversations,
-        intent_router=intent_router,
     )
     logger.info("conversation memory is on", extra={"max_turns": settings.max_turns})
 
@@ -313,6 +309,7 @@ def log_finished(request_id, result, deadline):
         "chat request finished",
         extra={
             "request_id": request_id,
+            "route": result.get("route"),
             "failure": result.get("failure"),
             "intent": result.get("intent"),
             "total_ms": deadline.total_ms(),

@@ -1,20 +1,22 @@
-"""Tests for app/agents/knowledge_agent/agent.py with a fake RAG client and a fake chat model."""
+"""Tests for app/agents/knowledge_agent/agent.py and rewrite.py with a fake RAG client and a fake chat model."""
 
 import pytest
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from app.agents.knowledge_agent.agent import KnowledgeAgent, remove_citations
+from app.agents.knowledge_agent.agent import KNOWLEDGE_TEMPERATURE, KnowledgeAgent, create_knowledge_agent, remove_citations
+from app.agents.knowledge_agent.rewrite import REWRITE_PROMPT, build_rewrite_messages
 from app.agents.knowledge_agent.prompts import (
     AVAILABLE_DOCUMENTS_SCOPE,
     PROMPT_VERSION,
 )
 from app.agents.knowledge_agent.schemas import KnowledgeSource, ServiceScope
-from app.agents.knowledge_agent.validation import MAX_QUESTION_LENGTH, InvalidQuestionError
+from app.agents.validation import MAX_QUESTION_LENGTH, InvalidQuestionError
 from app.context.models import MAX_SEARCH_QUERY_LENGTH, ConversationContext
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
 from app.tools.knowledge_rag_client import KnowledgeServiceUnavailableError
-from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, make_settings
+from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, make_env, make_settings
 
 
 # Fakes
@@ -53,6 +55,18 @@ class RecordingChatModel(FakeListChatModel):
         return super().invoke(messages, config=config, **kwargs)
 
 
+class FailingFirstChatModel(RecordingChatModel):
+    """A fake chat model whose first call times out."""
+
+    def invoke(self, messages, config=None, **kwargs):
+
+        if self.calls == 0:
+            self.calls += 1
+            raise TimeoutError("synthetic timeout")
+
+        return super().invoke(messages, config=config, **kwargs)
+
+
 def make_source(number):
 
     # Synthetic sources with different titles and pages
@@ -68,11 +82,17 @@ def make_source(number):
     return source
 
 
-def make_agent(sources=(), replies=("The answer [1].",), rag_error=None, scope=AVAILABLE_DOCUMENTS_SCOPE):
+def make_agent(
+    sources=(),
+    replies=("The answer [1].",),
+    rag_error=None,
+    scope=AVAILABLE_DOCUMENTS_SCOPE,
+    model_class=RecordingChatModel,
+):
     """An agent with a fake RAG client and a fake chat model; returns the agent, client, and model."""
 
     rag_client = FakeRagClient(sources=sources, error=rag_error)
-    chat_model = RecordingChatModel(responses=list(replies))
+    chat_model = model_class(responses=list(replies))
     provider = LLMProvider(chat_model=chat_model, settings=make_settings())
     agent = KnowledgeAgent(provider=provider, rag_client=rag_client, service_scope=scope)
 
@@ -171,6 +191,94 @@ def test_retrieval_errors_reach_the_caller():
         agent.answer(SYNTHETIC_QUESTION)
 
     assert chat_model.calls == 0
+
+
+# Query rewriting
+
+HISTORY = [HumanMessage(content="How do I register for a TIN?"), AIMessage(content="Online or in person?")]
+
+
+def test_first_question_is_searched_without_a_rewrite():
+
+    agent, rag_client, chat_model = make_agent(sources=[make_source(1)], replies=["Hand in form TF-1."])
+
+    agent.answer(SYNTHETIC_QUESTION)
+
+    assert rag_client.calls[0]["question"] == SYNTHETIC_QUESTION
+    assert chat_model.calls == 1
+
+
+def test_follow_up_is_searched_with_the_rewritten_query():
+
+    agent, rag_client, chat_model = make_agent(
+        sources=[make_source(1)],
+        replies=["How do I register for a TIN online?", "Register on the synthetic portal."],
+    )
+
+    answer = agent.answer("Online", history=HISTORY)
+
+    assert rag_client.calls[0]["question"] == "How do I register for a TIN online?"
+    assert answer.answer == "Register on the synthetic portal."
+    assert chat_model.calls == 2
+
+
+def test_rewritten_query_is_one_line_without_quotes():
+
+    agent, rag_client, _ = make_agent(replies=['"TIN online\n registration"', "Answer."])
+
+    agent.answer("Online", history=HISTORY)
+
+    assert rag_client.calls[0]["question"] == "TIN online registration"
+
+
+def test_failed_rewrite_searches_the_citizens_words():
+
+    agent, rag_client, _ = make_agent(replies=["Answer."], model_class=FailingFirstChatModel)
+
+    answer = agent.answer("Online", history=HISTORY)
+
+    assert rag_client.calls[0]["question"] == "Online"
+    assert answer.answer == "Answer."
+
+
+def test_rewrite_prompt_holds_the_chat_and_the_latest_message():
+
+    messages = build_rewrite_messages("Online", HISTORY)
+
+    assert isinstance(messages[0], SystemMessage)
+    assert messages[0].content == REWRITE_PROMPT
+    assert messages[1].content == (
+        "Conversation so far:\n"
+        "Citizen: How do I register for a TIN?\n"
+        "Assistant: Online or in person?\n\n"
+        "Latest message:\nOnline"
+    )
+
+
+# Creating the agent
+
+def test_knowledge_agent_answers_at_a_fixed_low_temperature(tmp_path, monkeypatch):
+
+    # A .env asking for a high temperature, with no real settings in the environment
+    env = {
+        **make_env(LLM_TEMPERATURE="0.7"),
+        "KNOWLEDGE_SERVICE_URL": "http://knowledge.test",
+        "KNOWLEDGE_TOP_K": "5",
+        "KNOWLEDGE_TIMEOUT_SECONDS": "10",
+    }
+    for name in env:
+        monkeypatch.delenv(name, raising=False)
+    env_file = tmp_path / ".env"
+    lines = []
+    for name, value in env.items():
+        lines.append(f"{name}={value}\n")
+    env_file.write_text("".join(lines), encoding="utf-8")
+
+    agent = create_knowledge_agent(env_file=env_file)
+
+    assert KNOWLEDGE_TEMPERATURE == 0.1
+    assert agent.provider.settings.temperature == 0.1
+    assert agent.provider.chat_model.temperature == 0.1
 
 
 # Search query
