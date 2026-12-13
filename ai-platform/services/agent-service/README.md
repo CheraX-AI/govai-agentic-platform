@@ -33,8 +33,9 @@ agent-service/
 │   │   ├── conversations.py        # History routes: list, turns, delete one, delete all
 │   │   ├── schemas.py              # Chat and history models: the core-service contract
 │   │   ├── responses.py            # Fixed error responses and request IDs
-│   │   ├── auth.py                 # Service token check (constant time) and X-GovAI-Citizen
+│   │   ├── auth.py                 # Service token check (constant time), X-GovAI-Citizen, and the optional citizen ticket
 │   │   └── config.py               # AGENT_API_AUTH_MODE and AGENT_API_TOKEN read from .env
+│   ├── background_loop.py          # An asyncio loop in a background thread (checkpointer and MCP tools)
 │   ├── intent/
 │   │   ├── models.py               # IntentDecision: chat, clarify or service_request, and the checks on its reply
 │   │   └── router.py               # IntentRouter: one small LLM call per message for the intent, and the reply for chat or clarify
@@ -71,7 +72,7 @@ agent-service/
 │   │       ├── schemas.py          # KnowledgeSource, ServiceScope, KnowledgeAnswer
 │   │       ├── prompts.py          # Builds the chat messages from SYSTEM_PROMPT, the documents and the chat; LangSmith run config
 │   │       └── answer_prompt.py    # SYSTEM_PROMPT for the answer step: grounded answers from the knowledge base only
-│   │   └── application_agent/      # Not wired yet: no tools adapter
+│   │   └── application_agent/      # Wired behind APPLICATION_AGENT_ENABLED (off by default)
 │   │       ├── agent.py            # ApplicationAgent: one turn from service choice to a saved draft
 │   │       ├── schemas.py          # Tool data, ApplicationFlow, ApplicationTurn
 │   │       ├── ports.py            # ApplicationTools port and tool errors
@@ -81,7 +82,11 @@ agent-service/
 │   │       ├── prompts.py          # Service and answer prompts, messages, JSON reply reader
 │   │       └── replies.py          # Fixed replies that never repeat a value
 │   ├── tools/
-│   │   └── knowledge_rag_client.py # KnowledgeRagClient for the knowledge-service retrieval API
+│   │   ├── knowledge_rag_client.py # KnowledgeRagClient for the knowledge-service retrieval API
+│   │   ├── citizen_ticket.py       # CitizenTicket: holds the ticket so it is never copied into logs or checkpoints
+│   │   ├── mcp_config.py           # MCP tool service settings (APPLICATION_AGENT_ENABLED, MCP_TOOL_*)
+│   │   ├── mcp_shapes.py           # MCP tool results into the agent's models, and drafts into tool arguments
+│   │   └── mcp_application_tools.py # McpToolsFactory and McpApplicationTools: the agent's tools over MCP
 │   └── llm/
 │       ├── config.py               # Azure OpenAI chat model settings read from .env
 │       ├── exceptions.py           # LLM errors and safe error summaries
@@ -545,6 +550,32 @@ Both stores are tables in the PostgreSQL database `govai_agent`.
 | `AGENT_MEMORY_IN_FLIGHT_SECONDS` | 40-600, default 45: a pending question older than this was abandoned; always longer than any request deadline |
 | `AGENT_MEMORY_REPLAY_SECONDS` | 0-3600, default 600 |
 | `AGENT_MEMORY_SUMMARY_MAX_TOKENS` | 100-700, default 300: longest summary of the turns older than the window |
+| `AGENT_MEMORY_POOL_MIN_SIZE` | 1-20, default 1: connections each of the two pools keeps open |
+| `AGENT_MEMORY_POOL_MAX_SIZE` | 1-50, default 4: most connections each pool opens; not below the minimum |
+| `AGENT_MEMORY_POOL_TIMEOUT_SECONDS` | 1-30, default 5: seconds to wait for a free connection |
+| `APPLICATION_AGENT_ENABLED` | `true` or `false`, default `false`: see "Application Agent and MCP" |
+| `MCP_TOOL_URL` | Required when enabled: `https://...`, or `http://` for loopback or a host in `MCP_TOOL_INTERNAL_HOSTS`; no credentials or query |
+| `MCP_TOOL_TOKEN` | Secret, required when enabled: bearer token of the MCP tool service, 32-8192 printable characters |
+| `MCP_TOOL_TIMEOUT_SECONDS` | Above 0 and at most 30, default 10: one tool call |
+| `MCP_TOOL_INTERNAL_HOSTS` | Lowercase host names allowed over plain http, comma separated |
+
+Pool sizing: `replicas x uvicorn workers x 2 pools x AGENT_MEMORY_POOL_MAX_SIZE` must not exceed
+the share of PostgreSQL `max_connections` that the `govai_agent` login may use.
+
+### Application Agent and MCP
+
+The Application Agent prepares an application draft from the citizen's confirmed profile and
+documents. It is off by default (`APPLICATION_AGENT_ENABLED=false`). When it is on:
+
+- It needs memory (`AGENT_MEMORY_DATABASE_URL`): an application spans turns. With memory off, startup
+  logs a warning and the agent stays off.
+- Its tools run on the MCP tool service (`MCP_TOOL_URL`), one MCP session per call, with the bearer
+  token `MCP_TOOL_TOKEN`.
+- core-service sends the citizen ticket in `X-GovAI-Citizen-Ticket`. The agent passes it on to the
+  MCP tool service and never decodes, stores or logs it; it is kept in a `CitizenTicket` object so
+  LangGraph does not copy it into checkpoint or trace metadata.
+- Keep it off until the citizen tools exist on the MCP tool service (plan Phase F) and the
+  department form fields carry a label and source (plan C5); until then every form read is rejected.
 
 ### One-time setup
 

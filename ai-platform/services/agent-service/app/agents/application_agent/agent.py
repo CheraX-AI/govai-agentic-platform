@@ -108,8 +108,16 @@ class ApplicationAgent:
         documents = call_tool(deadline, "application_documents", tools.get_citizen_documents, (), request_id)
 
         # Identity values are never asked in chat, so unconfirmed documents stop the turn
-        missing_documents = unconfirmed_documents(required, documents)
-        if missing_documents:
+        missing_types = unconfirmed_documents(required, documents)
+        if missing_types:
+            # One item per missing type, in the form's order
+            missing_documents = []
+            listed = []
+            for item in required:
+                if item.document_type in missing_types and item.document_type not in listed:
+                    missing_documents.append(item)
+                    listed.append(item.document_type)
+
             reply = upload_documents_reply(form.title, missing_documents)
             turn = self.finish(request_id, "upload_documents", reply, form=form)
             return turn

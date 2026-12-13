@@ -32,6 +32,9 @@ langgraph-checkpoint-postgres==3.2.1
 # AES-256-GCM encryption of both stores
 cryptography==50.0.2
 
+# MCP client for the Application Agent's tools; <2 because chainlit 2.12 needs it
+mcp>=1.28.1,<2
+
 # Settings and prompt data models
 pydantic==2.14.2
 

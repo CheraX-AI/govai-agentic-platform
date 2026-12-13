@@ -24,11 +24,6 @@ from app.memory.errors import MemoryDataError, MemoryUnavailableError
 
 logger = logging.getLogger(__name__)
 
-# Chat requests hold a connection only for short transactions, never during the model call
-POOL_MIN_SIZE = 1
-POOL_MAX_SIZE = 4
-POOL_TIMEOUT_SECONDS = 5
-
 # The tables scripts/memory_tables.sql creates
 TABLES = ("conversations", "conversation_turns")
 
@@ -454,9 +449,9 @@ def open_conversation_store(settings, ring):
     # The pool opens its connections now, so a wrong URL stops startup
     pool = ConnectionPool(
         conninfo=settings.database_url.get_secret_value(),
-        min_size=POOL_MIN_SIZE,
-        max_size=POOL_MAX_SIZE,
-        timeout=POOL_TIMEOUT_SECONDS,
+        min_size=settings.pool_min_size,
+        max_size=settings.pool_max_size,
+        timeout=settings.pool_timeout_seconds,
         kwargs=CONNECTION_OPTIONS,
         check=ConnectionPool.check_connection,
         open=False,
@@ -464,7 +459,7 @@ def open_conversation_store(settings, ring):
 
     try:
         # Connect and check the tables before the API accepts requests
-        pool.open(wait=True, timeout=POOL_TIMEOUT_SECONDS)
+        pool.open(wait=True, timeout=settings.pool_timeout_seconds)
         check_tables(pool)
 
     except DatabaseError:

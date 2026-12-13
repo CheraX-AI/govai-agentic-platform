@@ -86,6 +86,15 @@ class RequiredDocument(BaseModel):
     model_config = ConfigDict(extra="forbid")
     document_type: str = Field(pattern=CODE_PATTERN)
     required: bool
+    title: str | None = Field(default=None, min_length=1, max_length=MAX_TITLE_LENGTH)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def clean_title(cls, value):
+
+        cleaned = clean_text(value)
+
+        return cleaned
 
 
 class FieldValue(BaseModel):

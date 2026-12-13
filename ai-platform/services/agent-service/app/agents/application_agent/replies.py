@@ -24,7 +24,6 @@ DRAFT_SAVED_REPLY = (
     "I saved your {form} application draft. Please open it from your drafts in GovAI to complete and review it. "
     "Nothing has been submitted."
 )
-DOCUMENT_LABELS = {"nic": "National Identity Card (NIC)"}
 MAX_LISTED_SERVICES = 6
 
 
@@ -46,11 +45,12 @@ def which_service_reply(services):
     return reply
 
 
-def upload_documents_reply(form_title, document_types):
+def upload_documents_reply(form_title, documents):
 
+    # The department's title, or the document type in words when it sent none
     names = []
-    for document_type in document_types:
-        names.append(DOCUMENT_LABELS.get(document_type, document_type.replace("_", " ")))
+    for document in documents:
+        names.append(document.title or document.document_type.replace("_", " "))
 
     reply = UPLOAD_DOCUMENTS_REPLY.format(form=form_title, documents=join_labels(names))
 
