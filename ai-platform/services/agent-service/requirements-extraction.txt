@@ -1,0 +1,9 @@
+# Optional local extraction proof of concept; no AI provider is used.
+pypdf==6.21.2
+Pillow==13.0.0
+fastapi==0.162.0
+uvicorn==0.54.0
+
+# Match the optional Paddle runtime's OpenCV package; no external service is used.
+
+opencv-contrib-python==4.10.0.84

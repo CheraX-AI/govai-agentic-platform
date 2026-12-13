@@ -12,6 +12,46 @@ permissions:
   contents: read
 
 jobs:
+  extraction-check:
+    name: Test - Synthetic English extraction
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build optional local OCR image
+        run: >-
+          docker build --target extraction-check --tag govai-extraction-check:ci
+          -f ai-platform/services/agent-service/Dockerfile ai-platform
+
+      - name: Test actual local PDF and OCR tools
+        run: >-
+          docker run --rm --network none --read-only
+          --memory 768m --cpus 2 --pids-limit 64 --cap-drop ALL
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,noexec,nosuid,size=256m
+          govai-extraction-check:ci
+
+      - name: Measure synthetic field accuracy and latency
+        run: >-
+          docker run --rm --network none --read-only
+          --memory 768m --cpus 2 --pids-limit 64 --cap-drop ALL
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,noexec,nosuid,size=256m
+          govai-extraction-check:ci python scripts/evaluate_extraction.py
+          > extraction-summary.json
+
+      - name: Upload synthetic extraction measurements
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: extraction-synthetic-evaluation
+          path: extraction-summary.json
+          retention-days: 14
+
   postgres-privacy:
     name: Test - PostgreSQL privacy
     runs-on: ubuntu-latest
@@ -98,6 +138,11 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install --only-binary=:all: \
             pytest==9.1.1 pytest-cov==7.0.0 ruff==0.17.6 mypy==2.4.1
+
+      - name: Install optional extraction test dependencies
+        if: ${{ matrix.safety_suite == 'agent' }}
+        run: >-
+          python -m pip install --only-binary=:all: -r requirements-extraction.txt
 
       - name: Verify dependencies
         run: python -m pip check

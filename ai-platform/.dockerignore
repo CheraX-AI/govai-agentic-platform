@@ -14,4 +14,12 @@
 **/build
 **/dist
 **/tests
+!services/agent-service/tests/
+services/agent-service/tests/*
+!services/agent-service/tests/extraction_fixtures.py
+!services/agent-service/tests/test_extraction.py
+!services/agent-service/tests/test_extraction_tools.py
+!services/agent-service/tests/test_extraction_review.py
+!services/agent-service/tests/test_extraction_paddle.py
+!services/agent-service/tests/test_extraction_card.py
 .git

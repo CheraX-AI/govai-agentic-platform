@@ -8,6 +8,7 @@ __pycache__/
 
 # Test and tool cache
 .pytest_cache/
+extraction-summary.json
 
 # LangGraph local server data
 .langgraph_api/
