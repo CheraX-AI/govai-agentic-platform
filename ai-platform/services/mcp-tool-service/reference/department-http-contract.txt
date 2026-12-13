@@ -1,0 +1,33 @@
+ACTUAL DEPARTMENT CONTRACT - MEMBER 4 SERVICE
+
+Source: feature/dummy-department-service, commit
+135d443c0df1f1d74e88216ec5cdf9047a93d205.
+See reference/live-department-integration.md for runtime, checks and limits.
+This replaces the earlier proposed response shapes; no form_document metadata
+or expected_source field is required from the department anymore.
+
+GET /services -> JSON services array with service_id,title,form_id,form_version.
+GET /forms/{form_id} -> JSON form_id,version,title,fields.
+Each field: name,type (string/date),required,optional format (date/email).
+GET /forms/{form_id}/requirements -> JSON form_id,version,required_documents,
+validation_rules. Each required document: document_type,title. The list means
+required=true in the normalized MCP result. Validation rules use field schemas.
+GET /forms/{form_id}/document -> raw application/pdf with attachment filename.
+
+Currently one demo_tin_registration form, version "1.0": full_name,nic_number,
+date_of_birth (format=date),email (type=string,format=email). All are required.
+The only required document is nic, title National Identity Card.
+The backend NIC rule is a required string, not an official NIC validity check.
+
+Actual download filename: demo_tin_registration_v1.0.pdf. No advertised hash
+or version header exists. Reviewed document pins are configured separately in
+reference/department-document-pins.json and verified on real downloads.
+
+Unknown form: 404 with code=form_not_found. Unsupported method: 405.
+The client maps errors to fixed safe MCP isError results, not raw server bodies.
+
+MCP outputs retain synthetic=true because this is a demo department service,
+and data_source=department_http identifies actual HTTP reads. They preserve
+field formats and validation_rules. Unsupported properties/rules fail closed.
+No profile-source policy or document verification is invented from the schema.
+Draft validation, storage, retrieval and citizen ownership belong to core-service.

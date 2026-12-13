@@ -1,0 +1,5 @@
+mcp[cli]==2.3.0
+httpx2>=2.10,<3
+pydantic>=2.12,<3
+jsonschema>=4.20,<5
+pytest>=8,<10

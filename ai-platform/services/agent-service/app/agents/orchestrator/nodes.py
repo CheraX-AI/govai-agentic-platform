@@ -262,6 +262,16 @@ def has_failed(state):
     return failed
 
 
+def pending_fields_of(state):
+    """The field names an application in progress waits for; [] when there is none."""
+
+    # Names only; the flow never holds values
+    flow = state.get("application") or {}
+    pending = list(flow.get("pending_fields") or [])
+
+    return pending
+
+
 # Helper functions
 
 def reply_without_answer(reply, failure):
