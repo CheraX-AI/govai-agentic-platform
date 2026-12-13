@@ -19,6 +19,10 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/database"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/history"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile"
+	profilehttp "github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/httpapi"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/agentclient"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/pgstore"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
@@ -116,12 +120,52 @@ func run() error {
 		slog.Warn("conversation history routes are off: KNOWLEDGE_AGENT_URL does not end in /api/v1/chat")
 	}
 
+	// Document extraction is off unless configured; its routes stay unmounted then
+	profileConfig, err := profile.LoadConfig()
+	if err != nil {
+		return err
+	}
+
+	var profileRoutes httpapi.ProfileRoutes
+	var runner *profile.Runner
+	if profileConfig.Enabled {
+		if agentConfig.ExtractionURL == "" {
+			return config.ErrConfig
+		}
+
+		store := pgstore.New(pool)
+		service, err := profile.NewService(profileConfig, store, store, profileConfig.Ring, time.Now)
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		profileRoutes = profilehttp.New(service, profileConfig.MaxImageBytes)
+
+		extractor, err := agentclient.New(agentclient.Config{
+			URL:         agentConfig.ExtractionURL,
+			AuthMode:    agentConfig.HTTP.AuthMode,
+			BearerToken: agentConfig.HTTP.BearerToken,
+			Timeout:     profileConfig.AgentTimeout,
+		}, &http.Client{Transport: agentTransport})
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		runner, err = profile.NewRunner(profileConfig, store, extractor, profileConfig.Ring, time.Now, slog.Default())
+		if err != nil {
+			return config.ErrConfig
+		}
+	} else {
+		slog.Info("document extraction is off")
+	}
+
 	// Mount protected chat routes and start the HTTPS server.
 	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), httpapi.Settings{
 		Origins:       c.Origins,
 		Timeout:       c.RequestTimeout,
 		MaxConcurrent: c.MaxConcurrent,
 		History:       saved,
+		Profile:       profileRoutes,
 	})
 	if err != nil {
 		return err
@@ -139,6 +183,18 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// The extraction runner stops with the server
+	runnerDone := make(chan struct{})
+	if runner != nil {
+		go func() {
+			runner.Run(ctx)
+			close(runnerDone)
+		}()
+	} else {
+		close(runnerDone)
+	}
+
 	done := make(chan error, 1)
 	go func() {
 		slog.Info("starting core chat API", "port", c.Port)
@@ -162,6 +218,13 @@ func run() error {
 	}
 
 	err = <-done
+
+	// Wait for the runner to finish its job, but not for long
+	select {
+	case <-runnerDone:
+	case <-time.After(15 * time.Second):
+	}
+
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

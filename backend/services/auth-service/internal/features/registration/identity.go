@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+
+	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/nic"
 )
 
 var (
@@ -23,26 +25,12 @@ type NIC struct{ original string }
 // Only suffix case is normalized for lookup; no digits are inserted or removed.
 // Whitespace, separators and Unicode lookalikes are rejected rather than repaired.
 func ParseNIC(input string) (NIC, error) {
-	digits := len(input)
-	if digits == 10 {
-		switch input[9] {
-		case 'v', 'V', 'x', 'X':
-		default:
-			return NIC{}, ErrNICFormat
-		}
-
-		digits = 9
-	} else if digits != 12 {
+	number, err := nic.Parse(input)
+	if err != nil {
 		return NIC{}, ErrNICFormat
 	}
 
-	for i := 0; i < digits; i++ {
-		if input[i] < '0' || input[i] > '9' {
-			return NIC{}, ErrNICFormat
-		}
-	}
-
-	return NIC{original: input}, nil
+	return NIC{original: number.RestrictedOriginal()}, nil
 }
 
 // NormalizedNumber is sensitive: only registration/storage adapters may use it.
