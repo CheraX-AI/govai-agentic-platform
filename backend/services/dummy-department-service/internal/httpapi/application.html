@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIN registration demo | GovAI</title>
+<style>
+:root{font:16px/1.5 "Segoe UI",Arial,sans-serif;color:#182b3d;background:#f3f6f8;--teal:#075f58;--muted:#465965;--line:#bdcbd2}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}[hidden]{display:none!important}
+.masthead{background:#152b3d;color:#fff}.masthead-inner,main{width:min(920px,100% - 40px);margin:auto}
+.masthead-inner{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0}.brand{font-size:1.1rem;font-weight:750;letter-spacing:.02em}.brand small{display:block;font-size:.78rem;font-weight:400;color:#c7d9e4}
+.masthead a{color:#fff;text-underline-offset:4px;text-align:right;font-size:.9rem}main{padding:36px 0 52px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(1.72rem,5vw,2.65rem);line-height:1.12;letter-spacing:-.035em}.intro{margin-top:9px;color:var(--muted)}
+.card{border:1px solid #d8e2e7;border-radius:12px;background:white;overflow:hidden;margin-top:22px;box-shadow:0 3px 14px #152b3d08}
+.panel-header{padding:20px 26px;background:#e8f3f1;border-bottom:1px solid #d7e7e4}.panel-header h2{font-size:1.32rem;color:#144f4a}.panel-header p{font-size:.9rem;color:var(--muted)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;padding:24px 26px}.wide{grid-column:1/-1}
+label{display:block;font-weight:650;font-size:.92rem}label small{color:var(--muted);font-weight:400}
+input,select{width:100%;min-height:45px;padding:8px 11px;margin-top:5px;color:#182b3d;border:1px solid #98aeb9;border-radius:6px;background:white}input[type=date]{min-width:0}input::placeholder{color:#647681}
+:focus-visible{outline:3px solid #16837a;outline-offset:3px}
+.actions{display:flex;justify-content:flex-end;align-items:center;gap:14px;padding:16px 26px;border-top:1px solid #e0e8ec;background:#fbfcfd}
+button{border:1px solid var(--teal);border-radius:7px;padding:9px 17px;background:var(--teal);color:white;font-weight:650;cursor:pointer}
+#result{margin-right:auto;color:var(--teal);font-size:.9rem}.actions button:hover{filter:brightness(.94)}
+@media(max-width:570px){main{padding-top:26px}.fields{grid-template-columns:1fr;gap:14px;padding:20px 16px}.panel-header,.actions{padding-left:16px;padding-right:16px}}
+</style>
+<script defer src="/application.js"></script>
+</head>
+<body>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">GovAI <small>Demo Department Service</small></div>
+    <a href="/forms/demo_tin_registration/document">Download form PDF</a>
+  </div>
+</header>
+<main>
+  <h1>TIN registration application</h1>
+  <p class="intro">Use fictional details to preview a demo application.</p>
+  <form class="card" id="application" autocomplete="off" method="post">
+    <section aria-labelledby="applicant-title">
+      <header class="panel-header">
+        <h2 id="applicant-title">Applicant details</h2>
+      </header>
+      <div class="fields">
+        <label>NIC number<input name="nic_number" required></label>
+        <label>Full name (English)<input name="full_name" required></label>
+        <label>Date of birth<input name="date_of_birth" type="date" required></label>
+        <label>Gender<select name="gender" required><option value="">Select gender</option><option>Female</option><option>Male</option><option>Other</option><option>Prefer not to say</option></select></label>
+        <label>Nationality<input name="nationality" required></label>
+        <label>Preferred language<select name="preferred_language" required><option value="">Select language</option><option>English</option><option>Sinhala</option><option>Tamil</option></select></label>
+      </div>
+    </section>
+    <section aria-labelledby="address-title">
+      <header class="panel-header">
+        <h2 id="address-title">Address</h2>
+        <p>Address line 2 is optional.</p>
+      </header>
+      <div class="fields">
+        <label class="wide">Address line 1<input name="address_line_1" required></label>
+        <label class="wide">Address line 2 <small>(optional)</small><input name="address_line_2"></label>
+        <label>District<input name="district" required></label>
+        <label>Province<input name="province" required></label>
+      </div>
+    </section>
+    <section aria-labelledby="contact-title">
+      <header class="panel-header">
+        <h2 id="contact-title">Contact information</h2>
+      </header>
+      <div class="fields">
+        <label>Mobile number<input name="mobile_number" type="tel" required></label>
+        <label>Email address<input name="email" type="email" required></label>
+      </div>
+    </section>
+    <div class="actions">
+      <p id="result" role="status"></p>
+      <button type="submit" id="check" disabled>Check details</button>
+    </div>
+  </form>
+</main>
+</body>
+</html>
