@@ -1,7 +1,7 @@
 # Real department HTTP integration
 
-Target: Member 4's actual Go service, cached commit
-135d443c0df1f1d74e88216ec5cdf9047a93d205. No new mock backend is part of this change.
+Target: Member 4's actual Go service, commit
+69f7992159487501e2511296a9235649600cecd5 (in-repo on Dev). No new mock backend is part of this change.
 
 ## Runtime and limits
 
