@@ -1,51 +1,65 @@
-"""HTTP-backed MCP stdio entry point; no local mock startup exists."""
+"""HTTP-backed MCP entry point for stdio or streamable HTTP; no local mock startup exists."""
 
 import os
 import ssl
 import sys
-from pathlib import Path
 
 import httpx2 as httpx
 
 from govai_mcp.adapters.department.http import HttpDepartmentAdapter, load_document_pins
+from govai_mcp.config import ConfigError, load_settings
 from govai_mcp.server import create_server
+from govai_mcp.transport import run_http
 
 
 def main():
-    """Select an explicit backend and keep diagnostics off the MCP stdout stream."""
-    mode = os.environ.get("GOVAI_MCP_MODE", "")
-    if mode != "department-http":
-        print(
-            "STOP: set GOVAI_MCP_MODE=department-http; mock startup has been removed.",
-            file=sys.stderr,
-        )
-        return 2
-    base_url = os.environ.get("GOVAI_DEPARTMENT_BASE_URL", "")
-    pins_file = os.environ.get("GOVAI_DEPARTMENT_PINS_FILE", "")
-    if not base_url or not pins_file:
-        print(
-            "STOP: HTTP mode requires GOVAI_DEPARTMENT_BASE_URL and GOVAI_DEPARTMENT_PINS_FILE.",
-            file=sys.stderr,
-        )
-        return 2
+    """Read settings, build the server and run the chosen transport; diagnostics go to stderr."""
+
+    # Read the settings
     try:
-        pins = load_document_pins(Path(pins_file))
-        ca_file = os.environ.get("GOVAI_DEPARTMENT_CA_FILE") or None
+        settings = load_settings(os.environ)
+
+    except ConfigError as error:
+        print("STOP: " + str(error), file=sys.stderr)
+        return 2
+
+    try:
+        # Load the reviewed pins and build the TLS context
+        pins = load_document_pins(settings.pins_file)
+        ca_file = str(settings.ca_file) if settings.ca_file else None
         tls = ssl.create_default_context(cafile=ca_file)
+
+        # Build the department adapter
         adapter = HttpDepartmentAdapter(
-            base_url,
+            settings.base_url,
             transport=httpx.AsyncHTTPTransport(verify=tls, retries=0),
+            timeout_seconds=settings.department_timeout_seconds,
             document_pins=pins,
             require_reviewed_pins=True,
+            internal_hosts=settings.internal_hosts,
+            max_document_bytes=settings.max_document_bytes,
+            cache_seconds=settings.cache_seconds,
+            synthetic=settings.synthetic,
         )
-        server = create_server(mode=mode, adapter=adapter)
+
+        # Build the MCP server
+        server = create_server(
+            adapter=adapter, tool_timeout_seconds=settings.tool_timeout_seconds
+        )
+
     except (OSError, ValueError):
         print(
             "STOP: department HTTP configuration is invalid; no mock fallback.",
             file=sys.stderr,
         )
         return 2
-    server.run(transport="stdio")
+
+    # Run the chosen transport
+    if settings.transport == "http":
+        run_http(server, settings)
+    else:
+        server.run(transport="stdio")
+
     return 0
 
 

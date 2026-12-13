@@ -77,8 +77,15 @@ def run_checks(source: Path, pytest_args: list[str]) -> int:
                     flush=True,
                 )
                 result = subprocess.run(
-                    [sys.executable, "-m", "pytest", "tests", *pytest_args,
-                     "--basetemp", str(owned / "pytest")],
+                    [
+                        sys.executable,
+                        "-m",
+                        "pytest",
+                        "tests",
+                        *pytest_args,
+                        "--basetemp",
+                        str(owned / "pytest"),
+                    ],
                     cwd=service,
                     env=env,
                     check=False,

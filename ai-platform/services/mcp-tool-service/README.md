@@ -7,7 +7,10 @@ accounts, synthetic policy harnesses or sample JSON/PDF files in this service.
 ## Layout
 
 ```text
-src/govai_mcp/                 Runtime models, HTTP adapter, server and entry point
+src/govai_mcp/                 Server, entry point, config.py, auth.py, transport.py
+src/govai_mcp/adapters/department/  HTTP adapter, pins.py, cache.py, responses.py
+Dockerfile, .dockerignore     Container image (HTTP transport on port 8040)
+.env.example                  Every setting with a one-line comment
 scripts/check_live_department.py
 scripts/run_department_checks.py
 tests/conftest.py             Real-service connection setup; not fabricated data
@@ -47,6 +50,38 @@ The process waits for MCP messages, not ordinary terminal chat. An agent client
 can launch the same interpreter/module/environment. Missing configuration or the
 removed mock mode fails explicitly. HTTP is loopback development only; other
 origins require verified HTTPS. Optional GOVAI_DEPARTMENT_CA_FILE supplies its CA.
+
+## HTTP transport
+
+The default transport is stdio. For HTTP (used by the container), set
+GOVAI_MCP_TRANSPORT=http and a token of 32-8192 printable ASCII characters:
+
+```powershell
+$env:GOVAI_MCP_TRANSPORT = 'http'
+$env:MCP_TOOL_TOKEN = 'a-long-random-token-of-at-least-32-characters'
+.\.venv\Scripts\python.exe -m govai_mcp
+```
+
+- MCP is served at /mcp (stateless streamable HTTP, JSON responses) on
+  GOVAI_MCP_HTTP_HOST:GOVAI_MCP_HTTP_PORT (default 127.0.0.1:8040).
+- Every request except GET /healthz needs `Authorization: Bearer <MCP_TOOL_TOKEN>`.
+  /healthz is liveness only and never calls the department.
+- Binding a non-loopback host requires GOVAI_MCP_ALLOWED_HOSTS (host:port or host:*).
+- The X-GovAI-Citizen-Ticket header is passed through as an opaque value, never
+  decoded or logged; core-service is the only verifier.
+
+Cache: GOVAI_DEPARTMENT_CACHE_SECONDS (default 30, 0 = off) caches the catalogue,
+form and requirements per version. The PDF is never cached; it is downloaded and
+hash-checked on every call.
+
+Internal hosts: plain HTTP is allowed for loopback and for the host names in
+GOVAI_DEPARTMENT_INTERNAL_HOSTS (cluster-internal services). Other origins need HTTPS.
+
+Synthetic flag: GOVAI_DEPARTMENT_SYNTHETIC (default true) sets the `synthetic`
+label on every result; set false once the department serves real data.
+
+Build the image with `docker build -t govai-mcp-tool-service .`. The base URL,
+allowed hosts and token come from the k3s ConfigMap and Secret, never the image.
 
 ## Tests with your already running actual Go service
 
@@ -88,6 +123,9 @@ The CI-only checkout contains Member 4's own service files; no department sample
 JSON/PDF is copied into the MCP source tree or committed as an MCP test fixture.
 
 ## Coverage limits
+
+The runtime image installs pytest because requirements.txt mixes runtime and test
+packages; splitting them is a later task.
 
 The suite checks actual catalogue/form/rule responses, MCP argument schemas,
 unknown forms/tools, 404/405 handling, versioned PDF bytes/hash, wrong operator

@@ -48,13 +48,14 @@ class RequiredDocument(StrictModel):
 
 
 MAX_DOCUMENT_BYTES = 65536
+MAX_DOCUMENT_BYTES_LIMIT = 5242880
 
 
 class DepartmentResult(StrictModel):
-    """Label demo data accurately even when it arrives through real HTTP."""
+    """Labels how the result was obtained and whether the department data is synthetic."""
 
     data_source: Literal["department_http"] = "department_http"
-    synthetic: Literal[True] = True
+    synthetic: bool
     official_submission_supported: Literal[False] = False
 
 
@@ -97,7 +98,7 @@ class FormDocument(DepartmentResult):
     filename: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.pdf$")
     media_type: Literal["application/pdf"]
     resource_uri: str = Field(max_length=300)
-    size_bytes: int = Field(gt=0, le=MAX_DOCUMENT_BYTES)
+    size_bytes: int = Field(gt=0, le=MAX_DOCUMENT_BYTES_LIMIT)
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     hash_verification: Literal["reviewed_pin", "calculated_only"]
 

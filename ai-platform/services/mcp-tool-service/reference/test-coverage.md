@@ -34,3 +34,13 @@ claim that fewer real-service cases cover every previous injected failure.
 CI starts the pinned service and fails if startup or validation fails. The local
 runner exercises the same sequence. Hosted GitHub status is known only after
 these changes are pushed and the workflow actually runs.
+
+HTTP transport tests (also against the real Go service, no mocks):
+- tests/unit/test_config.py: settings defaults, ranges, token rules, internal
+  hosts, non-loopback bind, plain-HTTP internal host rule.
+- tests/unit/test_cache.py: TTL cache hit, expiry, zero seconds, keys, full clear.
+- tests/integration/test_http_transport.py: real subprocess over HTTP with a
+  bearer token, 401 without or with a wrong token, open /healthz, two concurrent
+  clients, startup without a token, citizen ticket header read and never logged.
+- tests/integration/test_department_cache.py: real counting network transport
+  shows cached reads skip repeats, the PDF is always downloaded, 0 turns it off.

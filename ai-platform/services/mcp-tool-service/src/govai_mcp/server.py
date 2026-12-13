@@ -1,7 +1,8 @@
-"""Four development-only department tools using the official MCP SDK 2.3."""
+"""Read-only department tools and the form PDF resource, using the official MCP SDK 2.3."""
 
 import asyncio
 import json
+import math
 from collections.abc import Awaitable
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
@@ -59,10 +60,12 @@ def error_result(code: str) -> CallToolResult:
     )
 
 
-async def call_department(operation: Awaitable[Any]) -> CallToolResult:
+async def call_department(
+    operation: Awaitable[Any], timeout_seconds=TOOL_TIMEOUT_SECONDS
+) -> CallToolResult:
     """Map backend failures before the SDK wraps exceptions; never expose their text."""
     try:
-        async with asyncio.timeout(TOOL_TIMEOUT_SECONDS):
+        async with asyncio.timeout(timeout_seconds):
             reply = await operation
             body = reply.model_dump(mode="json", exclude_none=True)
             return CallToolResult(
@@ -106,7 +109,10 @@ class StrictMCPServer(MCPServer):
 
 
 def create_server(
-    *, adapter: DepartmentAdapter, mode: str = "department-http"
+    *,
+    adapter: DepartmentAdapter,
+    mode: str = "department-http",
+    tool_timeout_seconds=TOOL_TIMEOUT_SECONDS,
 ) -> StrictMCPServer:
     """Register read-only HTTP tools; a configured adapter is always required."""
     if mode != "department-http":
@@ -115,6 +121,8 @@ def create_server(
         )
     if adapter is None:
         raise ValueError("A configured HTTP department adapter is required")
+    if not 0 < tool_timeout_seconds <= 30 or not math.isfinite(tool_timeout_seconds):
+        raise ValueError("Tool timeout must be positive and at most 30 seconds")
     department = adapter
 
     @asynccontextmanager
@@ -128,11 +136,11 @@ def create_server(
                 await close()
 
     server = StrictMCPServer(
-        "GovAI demo department tools",
+        "GovAI department tools",
         version="0.5.0",
         log_level="WARNING",
         lifespan=lifespan,
-        instructions="Development-only synthetic department data. No citizen-data or submission tools.",
+        instructions="Read-only department form tools. No citizen-data or submission tools.",
     )
     hints = ToolAnnotations(
         readOnlyHint=True,
@@ -143,35 +151,39 @@ def create_server(
 
     @server.tool(annotations=hints)
     async def list_department_services() -> Annotated[CallToolResult, ServiceCatalog]:
-        """List the synthetic department's demo services. Returns no citizen information."""
-        return await call_department(department.list_services())
+        """List the department services open for online application. Returns no citizen information."""
+        return await call_department(department.list_services(), tool_timeout_seconds)
 
     @server.tool(annotations=hints)
     async def get_application_form(
         form_id: FormID,
     ) -> Annotated[CallToolResult, ApplicationForm]:
         """Read a catalogue-listed form's fields, formats and version. No citizen values."""
-        return await call_department(department.get_form(form_id))
+        return await call_department(department.get_form(form_id), tool_timeout_seconds)
 
     @server.tool(annotations=hints)
     async def get_required_documents(
         form_id: FormID,
     ) -> Annotated[CallToolResult, DocumentRequirements]:
         """Read required document types and field validation rules for the matching form version."""
-        return await call_department(department.get_requirements(form_id))
+        return await call_department(
+            department.get_requirements(form_id), tool_timeout_seconds
+        )
 
     @server.tool(annotations=hints)
     async def get_form_document(
         form_id: FormID,
     ) -> Annotated[CallToolResult, FormDocument]:
-        """Get a versioned synthetic PDF resource link and integrity metadata. No citizen data."""
-        result = await call_department(department.get_form_document(form_id))
+        """Get a versioned form PDF resource link and integrity metadata. No citizen data."""
+        result = await call_department(
+            department.get_form_document(form_id), tool_timeout_seconds
+        )
         if not result.is_error:
             result.content.append(
                 ResourceLink(
                     uri=result.structured_content["resource_uri"],
                     name=result.structured_content["filename"],
-                    description="Blank synthetic demonstration form; not an official IRD form.",
+                    description="Blank department application form.",
                     mimeType="application/pdf",
                     size=result.structured_content["size_bytes"],
                 )
@@ -181,7 +193,7 @@ def create_server(
     async def read_pdf(form_id: str, version: str) -> bytes:
         """Apply the same deadline and safe errors to resource reads as tool calls."""
         try:
-            async with asyncio.timeout(TOOL_TIMEOUT_SECONDS):
+            async with asyncio.timeout(tool_timeout_seconds):
                 return await department.read_form_document(form_id, version=version)
         except DepartmentError as error:
             code = (
@@ -195,7 +207,7 @@ def create_server(
 
     @server.resource(
         "govai-department://forms/{form_id}/{version}/document",
-        name="Versioned demo department PDF",
+        name="Versioned department form PDF",
         mime_type="application/pdf",
     )
     async def department_form_pdf(form_id: str, version: str) -> bytes:

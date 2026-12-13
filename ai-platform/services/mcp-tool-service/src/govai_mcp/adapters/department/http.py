@@ -8,113 +8,52 @@ import math
 import re
 from collections.abc import Mapping
 from email.message import Message
-from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
-from pydantic import Field, ValidationError, model_validator
+from pydantic import ValidationError
 
 from govai_mcp.adapters.department.base import DepartmentError
+from govai_mcp.adapters.department.cache import TtlCache
+from govai_mcp.adapters.department.pins import (
+    MAX_JSON_BYTES,
+    DocumentPin,
+    load_document_pins,
+    unique_object,
+)
+from govai_mcp.adapters.department.responses import (
+    DepartmentCatalogResponse,
+    DepartmentFormResponse,
+    DepartmentRequirementsResponse,
+)
 from govai_mcp.models.department import (
     ID_PATTERN,
     MAX_DOCUMENT_BYTES,
+    MAX_DOCUMENT_BYTES_LIMIT,
     ApplicationForm,
-    DepartmentField,
     DocumentRequirements,
     FormDocument,
     FormField,
-    FormID,
-    FormVersion,
     RequiredDocument,
     ServiceCatalog,
-    ServiceSummary,
     StrictModel,
 )
 
-MAX_JSON_BYTES = 65536
+__all__ = [
+    "DepartmentCatalogResponse",
+    "DepartmentFormResponse",
+    "DepartmentRequirementsResponse",
+    "DocumentPin",
+    "HttpDepartmentAdapter",
+    "MAX_JSON_BYTES",
+    "load_document_pins",
+    "unique_object",
+    "validate_base_url",
+]
 
 
-class DepartmentCatalogResponse(StrictModel):
-    """Validate the department catalogue before any form lookup."""
-
-    services: list[ServiceSummary] = Field(max_length=50)
-
-
-class DepartmentFormResponse(StrictModel):
-    """Validate the wire schema without inventing profile-source policy."""
-
-    form_id: FormID
-    version: FormVersion
-    title: str = Field(min_length=1, max_length=160)
-    fields: list[DepartmentField] = Field(min_length=1, max_length=32)
-
-    @model_validator(mode="after")
-    def unique_fields(self) -> "DepartmentFormResponse":
-        names = [item.name for item in self.fields]
-        if len(set(names)) != len(names):
-            raise ValueError("Duplicate form fields")
-        return self
-
-
-class DepartmentRequiredDocument(StrictModel):
-    """Represent one item in the backend required-document list."""
-
-    document_type: str = Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")
-    title: str = Field(min_length=1, max_length=160)
-
-
-class DepartmentRequirementsResponse(StrictModel):
-    """Preserve typed rules for comparison with the matching form schema."""
-
-    form_id: FormID
-    version: FormVersion
-    required_documents: list[DepartmentRequiredDocument] = Field(max_length=16)
-    validation_rules: list[DepartmentField] = Field(min_length=1, max_length=32)
-
-
-class DocumentPin(StrictModel):
-    """Bind reviewed PDF bytes and filename to a particular form version."""
-
-    form_id: FormID
-    version: FormVersion
-    filename: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.pdf$")
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-
-
-class ReviewedPins(StrictModel):
-    """Describe an operator-reviewed pin file and its source commit."""
-
-    source_revision: str = Field(pattern=r"^[0-9a-f]{40}$")
-    documents: list[DocumentPin] = Field(min_length=1, max_length=100)
-
-
-def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Reject duplicate JSON keys instead of silently keeping the last value."""
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("Duplicate JSON key")
-        result[key] = value
-    return result
-
-
-def load_document_pins(path: Path) -> dict[tuple[str, str], DocumentPin]:
-    """Read bounded operator configuration; tool arguments cannot supply this path."""
-    with path.open("rb") as file:
-        raw = file.read(MAX_JSON_BYTES + 1)
-    if len(raw) > MAX_JSON_BYTES:
-        raise ValueError("Document pin configuration is too large")
-    config = ReviewedPins.model_validate(
-        json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
-    )
-    pins = {(pin.form_id, pin.version): pin for pin in config.documents}
-    if len(pins) != len(config.documents):
-        raise ValueError("Duplicate form/version pins")
-    return pins
-
-
-def validate_base_url(value: str) -> str:
-    """Accept a configured origin only; plaintext is limited to loopback development."""
+def validate_base_url(value: str, internal_hosts=()) -> str:
+    """Accept a configured origin only; plaintext is limited to loopback or listed internal hosts."""
     if (
         not isinstance(value, str)
         or len(value) > 2048
@@ -142,9 +81,9 @@ def validate_base_url(value: str) -> str:
             loopback = ipaddress.ip_address(url.host).is_loopback
         except ValueError:
             loopback = url.host == "localhost"
-        if not loopback:
+        if not loopback and url.host.lower() not in internal_hosts:
             raise ValueError(
-                "Plain HTTP is allowed only for explicitly configured loopback development"
+                "Plain HTTP is allowed only for loopback or configured internal hosts"
             )
     return str(url).rstrip("/") + "/"
 
@@ -160,16 +99,25 @@ class HttpDepartmentAdapter:
         timeout_seconds: float = 2.0,
         document_pins: Mapping[tuple[str, str], DocumentPin] | None = None,
         require_reviewed_pins: bool = False,
+        internal_hosts=(),
+        max_document_bytes=MAX_DOCUMENT_BYTES,
+        cache_seconds=0,
+        synthetic=True,
     ):
         """Require an explicit transport and keep PDF checks isolated by form/version."""
-        origin = validate_base_url(base_url)
+        origin = validate_base_url(base_url, internal_hosts)
         if transport is None:
             raise ValueError("An explicit department transport is required")
         if not 0 < timeout_seconds <= 5 or not math.isfinite(timeout_seconds):
             raise ValueError(
                 "Department timeout must be positive and at most five seconds"
             )
+        if not 1024 <= max_document_bytes <= MAX_DOCUMENT_BYTES_LIMIT:
+            raise ValueError("Department document size limit is out of range")
         self._timeout = timeout_seconds
+        self._max_document_bytes = max_document_bytes
+        self._synthetic = synthetic
+        self._cache = TtlCache(cache_seconds)
         self._pins = dict(document_pins or {})
         self._require_pins = require_reviewed_pins
         self._observed_hashes: dict[tuple[str, str], str] = {}
@@ -202,7 +150,7 @@ class HttpDepartmentAdapter:
         self, path: str, *, pdf: bool = False, with_headers: bool = False
     ) -> Any:
         """Fetch bounded bytes and map failures without exposing backend error bodies."""
-        limit = MAX_DOCUMENT_BYTES if pdf else MAX_JSON_BYTES
+        limit = self._max_document_bytes if pdf else MAX_JSON_BYTES
         too_large = (
             "form_document_too_large" if pdf else "department_response_too_large"
         )
@@ -272,14 +220,24 @@ class HttpDepartmentAdapter:
         """Parse strict JSON before constructing the expected response model."""
         payload = await self._get(path)
         try:
-            obj = json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_object)
+            obj = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_object)
             return model.model_validate(obj)
         except (ValueError, UnicodeError, RecursionError, ValidationError):
             raise DepartmentError("invalid_department_response") from None
 
-    async def list_services(self) -> ServiceCatalog:
-        """Reject duplicate services and conflicting current versions for one form."""
+    async def get_catalogue(self):
+        """Return the validated catalogue response, from the cache when fresh."""
+
+        # Use the cached response when one is still fresh
+        key = ("services",)
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
+
+        # Fetch the catalogue
         result = await self._get_json("services", DepartmentCatalogResponse)
+
+        # Reject duplicate services and conflicting versions before caching
         if len({item.service_id for item in result.services}) != len(result.services):
             raise DepartmentError("invalid_department_response")
         versions = {}
@@ -287,19 +245,40 @@ class HttpDepartmentAdapter:
             if item.form_id in versions and versions[item.form_id] != item.form_version:
                 raise DepartmentError("invalid_department_response")
             versions[item.form_id] = item.form_version
-        return ServiceCatalog(data_source="department_http", services=result.services)
+
+        # Cache only the validated response
+        self._cache.put(key, result)
+
+        return result
+
+    async def list_services(self) -> ServiceCatalog:
+        """Build the catalogue result with the current synthetic flag."""
+
+        # Read the catalogue, from the cache when fresh
+        result = await self.get_catalogue()
+        return ServiceCatalog(
+            data_source="department_http",
+            synthetic=self._synthetic,
+            services=result.services,
+        )
 
     async def _get_form_definition(self, form_id: str) -> DepartmentFormResponse:
         """Allow only catalogue-listed forms with matching identifiers and versions."""
         self._check_form_id(form_id)
         # The model selects an ID, never a URL or an arbitrary backend path.
-        catalogue = await self.list_services()
+        catalogue = await self.get_catalogue()
         versions = {item.form_id: item.form_version for item in catalogue.services}
         if form_id not in versions:
             raise DepartmentError("form_not_found")
+        # A new catalogue version gives a new cache key.
+        key = ("form", form_id, versions[form_id])
+        cached = self._cache.get(key)
+        if cached is not None:
+            return cached
         form = await self._get_json(f"forms/{form_id}", DepartmentFormResponse)
         if form.form_id != form_id or form.version != versions[form_id]:
             raise DepartmentError("invalid_department_response")
+        self._cache.put(key, form)
         return form
 
     async def get_form(self, form_id: str) -> ApplicationForm:
@@ -307,6 +286,7 @@ class HttpDepartmentAdapter:
         form = await self._get_form_definition(form_id)
         return ApplicationForm(
             data_source="department_http",
+            synthetic=self._synthetic,
             form_id=form.form_id,
             version=form.version,
             title=form.title,
@@ -318,9 +298,13 @@ class HttpDepartmentAdapter:
     async def get_requirements(self, form_id: str) -> DocumentRequirements:
         """Keep rules only when they describe the exact returned form version."""
         form = await self._get_form_definition(form_id)
-        result = await self._get_json(
-            f"forms/{form_id}/requirements", DepartmentRequirementsResponse
-        )
+        key = ("requirements", form_id, form.version)
+        cached = self._cache.get(key)
+        result = cached
+        if result is None:
+            result = await self._get_json(
+                f"forms/{form_id}/requirements", DepartmentRequirementsResponse
+            )
         if result.form_id != form_id or result.version != form.version:
             raise DepartmentError("invalid_department_response")
         types = [item.document_type for item in result.required_documents]
@@ -330,10 +314,14 @@ class HttpDepartmentAdapter:
         fields = {item.name: item.model_dump() for item in form.fields}
         if len(rules) != len(result.validation_rules) or rules != fields:
             raise DepartmentError("invalid_department_response")
+        # Only a fresh response is stored; a hit must not reset its expiry
+        if cached is None:
+            self._cache.put(key, result)
         # The API's required_documents list defines required items; no optional
         # flag exists on this wire contract. Preserve canonical lowercase codes.
         return DocumentRequirements(
             data_source="department_http",
+            synthetic=self._synthetic,
             form_id=form_id,
             version=form.version,
             validation_rules=result.validation_rules,
@@ -377,6 +365,7 @@ class HttpDepartmentAdapter:
         try:
             metadata = FormDocument(
                 data_source="department_http",
+                synthetic=self._synthetic,
                 form_id=form.form_id,
                 version=form.version,
                 filename=filename,
