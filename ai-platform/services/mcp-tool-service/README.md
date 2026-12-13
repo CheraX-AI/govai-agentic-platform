@@ -18,8 +18,12 @@ tests/integration/            Actual HTTP/stdio and startup validation
 tests/unit/test_validation.py Invalid caller/config inputs with real adapters
 reference/                   Contract, reviewed PDF pins and integration notes
 pyproject.toml
-requirements.txt
+requirements.txt              Runtime and test packages for local runs and CI
+requirements.lock             Hash-locked runtime wheels for the Docker image
 ```
+
+After changing a runtime package in requirements.txt, regenerate requirements.lock
+with the command in its first line.
 
 The reviewed PDF pins in reference/department-document-pins.json remain necessary
 operator configuration. They are not sample responses. PDF bytes are obtained
@@ -123,9 +127,6 @@ The CI-only checkout contains Member 4's own service files; no department sample
 JSON/PDF is copied into the MCP source tree or committed as an MCP test fixture.
 
 ## Coverage limits
-
-The runtime image installs pytest because requirements.txt mixes runtime and test
-packages; splitting them is a later task.
 
 The suite checks actual catalogue/form/rule responses, MCP argument schemas,
 unknown forms/tools, 404/405 handling, versioned PDF bytes/hash, wrong operator
