@@ -13,6 +13,10 @@ opencv-contrib-python==4.10.0.84
 
 numpy==2.3.5
 
+# Match the Agent tracing SDK when CI installs OCR into the same environment.
+
+opentelemetry-api==1.45.3
+
 # The optional review image also runs the extraction tests.
 
 pytest==9.1.1
