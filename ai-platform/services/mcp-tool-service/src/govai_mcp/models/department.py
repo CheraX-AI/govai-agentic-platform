@@ -24,6 +24,8 @@ class DepartmentField(StrictModel):
     type: Literal["string", "date"]
     required: bool
     format: Literal["date", "email"] | None = None
+    label: str | None = Field(default=None, min_length=1, max_length=160)
+    source: Literal["profile", "account", "citizen_input"] | None = None
 
     @model_validator(mode="after")
     def compatible_format(self) -> "DepartmentField":
