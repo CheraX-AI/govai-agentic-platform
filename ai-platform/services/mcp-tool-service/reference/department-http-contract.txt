@@ -1,7 +1,8 @@
 ACTUAL DEPARTMENT CONTRACT - MEMBER 4 SERVICE
 
-Source: feature/dummy-department-service, commit
-135d443c0df1f1d74e88216ec5cdf9047a93d205.
+Source: separate repo CheraX-AI/govai-demo-department-service, commit
+417d923bd51a46cefd20eb29ea4c2d0633d4dc6d.
+Deployed on Heroku; MCP reaches it over HTTPS.
 See reference/live-department-integration.md for runtime, checks and limits.
 This replaces the earlier proposed response shapes; no form_document metadata
 or expected_source field is required from the department anymore.
@@ -14,8 +15,10 @@ validation_rules. Each required document: document_type,title. The list means
 required=true in the normalized MCP result. Validation rules use field schemas.
 GET /forms/{form_id}/document -> raw application/pdf with attachment filename.
 
-Currently one demo_tin_registration form, version "1.0": full_name,nic_number,
-date_of_birth (format=date),email (type=string,format=email). All are required.
+Currently one demo_tin_registration form, version "1.0", with 12 string fields:
+full_name,nic_number,date_of_birth (type=date,format=date),gender,nationality,
+preferred_language,address_line_1,address_line_2 (optional),district,province,
+mobile_number,email (format=email). All except address_line_2 are required.
 The only required document is nic, title National Identity Card.
 The backend NIC rule is a required string, not an official NIC validity check.
 

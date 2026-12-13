@@ -50,7 +50,21 @@ def test_live_form_fields_preserve_date_and_email_formats():
             )
             form = await backend.get_form(FORM_ID)
             fields = {item.name: item for item in form.fields}
-            assert set(fields) == {"full_name", "nic_number", "date_of_birth", "email"}
+            assert set(fields) == {
+                "full_name",
+                "nic_number",
+                "date_of_birth",
+                "gender",
+                "nationality",
+                "preferred_language",
+                "address_line_1",
+                "address_line_2",
+                "district",
+                "province",
+                "mobile_number",
+                "email",
+            }
+            assert fields["address_line_2"].required is False
             assert fields["date_of_birth"].format == "date"
             assert fields["email"].format == "email"
             assert all(
@@ -90,7 +104,7 @@ def test_live_mcp_resource_returns_actual_reviewed_pdf():
                 (await client.read_resource(metadata["resource_uri"])).contents[0].blob,
                 validate=True,
             )
-            assert len(payload) == metadata["size_bytes"] == 2380
+            assert len(payload) == metadata["size_bytes"] == 14689
             assert hashlib.sha256(payload).hexdigest() == metadata["sha256"]
 
     run(scenario())

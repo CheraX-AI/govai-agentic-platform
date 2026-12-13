@@ -41,7 +41,8 @@ Keep the existing .venv. Install/update the package:
 
 ## Runtime startup
 
-Run Member 4's Go service separately, then configure MCP:
+The department service lives in its own repo, CheraX-AI/govai-demo-department-service,
+and is deployed on Heroku. Run it locally from that repo, or use its Heroku URL:
 
 ```powershell
 $env:GOVAI_MCP_MODE = 'department-http'
@@ -101,8 +102,8 @@ skip or invent responses, when the actual service is unavailable. Invalid tool
 arguments and operator settings are negative test inputs, not mocked responses.
 No real citizen records, credentials, LLM calls or draft writes are involved.
 
-To build/start an isolated actual Go service automatically, use its reviewed
-source folder (Go 1.26+ must be installed):
+To build/start an isolated actual Go service automatically, use a checkout of
+CheraX-AI/govai-demo-department-service (Go 1.26+ must be installed):
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/run_department_checks.py --source-dir 'PATH_TO_MEMBER4_SERVICE'
@@ -115,14 +116,14 @@ The source is trusted operator input, never a model argument.
 
 ## CI
 
-The MCP job checks out department commit
-135d443c0df1f1d74e88216ec5cdf9047a93d205 into a separate runner directory, installs
+The MCP job checks out CheraX-AI/govai-demo-department-service at commit
+417d923bd51a46cefd20eb29ea4c2d0633d4dc6d into a separate runner directory, installs
 Go from that service's go.mod, and runs run_department_checks.py. This starts a
 real service for every MCP CI run; no live tests are skipped. Agent/Knowledge
 matrix commands are unchanged. Coverage and JUnit reports are still uploaded.
 
-This depends on the reviewed department commit remaining accessible in the same
-repository. Updating it requires review and matching document-pin updates.
+This depends on the reviewed department commit remaining accessible. Updating
+it requires review and matching document-pin updates.
 The CI-only checkout contains Member 4's own service files; no department sample
 JSON/PDF is copied into the MCP source tree or committed as an MCP test fixture.
 
