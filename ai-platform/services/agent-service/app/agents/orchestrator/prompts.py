@@ -2,7 +2,7 @@
 
 from app.agents.orchestrator.constants import ROUTE_KNOWLEDGE, ROUTE_SMALL_TALK
 
-ROUTER_PROMPT_VERSION = "v1"
+ROUTER_PROMPT_VERSION = "v2"
 SMALL_TALK_PROMPT_VERSION = "v1"
 
 # What each route handles; a new agent adds its route here
@@ -18,6 +18,14 @@ ROUTE_DESCRIPTIONS = {
         "unrelated to government services."
     ),
 }
+
+# Added to the router only when the Application Agent is wired into the memory graph
+APPLICATION_ROUTE_DESCRIPTION = (
+    "Requests to start or continue an online application for a government service, such as "
+    '"I want to register for a TIN" or "fill in the form for me", and answers to a question an '
+    "application in progress is waiting for (see the waiting-for line). Questions about how to "
+    "apply, fees or required documents go to knowledge."
+)
 
 ROUTER_RULES = f"""
 rules: |

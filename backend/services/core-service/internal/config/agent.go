@@ -1,7 +1,9 @@
 package config
 
 import (
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
@@ -14,6 +16,9 @@ type Agent struct {
 
 	// History reuses the chat agent's host and token; nil when KNOWLEDGE_AGENT_URL does not end in /api/v1/chat.
 	History *history.HTTPConfig
+
+	// ExtractionURL is the agent's extractions endpoint; empty when KNOWLEDGE_AGENT_URL does not end in /api/v1/chat.
+	ExtractionURL string
 }
 
 // LoadAgent validates the required Knowledge Agent connection.
@@ -53,5 +58,20 @@ func LoadAgent(requestTimeout time.Duration) (Agent, error) {
 		}
 	}
 
+	c.ExtractionURL = extractionURL(c.HTTP.URL)
+
 	return c, nil
+}
+
+// extractionURL turns the agent chat URL (.../api/v1/chat) into its extractions URL; empty for any other path.
+func extractionURL(chatURL string) string {
+	u, err := url.Parse(chatURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" ||
+		u.Fragment != "" || !strings.HasSuffix(u.Path, "/api/v1/chat") {
+		return ""
+	}
+
+	u.Path = strings.TrimSuffix(u.Path, "/api/v1/chat") + "/api/v1/extractions"
+
+	return u.String()
 }

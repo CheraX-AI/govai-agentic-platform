@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage, RemoveMessage
 from app.agents.orchestrator.constants import FAILURE_SAFETY_RESTRICTION
 from app.agents.orchestrator.nodes import (
     latest_question,
+    pending_fields_of,
     previous_question_of,
     previous_reply_of,
     query_message,
@@ -72,6 +73,12 @@ class IntentNode:
     def __call__(self, state, config):
 
         request_id = (config.get("metadata") or {}).get("request_id")
+
+        # A pending application answer goes to the router, including a phone
+        # number that would otherwise look like an unclear chat message.
+
+        if pending_fields_of(state):
+            return {"intent": INTENT_SERVICE_REQUEST}
 
         # An empty or too long message gets its advice from the Knowledge Agent
 

@@ -42,3 +42,6 @@ class AgentState(MessagesState):
     # Why there is no answer: FAILURE_INVALID_QUESTION, FAILURE_UNAVAILABLE, or None on success
 
     failure: str | None
+
+    # The application in progress (an ApplicationFlow as a dict): IDs and pending field names, never values; kept between turns
+    application: dict | None

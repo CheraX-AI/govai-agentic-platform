@@ -7,6 +7,9 @@ import pytest
 from app.memory.config import (
     DEFAULT_IN_FLIGHT_SECONDS,
     DEFAULT_MAX_TURNS,
+    DEFAULT_POOL_MAX_SIZE,
+    DEFAULT_POOL_MIN_SIZE,
+    DEFAULT_POOL_TIMEOUT_SECONDS,
     DEFAULT_REPLAY_SECONDS,
     DEFAULT_SUMMARY_MAX_TOKENS,
     MemoryConfigError,
@@ -145,3 +148,42 @@ def test_settings_never_print_a_password_or_key():
     assert PASSWORD not in repr(settings)
     assert PASSWORD not in str(settings)
     assert "\\x00\\x01\\x02" not in repr(settings)
+
+
+# Pool sizes
+
+def test_pool_sizes_default_to_one_four_and_five():
+
+    settings = load_memory_settings(environ=env())
+
+    assert (settings.pool_min_size, settings.pool_max_size, settings.pool_timeout_seconds) == (1, 4, 5)
+    assert (DEFAULT_POOL_MIN_SIZE, DEFAULT_POOL_MAX_SIZE, DEFAULT_POOL_TIMEOUT_SECONDS) == (1, 4, 5)
+
+
+def test_pool_sizes_are_read_from_the_environment():
+
+    settings = load_memory_settings(
+        environ=env(AGENT_MEMORY_POOL_MIN_SIZE="2", AGENT_MEMORY_POOL_MAX_SIZE="8", AGENT_MEMORY_POOL_TIMEOUT_SECONDS="10")
+    )
+
+    assert (settings.pool_min_size, settings.pool_max_size, settings.pool_timeout_seconds) == (2, 8, 10)
+
+
+def test_pool_min_above_max_fails():
+
+    with pytest.raises(MemoryConfigError, match="must not exceed"):
+        load_memory_settings(environ=env(AGENT_MEMORY_POOL_MIN_SIZE="5", AGENT_MEMORY_POOL_MAX_SIZE="3"))
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("AGENT_MEMORY_POOL_MIN_SIZE", "0"),
+        ("AGENT_MEMORY_POOL_MAX_SIZE", "51"),
+        ("AGENT_MEMORY_POOL_TIMEOUT_SECONDS", "31"),
+    ],
+)
+def test_pool_value_out_of_range_fails(name, value):
+
+    with pytest.raises(MemoryConfigError, match=name):
+        load_memory_settings(environ=env(**{name: value}))

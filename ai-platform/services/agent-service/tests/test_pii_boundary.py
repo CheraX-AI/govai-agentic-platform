@@ -16,7 +16,11 @@ from langchain_openai import ChatOpenAI
 
 from app.agents.knowledge_agent.prompts import build_rag_messages
 from app.agents.knowledge_agent.rewrite import rewrite_query
-from app.agents.orchestrator.prompts import ROUTE_DESCRIPTIONS
+from app.agents.orchestrator.constants import ROUTE_APPLICATION
+from app.agents.orchestrator.prompts import (
+    APPLICATION_ROUTE_DESCRIPTION,
+    ROUTE_DESCRIPTIONS,
+)
 from app.agents.orchestrator.router import Router
 from app.agents.orchestrator.small_talk import SmallTalkResponder
 from app.context.extractor import ContextExtractor
@@ -118,6 +122,26 @@ def assert_masked(payloads):
         assert placeholder in serialized
 
 
+def test_dev_application_router_keeps_pending_fields_and_masks_outgoing_context():
+    payloads = []
+    provider = provider_with_transport(payloads, reply=ROUTE_APPLICATION)
+    routes = {**ROUTE_DESCRIPTIONS, ROUTE_APPLICATION: APPLICATION_ROUTE_DESCRIPTION}
+    router = Router(provider, routes)
+
+    # Continue the pending application using only its field names in the router
+    # prompt. The actual SDK payload must still mask questions and prior turns.
+
+    route = router.route(
+        PERSONAL,
+        history=[HumanMessage(content=PERSONAL)],
+        pending_fields=["phone_number"],
+    )
+    assert route == ROUTE_APPLICATION
+    assert len(payloads) == 1
+    assert "phone_number" in json.dumps(payloads)
+    assert_masked(payloads)
+
+
 @pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda case: case["id"])
 @pytest.mark.parametrize("mode", ["invoke", "stream", "astream"])
 def test_versioned_language_cases_reach_the_actual_chat_payload_safely(case, mode):
@@ -200,12 +224,20 @@ def test_api_graph_factory_preserves_dev_routing_and_masked_requests(monkeypatch
         lambda: SimpleNamespace(answer=unexpected_knowledge_call),
     )
     monkeypatch.setattr(main, "load_memory_settings", lambda: None)
+    monkeypatch.setattr(main, "load_mcp_settings", lambda: None)
 
     # Exercise the actual startup graph factory, router and small-talk responder,
     # without reading process configuration or creating a database/model connection.
 
-    graph, memory_graph, conversations, checkpointer = main.build_graphs()
-    assert (memory_graph, conversations, checkpointer) == (None, None, None)
+    graph, memory_graph, conversations, checkpointer, tools_factory = (
+        main.build_graphs()
+    )
+    assert (memory_graph, conversations, checkpointer, tools_factory) == (
+        None,
+        None,
+        None,
+        None,
+    )
     result = graph.invoke({"messages": [HumanMessage(content="Hello " + PERSONAL)]})
     assert result["route"] == "small_talk"
     assert result["reply"].content == "small_talk"

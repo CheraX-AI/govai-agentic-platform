@@ -7,6 +7,7 @@ WORKDIR /src
 
 COPY pkg/authn/ pkg/authn/
 COPY pkg/chatcontract/ pkg/chatcontract/
+COPY pkg/nic/ pkg/nic/
 COPY pkg/notificationcontract/ pkg/notificationcontract/
 COPY services/auth-service/go.mod services/auth-service/go.sum services/auth-service/
 WORKDIR /src/services/auth-service

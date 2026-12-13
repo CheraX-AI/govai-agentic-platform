@@ -33,6 +33,14 @@ REPLAY_RANGE = (0, 3600)
 DEFAULT_SUMMARY_MAX_TOKENS = 300
 SUMMARY_MAX_TOKENS_RANGE = (100, 700)
 
+# Connections per pool (each worker has two pools); each run reads once and saves once, so a few are enough
+DEFAULT_POOL_MIN_SIZE = 1
+POOL_MIN_SIZE_RANGE = (1, 20)
+DEFAULT_POOL_MAX_SIZE = 4
+POOL_MAX_SIZE_RANGE = (1, 50)
+DEFAULT_POOL_TIMEOUT_SECONDS = 5
+POOL_TIMEOUT_RANGE = (1, 30)
+
 # Every memory database connection: short limits so a slow database fails a request instead of hanging it
 CONNECTION_OPTIONS = {
     "autocommit": True,
@@ -65,6 +73,9 @@ class MemorySettings(BaseModel):
     in_flight_seconds: int = DEFAULT_IN_FLIGHT_SECONDS
     replay_seconds: int = DEFAULT_REPLAY_SECONDS
     summary_max_tokens: int = DEFAULT_SUMMARY_MAX_TOKENS
+    pool_min_size: int = DEFAULT_POOL_MIN_SIZE
+    pool_max_size: int = DEFAULT_POOL_MAX_SIZE
+    pool_timeout_seconds: int = DEFAULT_POOL_TIMEOUT_SECONDS
 
 
 # Public functions
@@ -90,6 +101,11 @@ def load_memory_settings(environ=None, env_file=ENV_FILE):
     data_key = decode_key(read(environ, "AGENT_MEMORY_DATA_KEY"), "AGENT_MEMORY_DATA_KEY")
     old_data_keys = read_old_keys(read(environ, "AGENT_MEMORY_OLD_DATA_KEYS"), data_key_id)
 
+    pool_min_size = read_number(environ, "AGENT_MEMORY_POOL_MIN_SIZE", DEFAULT_POOL_MIN_SIZE, POOL_MIN_SIZE_RANGE)
+    pool_max_size = read_number(environ, "AGENT_MEMORY_POOL_MAX_SIZE", DEFAULT_POOL_MAX_SIZE, POOL_MAX_SIZE_RANGE)
+    if pool_min_size > pool_max_size:
+        raise MemoryConfigError("AGENT_MEMORY_POOL_MIN_SIZE must not exceed AGENT_MEMORY_POOL_MAX_SIZE")
+
     settings = MemorySettings(
         database_url=database_url,
         data_key=data_key,
@@ -101,6 +117,9 @@ def load_memory_settings(environ=None, env_file=ENV_FILE):
         summary_max_tokens=read_number(
             environ, "AGENT_MEMORY_SUMMARY_MAX_TOKENS", DEFAULT_SUMMARY_MAX_TOKENS, SUMMARY_MAX_TOKENS_RANGE
         ),
+        pool_min_size=pool_min_size,
+        pool_max_size=pool_max_size,
+        pool_timeout_seconds=read_number(environ, "AGENT_MEMORY_POOL_TIMEOUT_SECONDS", DEFAULT_POOL_TIMEOUT_SECONDS, POOL_TIMEOUT_RANGE),
     )
 
     return settings

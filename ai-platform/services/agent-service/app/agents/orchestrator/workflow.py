@@ -8,7 +8,9 @@ from langchain_core.runnables import RunnableLambda
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
+from app.agents.orchestrator.application_node import ApplicationAgentNode
 from app.agents.orchestrator.constants import (
+    APPLICATION_AGENT_NODE,
     CONTEXT_UPDATE_NODE,
     INPUT_SAFETY_NODE,
     INPUT_VALIDATION_NODE,
@@ -16,6 +18,7 @@ from app.agents.orchestrator.constants import (
     KNOWLEDGE_AGENT_NODE,
     REMEMBER_NODE,
     RESPONSE_VALIDATION_NODE,
+    ROUTE_APPLICATION,
     ROUTE_KNOWLEDGE,
     ROUTE_SMALL_TALK,
     ROUTER_NODE,
@@ -36,7 +39,10 @@ from app.agents.orchestrator.nodes import (
     ResponseValidationNode,
     has_failed,
 )
-from app.agents.orchestrator.prompts import ROUTE_DESCRIPTIONS
+from app.agents.orchestrator.prompts import (
+    APPLICATION_ROUTE_DESCRIPTION,
+    ROUTE_DESCRIPTIONS,
+)
 from app.agents.orchestrator.router import Router, RouterNode
 from app.agents.orchestrator.small_talk import SmallTalkResponder
 from app.agents.orchestrator.state import AgentState
@@ -65,6 +71,8 @@ def build_graph(
     intent_router=None,
     router=None,
     small_talk=None,
+    application_agent=None,
+    application_tools_factory=None,
 ):
     """Build the Orchestrator graph around the agents (real ones, or fakes in tests).
 
@@ -75,6 +83,9 @@ def build_graph(
     Knowledge Agent. With a summarizer too, older turns are folded into a summary
     instead of dropped; a turn source lets it read them from PostgreSQL. With an
     intent router, an intent node answers chat and unclear messages before the router.
+    With an application agent, its tools factory, a router and a checkpointer, the
+    router can also send a citizen to the Application Agent; otherwise application
+    requests go to the Knowledge Agent.
     """
 
     builder = StateGraph(AgentState)
@@ -134,6 +145,23 @@ def build_graph(
         )
         builder.add_edge(SMALL_TALK_NODE, last_node)
         agent_entries[ROUTE_SMALL_TALK] = SMALL_TALK_NODE
+
+    # Applications span turns and require memory plus routing. Without either,
+    # application requests retain the existing Knowledge Agent fallback.
+
+    if (
+        application_agent is not None
+        and application_tools_factory is not None
+        and checkpointer is not None
+        and router is not None
+    ):
+        builder.add_node(
+            APPLICATION_AGENT_NODE,
+            ApplicationAgentNode(application_agent, application_tools_factory),
+        )
+        builder.add_edge(APPLICATION_AGENT_NODE, last_node)
+        agent_entries[ROUTE_APPLICATION] = APPLICATION_AGENT_NODE
+        router = router.with_routes({ROUTE_APPLICATION: APPLICATION_ROUTE_DESCRIPTION})
 
     # Without a router every valid message goes to the Knowledge Agent
 

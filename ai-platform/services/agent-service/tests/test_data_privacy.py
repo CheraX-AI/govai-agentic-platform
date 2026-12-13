@@ -231,6 +231,35 @@ def test_diagnostics_drop_content_even_in_debug_mode(caplog):
     assert records[-1].total_ms == 12
 
 
+@pytest.mark.parametrize(
+    "event",
+    [
+        "application form version changed",
+        "citizen ticket invalid",
+        "document extracted",
+        "mcp tool called",
+    ],
+)
+def test_dev_diagnostic_labels_survive_without_personal_values(event):
+    record = logging.LogRecord("app.dev_boundary", logging.INFO, "", 0, event, (), None)
+    record.__dict__.update(
+        ticket=SECRET,
+        authorization=SECRET,
+        value=PERSONAL,
+        engine=PERSONAL,
+        duration_ms=12,
+    )
+
+    # Keep reviewed event labels and bounded timing; arbitrary service extras
+    # remain private even when the new application or extraction code emits them.
+
+    PrivacyFilter().filter(record)
+    assert record.getMessage() == event
+    assert record.duration_ms == 12
+    assert PERSONAL not in str(record.__dict__)
+    assert SECRET not in str(record.__dict__)
+
+
 def test_access_log_formatter_stays_usable_without_ip_or_query_values():
     from uvicorn.logging import AccessFormatter
 

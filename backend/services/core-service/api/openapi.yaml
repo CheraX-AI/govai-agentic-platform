@@ -1,0 +1,271 @@
+openapi: 3.1.0
+info:
+  title: GovAI core-service
+  version: 1.0.0
+  description: >-
+    Document extraction routes of core-service. Chat routes are documented in the README for now.
+    Web traffic reaches these routes through the auth BFF, server to server.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/documents/extractions:
+    post:
+      summary: Upload a NIC or birth certificate for extraction
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [document_type, consent, front]
+              properties:
+                document_type:
+                  type: string
+                  maxLength: 64
+                  enum: [nic, birth_certificate]
+                consent:
+                  type: string
+                  maxLength: 64
+                  description: The consent text version shown to the citizen; must equal the configured version.
+                front:
+                  type: string
+                  format: binary
+                  description: JPEG or PNG, at most the configured size; the stored copy is re-encoded as JPEG.
+                back:
+                  type: string
+                  format: binary
+                  description: Optional, NIC only.
+      responses:
+        "202":
+          description: Accepted for extraction
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [extraction_id, status]
+                properties:
+                  extraction_id: {type: string, format: uuid}
+                  status: {type: string, enum: [pending]}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "413":
+          description: An image part or the whole body is too large
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: extraction_unavailable, upload_busy (with Retry-After) or storage_unavailable
+          headers:
+            Retry-After: {schema: {type: integer}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+    get:
+      summary: List the citizen's last 20 extractions, without values
+      responses:
+        "200":
+          description: Extractions, newest first
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExtractionList"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/documents/extractions/{id}:
+    get:
+      summary: Status of one extraction; once completed, its candidates next to the current profile
+      parameters:
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "200":
+          description: The extraction and, when completed, its review fields
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExtractionReview"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/documents/extractions/{id}/images/{side}:
+    get:
+      summary: The stored JPEG of one side, until the extraction is confirmed, discarded or failed
+      parameters:
+        - {$ref: "#/components/parameters/ExtractionId"}
+        - name: side
+          in: path
+          required: true
+          schema: {type: string, enum: [front, back]}
+      responses:
+        "200":
+          description: JPEG image, never cached
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/documents/extractions/{id}/discard:
+    post:
+      summary: Discard an extraction and delete its images
+      parameters:
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "204": {description: Discarded}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/documents/extractions/{id}/confirm:
+    post:
+      summary: Save the accepted and edited fields into the application profile
+      parameters:
+        - {$ref: "#/components/parameters/ExtractionId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ConfirmRequest"}
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile_revision, saved_fields]
+                properties:
+                  profile_revision: {type: integer}
+                  saved_fields:
+                    type: array
+                    items: {type: string}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+        "422":
+          description: field_invalid (with the field names) or nothing_to_save
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/profile/application:
+    get:
+      summary: The citizen's confirmed application profile
+      responses:
+        "200":
+          description: Revision 0 and no fields when nothing is confirmed yet
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApplicationProfile"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer}
+  parameters:
+    ExtractionId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Error:
+      description: Error with a stable code; the body never holds document values
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    ExtractionStatus:
+      type: object
+      required: [extraction_id, document_type, status, attempts, created_at, expires_at]
+      properties:
+        extraction_id: {type: string, format: uuid}
+        document_type: {type: string, enum: [nic, birth_certificate]}
+        status: {type: string, enum: [pending, processing, completed, failed, confirmed, discarded]}
+        failure_code: {type: string}
+        attempts: {type: integer}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    ExtractionReview:
+      allOf:
+        - {$ref: "#/components/schemas/ExtractionStatus"}
+        - type: object
+          required: [issues, profile_revision, fields]
+          properties:
+            issues:
+              type: array
+              items: {type: string}
+            profile_revision: {type: integer}
+            fields:
+              type: array
+              description: Empty unless the status is completed
+              items: {$ref: "#/components/schemas/FieldReview"}
+    FieldReview:
+      type: object
+      required: [name, saved_to_profile, candidate, current, conflict]
+      properties:
+        name: {type: string}
+        saved_to_profile: {type: boolean}
+        candidate:
+          type: object
+          required: [value, confidence, origin]
+          properties:
+            value: {type: [string, "null"]}
+            confidence: {type: string, enum: [high, medium, low]}
+            origin: {type: [string, "null"], enum: [ocr_label, model, null]}
+        current:
+          type: [object, "null"]
+          properties:
+            value: {type: string}
+            source: {type: string, enum: [document, citizen_input]}
+        conflict: {type: boolean}
+    ConfirmRequest:
+      type: object
+      required: [profile_revision, decisions]
+      properties:
+        profile_revision: {type: integer, minimum: 0}
+        decisions:
+          type: object
+          maxProperties: 20
+          additionalProperties:
+            type: object
+            required: [action]
+            properties:
+              action: {type: string, enum: [accept, edit, keep]}
+              value: {type: string, maxLength: 300}
+    ApplicationProfile:
+      type: object
+      required: [revision, fields]
+      properties:
+        revision: {type: integer}
+        fields:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              value: {type: string}
+              source: {type: string}
+              document_type: {type: string}
+              confirmed_at: {type: string, format: date-time}
+    ExtractionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/ExtractionStatus"}
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: {type: string}
+        code:
+          type: string
+          description: invalid_document, consent_required, not_found, extraction_open, extraction_not_ready, extraction_unavailable, image_too_large, upload_busy, storage_unavailable, unauthorized, forbidden, origin_not_allowed, field_invalid, nothing_to_save, profile_changed, request_too_large, invalid_request

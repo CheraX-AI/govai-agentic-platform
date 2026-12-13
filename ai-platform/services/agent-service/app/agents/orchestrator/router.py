@@ -5,8 +5,12 @@ import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.orchestrator.constants import ROUTE_KNOWLEDGE
-from app.agents.orchestrator.nodes import latest_question, read_request_id
+from app.agents.orchestrator.constants import ROUTE_APPLICATION, ROUTE_KNOWLEDGE
+from app.agents.orchestrator.nodes import (
+    latest_question,
+    pending_fields_of,
+    read_request_id,
+)
 from app.agents.orchestrator.prompts import ROUTER_PROMPT_VERSION, build_router_prompt
 from app.llm.exceptions import LLMError
 from app.llm.provider import invoke_llm
@@ -35,10 +39,13 @@ class Router:
         self.routes = routes
         self.default_route = default_route
 
-    def route(self, question, request_id=None, history=()):
-        """Return one of the route names for the latest question."""
+    def route(self, question, request_id=None, history=(), pending_fields=None):
+        """Choose a route, keeping pending application field names as context."""
 
-        messages = build_router_messages(question, history, self.routes)
+        messages = build_router_messages(question, history, self.routes, pending_fields)
+
+        # While an application waits for an answer, an unclear reply continues it
+        fallback = self.fallback_route(pending_fields)
 
         try:
             # A one-word classification, labelled for LangSmith
@@ -48,27 +55,44 @@ class Router:
 
         except LLMError as error:
             # Routing is not worth failing the turn for; the knowledge route is today's behaviour
-
             logger.warning(
                 "router failed",
                 extra={"request_id": request_id, "error_type": type(error).__name__},
             )
-            return self.default_route
+            return fallback
 
-        route = self.read_route(reply)
+        route = self.read_route(reply, fallback)
         logger.info("message routed", extra={"request_id": request_id, "route": route})
 
         return route
 
+    def with_routes(self, routes):
+        """A copy of this router that can also choose the given routes."""
+
+        merged = dict(self.routes)
+        merged.update(routes)
+        router = Router(self.provider, merged, self.default_route)
+
+        return router
+
     # Helper methods
 
-    def read_route(self, reply):
+    def fallback_route(self, pending_fields):
 
-        # Join the words, so "Small talk." or "SMALL-TALK" read as small_talk; anything else is the
-        # default
+        # An application in progress is continued when routing fails
+        if pending_fields and ROUTE_APPLICATION in self.routes:
+            return ROUTE_APPLICATION
+
+        return self.default_route
+
+    def read_route(self, reply, fallback=None):
+
+        # Normalize a route label such as "SMALL-TALK". Unknown labels use the
+        # fallback appropriate for the current application state.
 
         word = "_".join(re.findall(r"[a-z]+", reply.lower()))
-        route = word if word in self.routes else self.default_route
+        default = fallback if fallback is not None else self.default_route
+        route = word if word in self.routes else default
 
         return route
 
@@ -86,8 +110,16 @@ class RouterNode:
 
         question = latest_question(state["messages"])
         history = earlier_messages(state["messages"])
+
+        # Pending field names keep short application answers on the application
+        # route without adding private field values to routing metadata.
+
+        options = {}
+        pending = pending_fields_of(state)
+        if pending:
+            options["pending_fields"] = pending
         route = self.router.route(
-            question, request_id=read_request_id(config), history=history
+            question, request_id=read_request_id(config), history=history, **options
         )
 
         update = {"route": route}
@@ -98,8 +130,8 @@ class RouterNode:
 # Public functions
 
 
-def build_router_messages(question, history, routes):
-    """Build router instructions and a data message containing recent chat."""
+def build_router_messages(question, history, routes, pending_fields=None):
+    """Build trusted router instructions and an untrusted chat transcript."""
 
     # The chat goes in as a transcript, so the model classifies it instead of replying to it
 
@@ -107,6 +139,10 @@ def build_router_messages(question, history, routes):
         history, ROUTER_HISTORY_MESSAGES, ROUTER_HISTORY_CHARS
     )
     text = f"Conversation so far:\n{transcript}\n\nLatest message:\n{question}"
+
+    # Only field names, so the router knows an answer is expected without seeing any value
+    if pending_fields:
+        text = f"Application in progress, waiting for: {', '.join(pending_fields)}\n\n{text}"
 
     messages = [
         SystemMessage(content=build_router_prompt(routes)),

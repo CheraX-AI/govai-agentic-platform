@@ -1,4 +1,4 @@
-# Build from the backend/ folder (it needs pkg/authn):
+# Build from the backend/ folder (it needs pkg/authn, pkg/fieldcrypt and pkg/nic):
 #   docker build -f services/core-service/Dockerfile -t govai-core .
 
 # ---- Build: compile a static Linux binary ----
@@ -8,6 +8,8 @@ WORKDIR /src
 # Download dependencies first so Docker can cache them between builds.
 COPY pkg/authn/ pkg/authn/
 COPY pkg/chatcontract/ pkg/chatcontract/
+COPY pkg/fieldcrypt/ pkg/fieldcrypt/
+COPY pkg/nic/ pkg/nic/
 COPY services/core-service/go.mod services/core-service/go.sum services/core-service/
 WORKDIR /src/services/core-service
 RUN go mod download
