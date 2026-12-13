@@ -1,7 +1,8 @@
 ACTUAL DEPARTMENT CONTRACT - MEMBER 4 SERVICE
 
-Source: backend/services/dummy-department-service on Dev, commit
-69f7992159487501e2511296a9235649600cecd5.
+Source: separate repo CheraX-AI/govai-demo-department-service, commit
+417d923bd51a46cefd20eb29ea4c2d0633d4dc6d.
+Deployed on Heroku; MCP reaches it over HTTPS.
 See reference/live-department-integration.md for runtime, checks and limits.
 This replaces the earlier proposed response shapes; no form_document metadata
 or expected_source field is required from the department anymore.

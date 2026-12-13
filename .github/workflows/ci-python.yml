@@ -48,16 +48,16 @@ jobs:
         if: matrix.name == 'MCP Tool Service'
         uses: actions/checkout@v4
         with:
-          ref: 135d443c0df1f1d74e88216ec5cdf9047a93d205
+          repository: CheraX-AI/govai-demo-department-service
+          ref: 417d923bd51a46cefd20eb29ea4c2d0633d4dc6d
           path: .ci/department-service
           persist-credentials: false
-          sparse-checkout: backend/services/dummy-department-service
 
       - name: Set up Go for actual department service
         if: matrix.name == 'MCP Tool Service'
         uses: actions/setup-go@v5
         with:
-          go-version-file: ${{ github.workspace }}/.ci/department-service/backend/services/dummy-department-service/go.mod
+          go-version-file: ${{ github.workspace }}/.ci/department-service/go.mod
           cache: false
 
       - name: Set up Python
@@ -105,7 +105,7 @@ jobs:
         if: matrix.name == 'MCP Tool Service'
         run: |
           python scripts/run_department_checks.py \
-            --source-dir "${{ github.workspace }}/.ci/department-service/backend/services/dummy-department-service" \
+            --source-dir "${{ github.workspace }}/.ci/department-service" \
             -- -v --cov=. --cov-report=term-missing \
             --cov-report=xml:coverage.xml --junitxml=test-results.xml
 

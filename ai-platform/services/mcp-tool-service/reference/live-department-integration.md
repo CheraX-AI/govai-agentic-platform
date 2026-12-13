@@ -1,7 +1,7 @@
 # Real department HTTP integration
 
 Target: Member 4's actual Go service, commit
-69f7992159487501e2511296a9235649600cecd5 (in-repo on Dev). No new mock backend is part of this change.
+417d923bd51a46cefd20eb29ea4c2d0633d4dc6d in the separate repo CheraX-AI/govai-demo-department-service (deployed on Heroku). No new mock backend is part of this change.
 
 ## Runtime and limits
 
@@ -13,8 +13,8 @@ Target: Member 4's actual Go service, commit
 - The only MCP startup mode is department-http. It requires GOVAI_DEPARTMENT_BASE_URL
   and GOVAI_DEPARTMENT_PINS_FILE. Optional GOVAI_DEPARTMENT_CA_FILE supplies a CA for
   HTTPS. The server remains stdio; the old mock startup mode is rejected.
-- HTTP is allowed only on explicitly configured loopback origins; other origins
-  require HTTPS with certificate verification. Origins cannot include userinfo,
+- HTTP is allowed only on loopback or configured internal hosts; other origins,
+  such as the Heroku URL, require HTTPS with certificate verification. Origins cannot include userinfo,
   query, fragment or an API path. No redirects or implicit environment proxies.
 - Body size remains bounded at 64 KiB, each HTTP operation has a deadline, and
   MCP tool calls retain a five-second overall deadline. No automatic retries or
