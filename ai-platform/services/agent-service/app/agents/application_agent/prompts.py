@@ -4,7 +4,11 @@ import json
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.json_reply import ModelReplyError, read_json_object
 from app.llm import tracing
+
+# Re-exported: other modules import the reply helpers from here
+__all__ = ["ModelReplyError", "read_json_object"]
 
 PROMPT_VERSION = "v1"
 AGENT_NAME = "application_agent"
@@ -67,12 +71,6 @@ output: |
 """
 
 
-# Errors
-
-class ModelReplyError(Exception):
-    """The model's reply was not the JSON the prompt asked for."""
-
-
 # Public functions
 
 def build_service_messages(message, services):
@@ -107,25 +105,3 @@ def build_trace_config(step):
     config = tracing.build_trace_config(AGENT_NAME, step, PROMPT_VERSION)
 
     return config
-
-
-def read_json_object(reply):
-    """The JSON object in the model's reply; ModelReplyError when there is none."""
-
-    # Take the outermost braces, so text or code fences around the JSON are ignored
-    start = reply.find("{")
-    end = reply.rfind("}")
-    if start == -1 or end < start:
-        raise ModelReplyError("The model returned no JSON object")
-
-    try:
-        # Read the JSON text
-        data = json.loads(reply[start:end + 1])
-
-    except json.JSONDecodeError:
-        raise ModelReplyError("The model returned invalid JSON") from None
-
-    if not isinstance(data, dict):
-        raise ModelReplyError("The model returned no JSON object")
-
-    return data

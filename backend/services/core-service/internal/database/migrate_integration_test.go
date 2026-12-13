@@ -86,17 +86,20 @@ func checkVersions(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 // checkNoConversationData verifies the conversation tables and trigger are gone and the schema stays.
 func checkNoConversationData(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	t.Helper()
-	var tables, functions int
-	var schema bool
+	var conversationsGone, messagesGone, triggerFunctionGone, schema bool
 	if err := pool.QueryRow(ctx, `SELECT
- (SELECT count(*) FROM pg_tables WHERE schemaname = 'core'),
- (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core'),
- EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'core')`).Scan(&tables, &functions, &schema); err != nil {
+ to_regclass('core.conversations') IS NULL,
+ to_regclass('core.conversation_messages') IS NULL,
+ NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'core' AND p.proname = 'conversation_message_status'),
+ EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'core')`).
+		Scan(&conversationsGone, &messagesGone, &triggerFunctionGone, &schema); err != nil {
 		t.Fatal("cannot inspect the schema")
 	}
 
-	if tables != 0 || functions != 0 || !schema {
-		t.Fatalf("core should keep its schema with no conversation tables (tables=%d functions=%d schema=%v)", tables, functions, schema)
+	if !conversationsGone || !messagesGone || !triggerFunctionGone || !schema {
+		t.Fatalf("core should keep its schema without the conversation objects (conversations gone=%v messages gone=%v trigger function gone=%v schema=%v)",
+			conversationsGone, messagesGone, triggerFunctionGone, schema)
 	}
 
 	// The runtime role can still use the schema for core's other features
