@@ -18,9 +18,13 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
        tesseract-ocr tesseract-ocr-eng tesseract-ocr-tam fonts-noto-core poppler-utils libgl1 \
     && rm -rf /var/lib/apt/lists/*
-COPY services/agent-service/requirements-extraction.txt ./
-RUN python -m pip install --no-cache-dir --only-binary=:all: \
-    -r requirements-extraction.txt pytest==9.1.1 httpx==0.28.1
+COPY services/agent-service/requirements-extraction.lock ./
+
+# Verify every resolved package, including indirect dependencies, before install.
+
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes \
+    -r requirements-extraction.lock \
+    && python -m pip check
 RUN useradd --create-home --uid 10001 extraction
 
 FROM extraction-base AS extraction-check
@@ -48,9 +52,9 @@ CMD ["uvicorn", "app.extraction.review:app", "--host", "0.0.0.0", "--port", "809
 FROM extraction-base AS paddle-dependencies
 RUN apt-get update && apt-get install --yes --no-install-recommends libgl1 \
     && rm -rf /var/lib/apt/lists/*
-COPY services/agent-service/requirements-paddle.txt ./
+COPY services/agent-service/requirements-paddle.lock ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    python -m pip install --only-binary=:all: -r requirements-paddle.txt \
+    python -m pip install --only-binary=:all: --require-hashes -r requirements-paddle.lock \
     && python -m pip check
 COPY services/agent-service/scripts/prepare_paddle_models.py ./scripts/
 RUN python scripts/prepare_paddle_models.py

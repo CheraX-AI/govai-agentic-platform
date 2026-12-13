@@ -960,8 +960,31 @@ It is separate from the public knowledge/RAG ingestion pipeline. The current flo
 
 This is a worker primitive, not a public upload endpoint or deployed extraction job.
 The default application image does not install the OCR tools. The optional
-`extraction-check` Docker target installs Poppler, English/Tamil Tesseract and the pinned
-dependencies in `requirements-extraction.txt` solely for the local prototype tests.
+`extraction-check` Docker target installs Poppler, English/Tamil Tesseract and the
+hash-verified dependencies in `requirements-extraction.lock` for the local prototype.
+The `.txt` file lists direct dependencies; the `.lock` file pins their complete
+dependency tree. CI and Docker install the lock with `--require-hashes` and wheels
+only. The default chat image does not use these optional locks.
+
+Regenerate the locks from this service directory using `uv` (generated with
+version 0.13.15). These commands target Linux and Python 3.13, matching CI and Docker:
+
+```powershell
+uv pip compile requirements-extraction.txt --generate-hashes `
+  --python-version 3.13 --python-platform x86_64-manylinux_2_28 `
+  --only-binary :all: --no-header --no-annotate `
+  --output-file requirements-extraction.lock
+
+uv pip compile requirements-extraction.txt requirements-paddle.txt `
+  --constraint requirements-extraction.lock --generate-hashes `
+  --python-version 3.13 --python-platform x86_64-manylinux_2_28 `
+  --only-binary :all: --no-header --no-annotate `
+  --output-file requirements-paddle.lock
+```
+
+Review package and hash changes, rebuild both optional OCR targets and rerun their
+tests after regeneration. Keep shared dependencies consistent between the locks;
+NumPy stays at the tested version compatible with PaddleOCR.
 
 | File | Responsibility |
 | --- | --- |
@@ -1163,7 +1186,9 @@ Tesseract layout dropdown is disabled while PaddleOCR is selected. There is no
 automatic engine fallback, language-model correction or automatic profile write.
 
 The optional `requirements-paddle.txt` pins PaddleOCR 3.8.0 and CPU PaddlePaddle
-3.3.1. They are installed only in the `paddle-review` image, not the default chat
+3.3.1. `requirements-paddle.lock` also pins and hashes their indirect dependencies
+and the shared extraction dependencies. They are installed only in the
+`paddle-review` image, not the default chat
 image or ordinary extraction-check target. `scripts/prepare_paddle_models.py`
 downloads the official PP-OCRv5 mobile detector, English recognizer and Tamil
 recognizer at build time. Archive sizes are capped, SHA-256 pins checked, and

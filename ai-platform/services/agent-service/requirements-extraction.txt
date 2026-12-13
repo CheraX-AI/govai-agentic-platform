@@ -1,4 +1,5 @@
 # Optional local extraction proof of concept; no AI provider is used.
+
 pypdf==6.21.2
 Pillow==13.0.0
 fastapi==0.162.0
@@ -7,3 +8,12 @@ uvicorn==0.54.0
 # Match the optional Paddle runtime's OpenCV package; no external service is used.
 
 opencv-contrib-python==4.10.0.84
+
+# Keep the tested NumPy version compatible with the optional Paddle runtime.
+
+numpy==2.3.5
+
+# The optional review image also runs the extraction tests.
+
+pytest==9.1.1
+httpx==0.28.1
