@@ -26,12 +26,18 @@ func fail(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": message, "code": code})
 }
 
+// ProfileRoutes mounts routes behind the given protection middleware.
+type ProfileRoutes interface {
+	Mount(routes gin.IRoutes, protected ...gin.HandlerFunc)
+}
+
 // Settings are the router's deploy-time limits and optional features. Zero values use the defaults.
 type Settings struct {
 	Origins       []string      // exact browser origins allowed by CORS; empty = none
 	Timeout       time.Duration // whole chat request budget (default 30s, 1s-60s)
 	MaxConcurrent int           // chats answered at the same time, all users (default 8, 1-64)
 	History       history.Agent // saved chats; nil leaves the history routes unmounted
+	Profile       ProfileRoutes // document extraction routes; nil leaves them unmounted
 }
 
 // NewRouter protects chat requests and applies shared request limits. It stores
@@ -315,6 +321,10 @@ func NewRouter(
 		router.GET("/api/chat/conversations", append(protected, saved.List)...)
 		router.GET("/api/chat/conversations/:id/turns", append(protected, saved.Turns)...)
 		router.DELETE("/api/chat/conversations/:id", append(protected, saved.Delete)...)
+	}
+
+	if settings.Profile != nil {
+		settings.Profile.Mount(router, verifier.Authenticate(), authn.RequireVerifiedEmail(), authn.RequireRole("citizen"))
 	}
 
 	router.NoRoute(func(c *gin.Context) { fail(c, 404, "route_not_found", "Route not found.") })

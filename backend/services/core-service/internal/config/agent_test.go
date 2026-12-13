@@ -66,3 +66,20 @@ func TestAgentHistoryConfigReusesTheChatAgent(t *testing.T) {
 		t.Fatal("history enabled for an unknown agent path")
 	}
 }
+
+func TestExtractionURLFollowsTheChatURL(t *testing.T) {
+	cases := map[string]string{
+		"https://agent.example.test/api/v1/chat":           "https://agent.example.test/api/v1/extractions",
+		"https://agent.example.test/base/api/v1/chat":      "https://agent.example.test/base/api/v1/extractions",
+		"https://agent.example.test/api/chat":              "",
+		"https://agent.example.test/api/v1/chat?x=1":       "",
+		"http://agent.example.test/api/v1/chat":            "",
+		"https://user:pass@agent.example.test/api/v1/chat": "",
+	}
+
+	for input, want := range cases {
+		if got := extractionURL(input); got != want {
+			t.Errorf("extractionURL(%q) = %q, want %q", input, got, want)
+		}
+	}
+}

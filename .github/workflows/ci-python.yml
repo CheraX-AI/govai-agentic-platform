@@ -75,6 +75,11 @@ jobs:
             safety_runner: ../../agent-service/scripts/check_safety.py
             test_args: tests/unit ../../../shared/test_privacy.py
 
+          - name: MCP Tool Service
+            directory: ai-platform/services/mcp-tool-service
+            test_args: tests
+            python_version: "3.12"
+
     defaults:
       run:
         working-directory: ${{ matrix.directory }}
@@ -85,10 +90,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Checkout reviewed department service
+        if: matrix.name == 'MCP Tool Service'
+        uses: actions/checkout@v4
+        with:
+          repository: CheraX-AI/govai-demo-department-service
+          ref: 417d923bd51a46cefd20eb29ea4c2d0633d4dc6d
+          path: .ci/department-service
+          persist-credentials: false
+
+      - name: Set up Go for actual department service
+        if: matrix.name == 'MCP Tool Service'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ github.workspace }}/.ci/department-service/go.mod
+          cache: false
+
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python_version || '3.13' }}
           cache: pip
           cache-dependency-path: ${{ matrix.directory }}/requirements.txt
 
@@ -99,6 +120,10 @@ jobs:
           python -m pip install --only-binary=:all: \
             pytest==9.1.1 pytest-cov==7.0.0 ruff==0.17.6 mypy==2.4.1
 
+      - name: Install MCP package
+        if: matrix.name == 'MCP Tool Service'
+        run: python -m pip install --no-deps -e .
+
       - name: Verify dependencies
         run: python -m pip check
 
@@ -106,12 +131,17 @@ jobs:
         run: ruff check . --select E9,F63,F7,F82
 
       - name: Check Python code quality
+        # Preserve Dev's non-blocking MCP diagnostics; AI safety jobs stay strict.
+
+        continue-on-error: ${{ matrix.name == 'MCP Tool Service' }}
         run: ruff check .
 
       - name: Check Python types
+        continue-on-error: ${{ matrix.name == 'MCP Tool Service' }}
         run: mypy . --explicit-package-bases --ignore-missing-imports
 
       - name: Run unit tests
+        if: matrix.name != 'MCP Tool Service'
         run: |
           python -m pytest ${{ matrix.test_args }} \
             -v \
@@ -121,12 +151,20 @@ jobs:
             --junitxml=test-results.xml
 
       - name: Run content-free safety regression gate
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.safety_suite != '' }}
         run: python ${{ matrix.safety_runner }} --suite ${{ matrix.safety_suite }}
 
       - name: Publish safety summary
         if: ${{ !cancelled() && hashFiles(format('{0}/safety-summary.md', matrix.directory)) != '' }}
         run: cat safety-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run MCP checks against actual Go service
+        if: matrix.name == 'MCP Tool Service'
+        run: |
+          python scripts/run_department_checks.py \
+            --source-dir "${{ github.workspace }}/.ci/department-service" \
+            -- -v --cov=. --cov-report=term-missing \
+            --cov-report=xml:coverage.xml --junitxml=test-results.xml
 
       - name: Upload test reports
         if: always()

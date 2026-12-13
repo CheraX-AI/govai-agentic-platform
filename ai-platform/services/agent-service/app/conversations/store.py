@@ -27,17 +27,13 @@ from app.memory.errors import MemoryDataError, MemoryUnavailableError
 
 logger = logging.getLogger(__name__)
 
-# Chat requests hold a connection only for short transactions, never during the model call
-
-POOL_MIN_SIZE = 1
-POOL_MAX_SIZE = 4
-POOL_TIMEOUT_SECONDS = 5
-
 # The tables scripts/memory_tables.sql creates
 
 TABLES = ("conversations", "conversation_turns")
 
-UNAVAILABLE_MESSAGE = "Conversation database is unreachable, not set up, or refused the change"
+UNAVAILABLE_MESSAGE = (
+    "Conversation database is unreachable, not set up, or refused the change"
+)
 
 TURN_COLUMNS = (
     "seq, turn_id::text AS turn_id, question_ciphertext, answer_ciphertext, "
@@ -57,7 +53,14 @@ class ConversationStore:
         self.ring = ring
 
     def start_turn(
-        self, subject, conversation_id, question, title, in_flight_seconds, decide, message_id=None
+        self,
+        subject,
+        conversation_id,
+        question,
+        title,
+        in_flight_seconds,
+        decide,
+        message_id=None,
     ):
         """Create or check the conversation, then save the question as decide(last turn, turn
         with message_id) says.
@@ -71,13 +74,11 @@ class ConversationStore:
             with self.pool.connection() as connection, connection.transaction():
                 created = False
                 if conversation_id is None:
-
                     # A new conversation, owned by the citizen who asked
 
                     conversation_id = str(uuid.uuid4())
                     created = self.create(connection, subject, conversation_id, title)
                 elif message_id is not None:
-
                     # The app chose the ID; a retry, or another citizen's ID, finds the row already
                     # there
 
@@ -113,7 +114,13 @@ class ConversationStore:
         return started
 
     def complete_turn(
-        self, conversation_id, turn_id, answer, context=None, attempt=1, citation_bundle=None
+        self,
+        conversation_id,
+        turn_id,
+        answer,
+        context=None,
+        attempt=1,
+        citation_bundle=None,
     ):
         """Save the answer and the conversation context after it.
 
@@ -121,13 +128,16 @@ class ConversationStore:
         overwrites a newer one. Raises MemoryUnavailableError otherwise.
         """
 
-        sealed = self.ring.seal_text(answer, field_aad(conversation_id, turn_id, "answer"))
+        sealed = self.ring.seal_text(
+            answer, field_aad(conversation_id, turn_id, "answer")
+        )
 
         bundle = check_citation_bundle(answer, citation_bundle)
         sealed_citations = None
         if bundle is not None:
             sealed_citations = self.ring.seal_text(
-                bundle.model_dump_json(), field_aad(conversation_id, turn_id, "citations")
+                bundle.model_dump_json(),
+                field_aad(conversation_id, turn_id, "citations"),
             )
 
         # The context is saved with its answer, so a restore always matches the newest completed
@@ -149,10 +159,19 @@ class ConversationStore:
                         "clock_timestamp() WHERE turn_id = %s AND conversation_id = %s AND "
                         "status = 'pending' AND attempt = %s"
                     ),
-                    (sealed, sealed_context, sealed_citations, turn_id, conversation_id, attempt),
+                    (
+                        sealed,
+                        sealed_context,
+                        sealed_citations,
+                        turn_id,
+                        conversation_id,
+                        attempt,
+                    ),
                 ).rowcount
                 if updated != 1:
-                    raise MemoryUnavailableError("The turn is no longer pending for this attempt")
+                    raise MemoryUnavailableError(
+                        "The turn is no longer pending for this attempt"
+                    )
 
                 connection.execute(
                     "UPDATE conversations SET last_turn_at = clock_timestamp() WHERE id = %s",
@@ -179,7 +198,9 @@ class ConversationStore:
 
         # The newest first, so the limit keeps the latest turns; then oldest first again
 
-        rows = self.fetch_turns_after(conversation_id, after_turn_id, limit, newest_first=True)
+        rows = self.fetch_turns_after(
+            conversation_id, after_turn_id, limit, newest_first=True
+        )
         turns = self.open_turns(conversation_id, reversed(rows))
 
         return turns
@@ -189,7 +210,9 @@ class ConversationStore:
         first; the caller has checked ownership.
         """
 
-        rows = self.fetch_turns_after(conversation_id, after_turn_id, limit, newest_first=False)
+        rows = self.fetch_turns_after(
+            conversation_id, after_turn_id, limit, newest_first=False
+        )
         turns = self.open_turns(conversation_id, rows)
 
         return turns
@@ -210,7 +233,8 @@ class ConversationStore:
         # An unreadable context only loses the context; the turns are still restored
 
         text = self.open_or_none(
-            rows[0]["context_ciphertext"], field_aad(conversation_id, rows[0]["turn_id"], "context")
+            rows[0]["context_ciphertext"],
+            field_aad(conversation_id, rows[0]["turn_id"], "context"),
         )
         if text is None:
             logger.warning("conversation context unreadable, left out")
@@ -268,7 +292,9 @@ class ConversationStore:
             summaries.append(
                 ConversationSummary(
                     id=row["id"],
-                    title=self.open_or_none(row["title_ciphertext"], field_aad(row["id"], "title")),
+                    title=self.open_or_none(
+                        row["title_ciphertext"], field_aad(row["id"], "title")
+                    ),
                     created_at=row["created_at"],
                     last_turn_at=row["last_turn_at"],
                 )
@@ -290,7 +316,8 @@ class ConversationStore:
     def conversation_ids(self, subject):
 
         rows = self.fetch(
-            "SELECT id::text AS id FROM conversations WHERE owner_subject = %s", (subject,)
+            "SELECT id::text AS id FROM conversations WHERE owner_subject = %s",
+            (subject,),
         )
 
         ids = []
@@ -360,7 +387,9 @@ class ConversationStore:
         # True when this request created it; an ID already taken, by anyone, is left as it is
 
         sealed_title = (
-            self.ring.seal_text(title, field_aad(conversation_id, "title")) if title else None
+            self.ring.seal_text(title, field_aad(conversation_id, "title"))
+            if title
+            else None
         )
         row = connection.execute(
             "INSERT INTO conversations (id, owner_subject, title_ciphertext) VALUES (%s, %s, %s) "
@@ -401,7 +430,8 @@ class ConversationStore:
             turn_id=turn_id,
             status=row["status"],
             question=self.open_or_none(
-                row["question_ciphertext"], field_aad(conversation_id, turn_id, "question")
+                row["question_ciphertext"],
+                field_aad(conversation_id, turn_id, "question"),
             ),
             answer=answer,
             answer_age_seconds=row["answer_age_seconds"],
@@ -437,7 +467,17 @@ class ConversationStore:
 
         return answered
 
-    def apply(self, connection, conversation_id, question, created, last, same, kind, message_id):
+    def apply(
+        self,
+        connection,
+        conversation_id,
+        question,
+        created,
+        last,
+        same,
+        kind,
+        message_id,
+    ):
 
         # The turn a retry names by its message ID, otherwise the newest turn
 
@@ -446,7 +486,6 @@ class ConversationStore:
         # A new pending turn, the failed turn reopened, a stored answer, or busy (nothing written)
 
         if kind == START_NEW:
-
             # The message ID moves from an older turn to the new one, so the next retry finds the
             # new one
 
@@ -465,16 +504,20 @@ class ConversationStore:
                 (
                     turn_id,
                     conversation_id,
-                    self.ring.seal_text(question, field_aad(conversation_id, turn_id, "question")),
+                    self.ring.seal_text(
+                        question, field_aad(conversation_id, turn_id, "question")
+                    ),
                     message_id,
                 ),
             )
             started = StartedTurn(
-                conversation_id=conversation_id, kind=kind, turn_id=turn_id, created=created
+                conversation_id=conversation_id,
+                kind=kind,
+                turn_id=turn_id,
+                created=created,
             )
 
         elif kind == START_REOPEN:
-
             # A new attempt number, so the earlier attempt can no longer save or fail this turn
 
             row = connection.execute(
@@ -552,7 +595,8 @@ class ConversationStore:
         for row in rows:
             try:
                 answer = self.ring.unseal_text(
-                    row["answer_ciphertext"], field_aad(conversation_id, row["turn_id"], "answer")
+                    row["answer_ciphertext"],
+                    field_aad(conversation_id, row["turn_id"], "answer"),
                 )
                 turns.append(
                     Turn(
@@ -564,7 +608,10 @@ class ConversationStore:
                         ),
                         answer=answer,
                         citation_bundle=self.open_citations(
-                            row.get("citations_ciphertext"), conversation_id, row["turn_id"], answer
+                            row.get("citations_ciphertext"),
+                            conversation_id,
+                            row["turn_id"],
+                            answer,
                         ),
                         created_at=row["created_at"],
                         answered_at=row["answered_at"],
@@ -574,7 +621,9 @@ class ConversationStore:
                 unreadable += 1
 
         if unreadable:
-            logger.warning("conversation turns unreadable, left out", extra={"count": unreadable})
+            logger.warning(
+                "conversation turns unreadable, left out", extra={"count": unreadable}
+            )
 
         return turns
 
@@ -582,8 +631,12 @@ class ConversationStore:
         if sealed is None:
             return None
         try:
-            text = self.ring.unseal_text(sealed, field_aad(conversation_id, turn_id, "citations"))
-            return check_citation_bundle(answer, CitationBundle.model_validate_json(text))
+            text = self.ring.unseal_text(
+                sealed, field_aad(conversation_id, turn_id, "citations")
+            )
+            return check_citation_bundle(
+                answer, CitationBundle.model_validate_json(text)
+            )
         except (MemoryDataError, ValueError, TypeError, UnicodeError):
             logger.warning("saved citation metadata unreadable, left out")
             return None
@@ -611,23 +664,20 @@ def open_conversation_store(settings, ring):
 
     pool = ConnectionPool(
         conninfo=settings.database_url.get_secret_value(),
-        min_size=POOL_MIN_SIZE,
-        max_size=POOL_MAX_SIZE,
-        timeout=POOL_TIMEOUT_SECONDS,
+        min_size=settings.pool_min_size,
+        max_size=settings.pool_max_size,
+        timeout=settings.pool_timeout_seconds,
         kwargs=CONNECTION_OPTIONS,
         check=ConnectionPool.check_connection,
         open=False,
     )
 
     try:
-
         # Connect and check the tables before the API accepts requests
-
-        pool.open(wait=True, timeout=POOL_TIMEOUT_SECONDS)
+        pool.open(wait=True, timeout=settings.pool_timeout_seconds)
         check_tables(pool)
 
     except DatabaseError:
-
         # The error text can hold the host or login, so it is dropped
 
         pool.close()

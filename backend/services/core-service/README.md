@@ -206,3 +206,7 @@ HTTP test through the authenticated router.
 Migration checksums are taken over LF line endings, so a Windows checkout (CRLF) and
 the Linux image agree. `internal/database/database_test.go` pins every shipped
 migration: never edit an applied file, add a new one.
+
+## Document extraction
+
+Off unless `CORE_EXTRACTION_ENABLED=true`; the pod needs about 400 MiB of memory headroom for two concurrent uploads.

@@ -9,9 +9,10 @@ from fastapi.responses import JSONResponse
 from govai_observability import CitizenPrivacyMiddleware, configure_privacy
 from langchain_core.messages import HumanMessage
 
-from app.agents.orchestrator.constants import FAILURE_UNAVAILABLE
+from app.agents.application_agent.agent import create_application_agent
+from app.agents.orchestrator.constants import CITIZEN_TICKET_KEY, FAILURE_UNAVAILABLE
 from app.agents.orchestrator.workflow import build_graph, create_agents
-from app.api.auth import require_citizen
+from app.api.auth import read_citizen_ticket, require_citizen
 from app.api.blocks import answer_blocks
 from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
@@ -37,6 +38,8 @@ from app.memory.checkpointer import close_checkpointer, open_checkpointer
 from app.memory.config import load_memory_settings
 from app.memory.encryption import build_key_ring, create_serializer
 from app.memory.window import SUMMARY_PENDING_TURNS, question_message
+from app.tools.mcp_application_tools import McpToolsFactory
+from app.tools.mcp_config import load_mcp_settings
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +78,7 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
         # Tests pass their graphs; otherwise build them, with memory when it is configured
 
         checkpointer = None
+        tools_factory = None
         if graph is not None:
             app.state.graph, app.state.memory_graph, app.state.conversations = (
                 graph,
@@ -87,16 +91,25 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
                 app.state.memory_graph,
                 app.state.conversations,
                 checkpointer,
+                tools_factory,
             ) = build_graphs()
 
         yield
 
-        # Close both database pools
-
+        # Close both database pools and the MCP tools
         if app.state.conversations is not None:
             app.state.conversations.close()
         if checkpointer is not None:
             close_checkpointer(checkpointer)
+        if tools_factory is not None:
+            try:
+                tools_factory.close()
+            except Exception as error:  # noqa: BLE001
+                # Cleanup diagnostics retain the error type, never remote details.
+
+                logger.warning(
+                    "mcp tools not closed", extra={"error_type": type(error).__name__}
+                )
 
     # No interactive docs: the API is internal and its contract is in schemas.py
 
@@ -125,6 +138,9 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
         request_id = read_request_id(request)
         metadata = {"request_id": request_id}
+
+        # The citizen ticket is optional; only the Application Agent uses it
+        ticket = read_citizen_ticket(request)
 
         # The time core-service will still wait, never more than the agent's own deadline
 
@@ -161,7 +177,7 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
             )
         else:
             response = answer_in_conversation(
-                request.app.state, body, subject, metadata, deadline
+                request.app.state, body, subject, metadata, deadline, ticket
             )
 
         return response
@@ -174,8 +190,10 @@ def create_app(graph=None, settings=None, memory_graph=None, conversations=None)
 
 def build_graphs():
 
-    # Share Dev's Knowledge Agent, router and small-talk responder between graphs.
+    # The Application Agent settings are read first, so a bad value stops startup
+    mcp_settings = load_mcp_settings()
 
+    # One set of agents shared by both graphs
     agents = create_agents()
     graph = build_graph(**agents)
 
@@ -184,7 +202,9 @@ def build_graphs():
     settings = load_memory_settings()
     if settings is None:
         logger.info("conversation memory is off")
-        return graph, None, None, None
+        if mcp_settings is not None:
+            logger.warning("application agent needs memory; it stays off")
+        return graph, None, None, None, None
 
     # An unreachable or unprepared memory database stops startup
 
@@ -205,20 +225,41 @@ def build_graphs():
         SUMMARY_PENDING_TURNS,
     )
 
-    # The context and summary nodes need memory, so their LLM clients are made only here
+    # The Application Agent is built only with memory, because an application spans turns
+    options = {}
+    tools_factory = None
+    if mcp_settings is not None:
+        tools_factory = McpToolsFactory(mcp_settings)
 
-    memory_graph = build_graph(
-        **agents,
-        checkpointer=checkpointer,
-        max_turns=settings.max_turns,
-        context_extractor=create_context_extractor(),
-        summarizer=create_summarizer(settings.summary_max_tokens),
-        # The summary reads older turns from PostgreSQL through the conversation service
-        turn_source=conversations,
-    )
+    try:
+        if tools_factory is not None:
+            options = {
+                "application_agent": create_application_agent(),
+                "application_tools_factory": tools_factory,
+            }
+
+        # The context and summary nodes need memory, so their LLM clients are made only here
+        memory_graph = build_graph(
+            **agents,
+            checkpointer=checkpointer,
+            max_turns=settings.max_turns,
+            context_extractor=create_context_extractor(),
+            summarizer=create_summarizer(settings.summary_max_tokens),
+            # The summary reads older turns from PostgreSQL through the conversation service
+            turn_source=conversations,
+            **options,
+        )
+
+    except Exception:
+        if tools_factory is not None:
+            tools_factory.close()
+        raise
+
     logger.info("conversation memory is on", extra={"max_turns": settings.max_turns})
+    if tools_factory is not None:
+        logger.info("application agent is on")
 
-    return graph, memory_graph, conversations, checkpointer
+    return graph, memory_graph, conversations, checkpointer, tools_factory
 
 
 def answer_without_memory(state, body, metadata, deadline):
@@ -251,7 +292,7 @@ def answer_without_memory(state, body, metadata, deadline):
     return response
 
 
-def answer_in_conversation(state, body, subject, metadata, deadline):
+def answer_in_conversation(state, body, subject, metadata, deadline, ticket=None):
 
     request_id = metadata["request_id"]
     conversations = state.conversations
@@ -297,10 +338,10 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
     metadata["conversation_id"] = started.conversation_id
 
     try:
-        result = run_in_conversation(state, started, body.message, metadata, deadline)
+        result = run_in_conversation(
+            state, started, body.message, metadata, deadline, ticket
+        )
     except Exception as error:  # noqa: BLE001
-        # Public boundary: return only the fixed service error.
-
         log_graph_failure(request_id, error)
         conversations.fail(started)
         return unavailable(request_id)
@@ -350,7 +391,7 @@ def answer_in_conversation(state, body, subject, metadata, deadline):
     return response
 
 
-def run_in_conversation(state, started, question, metadata, deadline):
+def run_in_conversation(state, started, question, metadata, deadline, ticket=None):
 
     # The checkpoint holds the earlier turns and context; when it is missing or out of date
     # PostgreSQL restores them
@@ -369,6 +410,12 @@ def run_in_conversation(state, started, question, metadata, deadline):
         "metadata": {**metadata, **conversations.run_metadata(started)},
         "configurable": {"thread_id": started.conversation_id, "deadline": deadline},
     }
+
+    # Keep the opaque ticket in run configuration, outside checkpoint and trace
+    # metadata. Only the Application Agent's tools consume it.
+
+    if ticket is not None:
+        config["configurable"][CITIZEN_TICKET_KEY] = ticket
     result = state.memory_graph.invoke(graph_input, config=config, durability="exit")
 
     return result
