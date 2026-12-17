@@ -119,13 +119,17 @@ func TestHTTPAgentListNotFoundIsAWrongURL(t *testing.T) {
 
 func TestHTTPAgentTimeout(t *testing.T) {
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	agent := agentFor(t, func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
+
+	// Keep the server silent until the client has returned. Cancellation must not
+	// let the handler return an empty 200 response while timeout handling races.
+
+	agent := agentFor(t, func(http.ResponseWriter, *http.Request) {
+		<-release
 	}, 50*time.Millisecond)
+
+	// Cleanups run in reverse order: release the handler before server.Close.
+
+	t.Cleanup(func() { close(release) })
 
 	if _, err := agent.List(context.Background(), "synthetic-subject", 0, 20); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)

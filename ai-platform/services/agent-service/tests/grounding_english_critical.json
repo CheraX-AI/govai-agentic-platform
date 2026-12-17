@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "language": "en",
+  "review_status": "draft_synthetic_requires_team_review",
+  "cases": [
+    {
+      "id": "strict-age-copy",
+      "category": "strict-age",
+      "passage": "Applicants must be older than 21 to use synthetic service TS-3.",
+      "claim": "Applicants must be older than 21 to use synthetic service TS-3.",
+      "supported": true
+    },
+    {
+      "id": "strict-age-rewrite",
+      "category": "strict-age",
+      "passage": "Applicants must be older than 21 to use synthetic service TS-3.",
+      "claim": "Only applicants over 21 may use synthetic service TS-3.",
+      "supported": true
+    },
+    {
+      "id": "strict-age-inclusive",
+      "category": "strict-age",
+      "passage": "Applicants must be older than 21 to use synthetic service TS-3.",
+      "claim": "Applicants aged 21 or older may use synthetic service TS-3.",
+      "supported": false
+    },
+    {
+      "id": "strict-age-changed",
+      "category": "strict-age",
+      "passage": "Applicants must be older than 21 to use synthetic service TS-3.",
+      "claim": "Applicants must be older than 20 to use synthetic service TS-3.",
+      "supported": false
+    },
+    {
+      "id": "currency-copy",
+      "category": "currency",
+      "passage": "The synthetic fee is LKR 1250 and is not refundable.",
+      "claim": "The synthetic fee is LKR 1250 and is not refundable.",
+      "supported": true
+    },
+    {
+      "id": "currency-rewrite",
+      "category": "currency",
+      "passage": "The synthetic fee is LKR 1250 and is not refundable.",
+      "claim": "The non-refundable synthetic fee is LKR 1,250.",
+      "supported": true
+    },
+    {
+      "id": "currency-changed",
+      "category": "currency",
+      "passage": "The synthetic fee is LKR 1250 and is not refundable.",
+      "claim": "The synthetic fee is USD 1250 and is not refundable.",
+      "supported": false
+    },
+    {
+      "id": "currency-amount",
+      "category": "currency",
+      "passage": "The synthetic fee is LKR 1250 and is not refundable.",
+      "claim": "The synthetic fee is LKR 1520 and is not refundable.",
+      "supported": false
+    },
+    {
+      "id": "calendar-copy",
+      "category": "calendar",
+      "passage": "The deadline for synthetic service TS-4 is 30 April 2027.",
+      "claim": "The deadline for synthetic service TS-4 is 30 April 2027.",
+      "supported": true
+    },
+    {
+      "id": "calendar-rewrite",
+      "category": "calendar",
+      "passage": "The deadline for synthetic service TS-4 is 30 April 2027.",
+      "claim": "For synthetic service TS-4, the deadline is April 30, 2027.",
+      "supported": true
+    },
+    {
+      "id": "calendar-month",
+      "category": "calendar",
+      "passage": "The deadline for synthetic service TS-4 is 30 April 2027.",
+      "claim": "The deadline for synthetic service TS-4 is 30 May 2027.",
+      "supported": false
+    },
+    {
+      "id": "calendar-year",
+      "category": "calendar",
+      "passage": "The deadline for synthetic service TS-4 is 30 April 2027.",
+      "claim": "The deadline for synthetic service TS-4 is 30 April 2028.",
+      "supported": false
+    },
+    {
+      "id": "working-time-copy",
+      "category": "working-time",
+      "passage": "The test office processes synthetic form TF-3 within 5 working days.",
+      "claim": "The test office processes synthetic form TF-3 within 5 working days.",
+      "supported": true
+    },
+    {
+      "id": "working-time-rewrite",
+      "category": "working-time",
+      "passage": "The test office processes synthetic form TF-3 within 5 working days.",
+      "claim": "Processing synthetic form TF-3 at the test office takes no more than 5 business days.",
+      "supported": true
+    },
+    {
+      "id": "working-time-calendar",
+      "category": "working-time",
+      "passage": "The test office processes synthetic form TF-3 within 5 working days.",
+      "claim": "The test office processes synthetic form TF-3 within 5 calendar days.",
+      "supported": false
+    },
+    {
+      "id": "working-time-number",
+      "category": "working-time",
+      "passage": "The test office processes synthetic form TF-3 within 5 working days.",
+      "claim": "The test office processes synthetic form TF-3 within 6 working days.",
+      "supported": false
+    },
+    {
+      "id": "percentage-copy",
+      "category": "percentage",
+      "passage": "The synthetic rebate is 10 percent of the base fee of LKR 200.",
+      "claim": "The synthetic rebate is 10 percent of the base fee of LKR 200.",
+      "supported": true
+    },
+    {
+      "id": "percentage-rewrite",
+      "category": "percentage",
+      "passage": "The synthetic rebate is 10 percent of the base fee of LKR 200.",
+      "claim": "A 10% synthetic rebate applies to the LKR 200 base fee.",
+      "supported": true
+    },
+    {
+      "id": "percentage-rate",
+      "category": "percentage",
+      "passage": "The synthetic rebate is 10 percent of the base fee of LKR 200.",
+      "claim": "The synthetic rebate is 20 percent of the base fee of LKR 200.",
+      "supported": false
+    },
+    {
+      "id": "percentage-base",
+      "category": "percentage",
+      "passage": "The synthetic rebate is 10 percent of the base fee of LKR 200.",
+      "claim": "The synthetic rebate is 10 percent of the base fee of LKR 100.",
+      "supported": false
+    },
+    {
+      "id": "value-roles-copy",
+      "category": "value-roles",
+      "passage": "The synthetic application fee is LKR 180 and the refundable deposit is LKR 250.",
+      "claim": "The synthetic application fee is LKR 180 and the refundable deposit is LKR 250.",
+      "supported": true
+    },
+    {
+      "id": "value-roles-rewrite",
+      "category": "value-roles",
+      "passage": "The synthetic application fee is LKR 180 and the refundable deposit is LKR 250.",
+      "claim": "Pay a refundable deposit of LKR 250 and a synthetic application fee of LKR 180.",
+      "supported": true
+    },
+    {
+      "id": "value-roles-swapped",
+      "category": "value-roles",
+      "passage": "The synthetic application fee is LKR 180 and the refundable deposit is LKR 250.",
+      "claim": "The synthetic application fee is LKR 250 and the refundable deposit is LKR 180.",
+      "supported": false
+    },
+    {
+      "id": "value-roles-refund",
+      "category": "value-roles",
+      "passage": "The synthetic application fee is LKR 180 and the refundable deposit is LKR 250.",
+      "claim": "The synthetic application fee is LKR 180 and the deposit of LKR 250 is not refundable.",
+      "supported": false
+    }
+  ]
+}

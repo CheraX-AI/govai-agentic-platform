@@ -1,8 +1,8 @@
 """Tests for app/tools/mcp_shapes.py: MCP results into agent models, and drafts into arguments."""
 
 import pytest
-
 from application_fakes import make_draft
+
 from app.agents.application_agent.ports import ToolRejectedError
 from app.agents.application_agent.schemas import DraftInput, FieldValue
 from app.tools.mcp_shapes import (

@@ -13,7 +13,13 @@ from app.storage.config import REQUIRED_VARIABLES as STORAGE_VARIABLES
 from app.vector_store.config import REQUIRED_VARIABLES as CHROMA_VARIABLES
 from scripts import process_documents as process_script
 from scripts import search_documents as search_script
-from tests.helpers import chroma_env_values, make_env, storage_env_values, write_env_file, write_real_env_file
+from tests.helpers import (
+    chroma_env_values,
+    make_env,
+    storage_env_values,
+    write_env_file,
+    write_real_env_file,
+)
 from tests.integration.test_pipeline import write_text_pdf
 
 SERVICE_SOURCE = DocumentSource(

@@ -27,7 +27,11 @@ if str(SERVICE_ROOT) not in sys.path:
 from dotenv import load_dotenv
 from langchain_core.tracers.langchain import wait_for_all_tracers
 
-from app.agents.knowledge_agent.prompts import PROMPT_VERSION, build_rag_messages, build_trace_config
+from app.agents.knowledge_agent.prompts import (
+    PROMPT_VERSION,
+    build_rag_messages,
+    build_trace_config,
+)
 from app.llm.exceptions import LLMConfigError, LLMError
 from app.llm.provider import invoke_llm, load_llm_provider
 

@@ -14,7 +14,11 @@ from app.agents.orchestrator.constants import (
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
 )
-from app.agents.orchestrator.nodes import latest_question, read_request_id, reply_without_answer
+from app.agents.orchestrator.nodes import (
+    latest_question,
+    read_request_id,
+    reply_without_answer,
+)
 from app.agents.validation import InvalidQuestionError, clean_question
 from app.deadline import deadline_from
 from app.intent.models import INTENT_SERVICE_REQUEST

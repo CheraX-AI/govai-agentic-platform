@@ -1,26 +1,36 @@
 """Tests for app/agents/orchestrator/router.py and small_talk.py with a fake chat model."""
 
 import pytest
+from helpers import make_settings
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from pydantic import Field
 
 from app.agents.orchestrator.constants import ROUTE_KNOWLEDGE, ROUTE_SMALL_TALK
-from app.agents.orchestrator.prompts import ROUTE_DESCRIPTIONS, SMALL_TALK_PROMPT, SMALL_TALK_PROMPT_VERSION, build_router_prompt
+from app.agents.orchestrator.prompts import (
+    ROUTE_DESCRIPTIONS,
+    SMALL_TALK_PROMPT,
+    SMALL_TALK_PROMPT_VERSION,
+    build_router_prompt,
+)
 from app.agents.orchestrator.router import Router, build_router_messages
 from app.agents.orchestrator.small_talk import SmallTalkResponder
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
-from helpers import make_settings
 
-HISTORY = [HumanMessage(content="How do I register for a TIN?"), AIMessage(content="Online or in person?")]
+HISTORY = [
+    HumanMessage(content="How do I register for a TIN?"),
+    AIMessage(content="Online or in person?"),
+]
 
 
 # Fakes
 
+
 class RecordingChatModel(FakeListChatModel):
     """A fake chat model that keeps the messages of each call, or times out when told to."""
 
-    received: list = []
+    received: list = Field(default_factory=list)
     fail: bool = False
 
     def invoke(self, messages, config=None, **kwargs):
@@ -43,6 +53,7 @@ def make_provider(replies=("knowledge",), fail=False):
 def route(reply, fail=False):
 
     # Route one synthetic message with the model giving the reply
+
     router = Router(make_provider([reply], fail=fail), ROUTE_DESCRIPTIONS)
     chosen = router.route("Hello!")
 
@@ -50,6 +61,7 @@ def route(reply, fail=False):
 
 
 # Routing
+
 
 @pytest.mark.parametrize(
     "reply, expected",
@@ -111,6 +123,7 @@ def test_router_prompt_lists_every_route():
 
 # Small talk
 
+
 def test_small_talk_reply_uses_the_persona_prompt_and_the_chat():
 
     provider = make_provider(["Hello! How can I help?"])
@@ -121,7 +134,11 @@ def test_small_talk_reply_uses_the_persona_prompt_and_the_chat():
     assert answer.answer == "Hello! How can I help?"
     assert answer.prompt_version == SMALL_TALK_PROMPT_VERSION
     assert messages[0].content == SMALL_TALK_PROMPT
-    assert [message.content for message in messages[1:]] == ["How do I register for a TIN?", "Online or in person?", "Hi"]
+    assert [message.content for message in messages[1:]] == [
+        "How do I register for a TIN?",
+        "Online or in person?",
+        "Hi",
+    ]
 
 
 def test_small_talk_model_failure_is_an_llm_error():
@@ -130,7 +147,14 @@ def test_small_talk_model_failure_is_an_llm_error():
         SmallTalkResponder(make_provider(fail=True)).answer("Hi")
 
 
-@pytest.mark.parametrize("rule", ["greetings", "never state facts about government services", "cannot register users"])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "greetings",
+        "never state facts about government services",
+        "cannot register users",
+    ],
+)
 def test_small_talk_prompt_keeps_its_rules(rule):
 
     prompt = " ".join(SMALL_TALK_PROMPT.split()).lower()

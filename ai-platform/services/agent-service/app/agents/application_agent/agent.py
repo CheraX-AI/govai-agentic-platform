@@ -23,7 +23,12 @@ from app.agents.application_agent.replies import (
     upload_documents_reply,
     which_service_reply,
 )
-from app.agents.application_agent.schemas import ApplicationFlow, ApplicationTurn, DraftInput, ServiceChoice
+from app.agents.application_agent.schemas import (
+    ApplicationFlow,
+    ApplicationTurn,
+    DraftInput,
+    ServiceChoice,
+)
 from app.agents.application_agent.selection import select_service
 from app.deadline import unlimited
 from app.llm.config import ENV_FILE, load_llm_settings

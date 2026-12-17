@@ -1,8 +1,8 @@
 """Tests for app/agents/extraction_agent/normalize.py: deterministic value normalizers."""
 
 import pytest
-
 from extraction_fakes import OLD_NIC, TODAY
+
 from app.agents.extraction_agent.normalize import (
     clean_text,
     normalize_code,

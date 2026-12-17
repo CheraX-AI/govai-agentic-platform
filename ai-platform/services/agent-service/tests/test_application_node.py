@@ -1,9 +1,9 @@
 """Tests for ApplicationAgentNode with a fake Application Agent."""
 
 import pytest
+from application_fakes import TICKET, FakeAgent, make_flow
 from langchain_core.messages import HumanMessage
 
-from application_fakes import TICKET, FakeAgent, make_flow
 from app.agents.application_agent.ports import ToolRejectedError, ToolUnavailableError
 from app.agents.application_agent.schemas import ApplicationTurn
 from app.agents.orchestrator.application_node import ApplicationAgentNode

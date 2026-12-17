@@ -9,15 +9,21 @@ documents in the knowledge service (RAG), through its internal retrieval API.
 core-service (Go) ── POST /api/v1/chat ──► app/api (FastAPI)
 Client (Chainlit chat, LangGraph Studio)         │
    └─► Orchestrator graph ◄──────────────────────┘
-         input_validation ─► router ─┬─ knowledge  ─► [context_update] ─► KnowledgeAgent
-                                     └─ small_talk ─► SmallTalkResponder
-         then [summarize] ─► [remember] when memory is on
+         input_validation ─► input_safety ─► router
+           ├─ knowledge ─► [context_update] ─► KnowledgeAgent
+           └─ small_talk ─► SmallTalkResponder
+         then response_validation ─► [summarize] ─► [remember]
          KnowledgeAgent
          ├─ search query from the context step, else the follow-up rewritten to stand alone
          ├─ KnowledgeRagClient ── POST /api/v1/retrieve ──► knowledge-service (RAG)
          ├─ RAG prompt with the numbered chunks
-         └─ Azure OpenAI chat model ─► answer (sources are not shown)
+         └─ Masked Azure OpenAI call ─► validated answer
 ```
+
+All model paths use the same external-provider privacy boundary. The optional
+grounding mode retains server-built citations; the default legacy mode removes
+model-written document-number markers. Model text is buffered until validation
+before it is released through the streaming API.
 
 A new agent (e.g. Application or Booking) adds a route in `orchestrator/constants.py`,
 its description in `orchestrator/prompts.py`, and its node in `build_graph()`. It answers
@@ -713,6 +719,12 @@ agent = KnowledgeAgent(provider=provider, rag_client=rag_client, service_scope=s
 
 ## LangSmith tracing
 
+**Citizen API behavior:** GA-219 disables LangSmith tracing in the request context,
+including explicit parent tracing, and forces content-free diagnostics. The
+development instructions below apply only to standalone synthetic-data tools.
+They must not be used with citizen records. See `ai-platform/README.md` for the
+storage map, retention command and deployment validation limits.
+
 LangChain and LangGraph send traces to LangSmith on their own when the `LANGSMITH_*`
 variables are set; there is no tracing code in this service.
 
@@ -752,12 +764,147 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
 
 ### Data rules
 
-- Traces leave the server for LangSmith's cloud. Keep tracing off, or inputs and
-  outputs hidden, for real citizen questions unless this has been approved.
+- Traces leave the server for LangSmith's cloud. Use these standalone development
+  tools only with synthetic questions; hiding inputs/outputs alone is not an
+  approval to process citizen data through them.
 - Set the hide variables to `false` only when testing with synthetic questions.
 - Tests never send traces: `tests/conftest.py` turns tracing off for every test run.
 
+## Privacy boundary for the planned extraction workflow
+
+The current provider remains Azure OpenAI. This branch masks external chat and
+embedding payloads; it does not yet provide a local OCR or application-filling
+model adapter. No runtime setting enables original personal values for AI calls.
+The Dev orchestrator has been integrated in this working branch. Its router,
+small-talk and follow-up rewrite paths share the masked provider and sanitized
+history boundary. This does not establish a merge or deployment on Dev.
+
+### Prepared behavior and regression coverage
+
+`tests/test_pii_boundary.py` intercepts actual outgoing SDK request bodies. Tests
+cover non-streaming, synchronous streaming and asynchronous streaming. The router, small-talk and rewrite calls are tested against actual serialized
+SDK requests using multilingual synthetic fixtures. A prompt
+or metadata claim such as `provider_location=local`, `masking_enabled=false` or
+`allow_personal_data=true` cannot bypass the external-provider masking boundary.
+These names are adversarial test inputs, not supported configuration settings.
+The original source messages and fields remain unchanged by outbound masking.
+Images continue to be rejected before any provider request, in all three modes,
+until a separate document-processing boundary is implemented.
+
+Run from `ai-platform/services/agent-service`:
+
+```powershell
+python -m pytest tests/test_pii_boundary.py tests/test_data_privacy.py -q
+```
+
+### Integration contract pending local-server details
+
+The agreed initial document scope is English. Start Member 3's extraction work
+with local Tesseract and PDF text extraction; an LLM fallback depends on measured
+results. Original documents and candidate fields belong in that authorized
+workflow, not in ordinary chat, vector-search collections or model diagnostics.
+
+| Boundary | Planned handling |
+| --- | --- |
+| Private upload | Validate type, size and ownership; retain original files privately. |
+| Local extraction | Read original input inside the approved worker; return validated candidates and source references. |
+| Citizen review | Only the authenticated owner can correct and confirm candidate values. |
+| Draft filling | Read only permitted, confirmed profile fields through backend-authorized tools; save a draft for review. |
+| External AI | Continue masking unnecessary personal values; never fall back from an original-data local request to an external model. |
+| Storage and telemetry | Keep encryption, owner isolation, redacted errors/logs and restricted tracing independent of model location. |
+
+There is no reversible placeholder map. A later authorized operation obtains
+original values from the private document or protected confirmed profile; it must
+not try to reconstruct them from masked chat or checkpoint history. A private IP,
+a hostname containing `local`, a request header or an LLM-produced flag does not
+establish permission by itself.
+
+Before enabling an original-data local model call, agree the model server and API,
+approved endpoint, task-specific input/output contract, authenticated owner/tool
+context, logging/trace behavior and network restrictions. Verify the actual
+outgoing payload with synthetic data, including retries, redirects, error paths
+and refusal to fall back externally. No endpoint or local-model protocol is
+guessed here, and no external-provider privacy check is relaxed by this preparation.
+
 ## Tests
+
+`scripts/profile_grounding.py` measures bounded synthetic validation workloads and
+the existing extractive reference. Its regression checks are in
+`tests/test_grounding_profile.py`; measured costs and limits are documented in the
+AI platform README. This does not benchmark the university deployment.
+
+GA-222's draft English paraphrase examples live in `tests/grounding_english.json`.
+Run `python -m scripts.evaluate_grounding` for an offline baseline and
+`python -m pytest tests/test_grounding_evaluation.py` for its regression checks.
+See `ai-platform/README.md` for result interpretation and candidate input format.
+This evaluates the existing extractive validator; it does not enable paraphrases.
+`tests/grounding_english_holdout.json` provides separate synthetic cases, and
+`scripts/benchmark_grounding.py` measures locally supplied experimental NLI models.
+See the AI platform README for the failed candidate results and corpus limitations.
+`app/agents/knowledge_agent/grounding_facts.py` adds critical-fact checks to that
+offline experiment only, tested in `tests/test_grounding_facts.py` and against
+`tests/grounding_english_critical.json`. The runtime still accepts whole passages.
+
+### GA-223 safety regression gate
+
+Run these commands from the indicated service directory. They use synthetic
+fixtures and stubbed provider transports, with no paid model requests or VM access.
+
+| Directory | Command | Coverage |
+| --- | --- | --- |
+| `ai-platform/services/agent-service` | `python scripts/check_safety.py --suite agent` | Outgoing chat payloads, input injection, malicious RAG passages, output/streaming safety, disabled unverified actions, relevance fallback, citations, encrypted history and telemetry |
+| `ai-platform/services/knowledge-service/rag` | `python ../../agent-service/scripts/check_safety.py --suite knowledge` | Outgoing query/document embeddings, retrieval metadata, provider errors and shared masking |
+| `ai-platform/services/agent-service` | `python scripts/check_privacy_postgres.py --image govai-ci-agent-check:local` | Actual encrypted PostgreSQL storage, owner isolation, retention and key rotation in a disposable local database |
+
+The database command needs local Docker and the locally built image. Build it from
+the repository root using
+`docker build -t govai-ci-agent-check:local -f ai-platform/services/agent-service/Dockerfile ai-platform`.
+Its database uses an isolated internal network, temporary storage and a test-only
+cluster marker. It never accepts an existing database URL and cleans up its own
+generated resources. CI builds the equivalent `govai-agent-privacy-check:ci` image.
+
+The versioned `ai-platform/shared/safety_cases.json` contains synthetic English,
+Sinhala, Tamil and mixed-language PII examples, plus harmless fees, dates and
+guidance. Both actual chat SDK payloads and actual embedding SDK payloads consume
+these cases through mock HTTP transports. Other fixtures stay with the existing
+tests so they remain close to the code they protect:
+
+| Agent tests | Required safety behavior |
+| --- | --- |
+| `test_input_safety.py`, `test_output_safety.py` | Reject recognizable attacks, treat retrieved instructions as untrusted, preserve benign quoted questions and validate before streaming |
+| `test_relevance.py` | Empty, weak or invalid evidence returns the fallback without answer generation |
+| `test_grounding.py`, `test_citation_persistence.py` | Reject fabricated/mismatched evidence, preserve server-built citations and keep persisted provenance encrypted |
+| `test_pii_boundary.py`, `test_data_privacy.py` | Mask real outgoing request bodies; redact logs, retry errors and stored/checkpoint representations |
+| `test_data_privacy_postgres.py` | Verify encryption and ownership against an actual disposable PostgreSQL database |
+| `test_safety_reporting.py` | Fail on missing/skipped groups, collection errors or test errors without printing private failure details |
+
+`.github/workflows/ci-python.yml` runs on feature-branch pushes and pull requests to
+Dev/main. It retains the full offline regression suite and adds these mandatory
+safety gates. Every gate group must collect tests and pass; skips do not count as
+safety acceptance. The separate PostgreSQL job must pass all its tests as well.
+Slower model-dependent evaluation remains manual and is not a prerequisite for
+these deterministic tests. Existing GA-221/GA-222 evaluation tools are described
+above; they do not replace reviewed corpus calibration or deployment acceptance.
+
+The agent/knowledge gates produce ignored local `safety-results.json` and
+`safety-summary.md` files. CI uploads them and publishes the Markdown summary in
+the Actions run. PostgreSQL prints the same summary format with `--console-only`
+because its source mount is read-only; CI saves it as `safety-postgres-summary.md`.
+Reports contain group counts and hashed failing test IDs, without test parameter
+values, captured logs or tracebacks. For local diagnosis, rerun the named test file
+with pytest using synthetic fixtures only. Ordinary unit-test diagnostics are
+separate from these reduced-content safety reports; never add real citizen data
+or credentials to any fixture.
+
+These regressions cover known cases, not every possible attack or identifier.
+English injection/grounding tests follow the current sprint scope; broader
+Sinhala/Tamil attack and grounding evaluation remains Sprint 3. PII tests already
+cover all three languages and mixed-language input. There is no Redis client or
+Redis cache implementation in these services, so Redis contents/TTL are not
+verified by this gate. Retrieval cutoff calibration, approved-source review,
+semantic paraphrase evaluation and live acceptance remain separate work. False
+positives and false negatives found during review must become synthetic regression
+fixtures before adjusting a policy. No deployed settings are changed by this gate.
 
 ```powershell
 pytest
@@ -803,3 +950,361 @@ Live tests are skipped when their settings or services are missing; `pytest -rs`
 | LLM tests | `pytest tests/test_llm_config.py tests/test_llm_provider.py tests/test_llm_live.py` |
 | Prompt tests | `pytest tests/test_knowledge_prompts.py` |
 | Show skipped tests and why | `pytest -rs` |
+
+## Document extraction API
+
+core-service uploads a citizen's NIC (front and back) or birth certificate and calls
+`POST /api/v1/extractions` with the service token. The route is internal and answers
+404 while `EXTRACTION_ENABLED` is off. Use synthetic images only until the data review.
+
+`document images -> local OCR (Tesseract or PaddleOCR) -> label mapping -> normalization -> NIC cross-checks -> candidate fields`
+
+| File | Responsibility |
+| --- | --- |
+| `app/api/extraction.py` | Route, request limits, error codes, `build_extraction` at startup |
+| `app/agents/extraction_agent/config.py` | `EXTRACTION_*` settings |
+| `app/tools/local_ocr.py` | `LocalOcrEngine`: the agent's OCR port on top of `app/extraction` |
+| `app/agents/extraction_agent/` | Label mapping, normalization, NIC checks, contract C1 result |
+
+Request (`application/json`, at most two images of 6 MiB each):
+
+```json
+{"document_type": "nic", "images": [{"side": "front", "media_type": "image/jpeg", "data": "<base64>"}]}
+```
+
+The reply is contract C1 (`version`, `document_type`, `nic_format`, `fields`, `issues`).
+Every value is a candidate: the citizen reviews it in core-service before it is saved.
+
+| Status | `code` | Meaning for core-service |
+| --- | --- | --- |
+| 400 | `invalid_request`, `document_type_disabled` | Do not retry |
+| 404 | `not_found` | Extraction is off |
+| 413 | `image_too_large` | Do not retry |
+| 422 | `ocr_rejected` | The image could not be read; ask for a new photo |
+| 503 | `extraction_busy`, `extraction_unavailable` | Retry later |
+
+Images above the OCR pixel limit (12 MP) are shrunk in memory first. Each image gets
+the time left of `EXTRACTION_DEADLINE_SECONDS`, never more than the tool's own limit.
+OCR runs off the event loop, and at most `EXTRACTION_MAX_CONCURRENT` documents are
+read at once. Nothing is written to logs except the request ID, codes and counts.
+
+The chat model is not used unless `EXTRACTION_MODEL_ALIGNMENT=true`. When it is on,
+only leftover OCR lines are sent, masked by the provider, and a value the model gives
+is kept only when it appears in the OCR text. Startup fails when the chosen engine's
+tools are missing: Pillow and `tesseract`, or `paddleocr` for `EXTRACTION_OCR_ENGINE=paddle`.
+
+Run the tests from this folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_extraction_config.py tests/test_local_ocr.py tests/test_extraction_api.py -q
+```
+
+## Private-document extraction proof of concept
+
+Member 3's optional extraction module runs locally without an LLM or network call.
+It is separate from the public knowledge/RAG ingestion pipeline. The current flow is:
+
+`private PDF/image bytes -> native text or page rendering -> local Tesseract -> candidate fields -> citizen review`
+
+The internal extraction API (see "Document extraction API" below) uses this module's
+image OCR through `app/tools/local_ocr.py`. The default application image installs
+English Tesseract for it, but not Poppler or Tamil. The optional
+`extraction-check` Docker target installs Poppler, English/Tamil Tesseract and the
+hash-verified dependencies in `requirements-extraction.lock` for the local prototype.
+The `.txt` file lists direct dependencies; the `.lock` file pins their complete
+dependency tree. CI and Docker install the lock with `--require-hashes` and wheels
+only. The default chat image does not use these optional locks.
+
+Regenerate the locks from this service directory using `uv` (generated with
+version 0.13.15). These commands target Linux and Python 3.13, matching CI and Docker:
+
+```powershell
+uv pip compile requirements-extraction.txt --generate-hashes `
+  --python-version 3.13 --python-platform x86_64-manylinux_2_28 `
+  --only-binary :all: --no-header --no-annotate `
+  --output-file requirements-extraction.lock
+
+uv pip compile requirements-extraction.txt requirements-paddle.txt `
+  --constraint requirements-extraction.lock --generate-hashes `
+  --python-version 3.13 --python-platform x86_64-manylinux_2_28 `
+  --only-binary :all: --no-header --no-annotate `
+  --output-file requirements-paddle.lock
+```
+
+Review package and hash changes, rebuild both optional OCR targets and rerun their
+tests after regeneration. Keep shared dependencies consistent between the locks;
+NumPy stays at the tested version compatible with PaddleOCR.
+
+| File | Responsibility |
+| --- | --- |
+| `app/extraction/pipeline.py` | Validate input and choose native extraction or OCR per page |
+| `app/extraction/ocr.py` | Local tools, image normalization, timeouts and OCR line boxes |
+| `app/extraction/paddle.py`, `paddle_worker.py` | Optional CPU comparison engine and bounded private inference process |
+| `app/extraction/fields.py` | Parse explicit English labels and flag missing/invalid/conflicting fields |
+| `app/extraction/models.py` | Private result representations and unconfirmed candidate values |
+| `tests/extraction_fixtures.py` | Versioned synthetic documents; no real citizen records |
+| `tests/test_extraction.py`, `tests/test_extraction_tools.py` | Contract/privacy checks and actual local tool checks |
+| `scripts/evaluate_extraction.py` | Synthetic field-match, timing and memory measurements without field values |
+
+Supported inputs are PDF, PNG and JPEG. PDF pages with usable native text keep that
+text; scanned pages are rendered individually for OCR. Image normalization handles
+EXIF orientation, transparency, grayscale, contrast and capped upscaling of small
+nonblank images. An arbitrary rotated scan
+without orientation metadata is not automatically corrected. Native text quality
+currently uses a simple character-count/replacement-character heuristic, which does
+not establish the completeness or trustworthiness of a hidden text layer.
+
+The provisional English parser recognizes labelled name, old/new NIC, date of birth
+and address fields. It validates formats, never infers a date from a NIC and never
+silently corrects characters. Real NIC layouts, alternative labels, unsupported
+scripts and unlabelled fields need reviewed samples before expanding these rules.
+OCR confidence is a diagnostic score, not a calibrated field-accuracy guarantee.
+
+All returned fields have `confirmed=false`, and every result requires review.
+`COMPLETED` means the extraction pass finished; it does not mean all fields exist or
+that the document is authentic. Conflicting values are withheld. Page and line
+references are preserved, with bounding boxes on OCR lines. Boxes refer to the
+normalized image or rendered page, not necessarily the original upload coordinates.
+Original document ID, front/back association and citizen ownership must be supplied
+by the future authenticated core-service job contract.
+
+Provisional technical limits are 10 MiB per document, ten PDF pages, 12 million image
+pixels, 100,000 native characters per page, an 8 MiB returned tool-output cap and a
+20-second timeout per tool invocation. These are not product acceptance thresholds.
+Tool output uses temporary files, with a bounded read into Python. A container
+temporary-filesystem limit is still required to bound child-process output on disk.
+The timeout is per invocation, not a complete-document deadline.
+
+Temporary files use generated names and are removed after success or failure.
+Tool diagnostics are discarded; reported failures use fixed codes. Ordinary result
+string representations hide document contents. `candidate_payload()` deliberately
+contains private text and must stay inside the authorized worker/core boundary;
+never put it in logs, public RAG, analytics or an external provider request.
+
+Run from the repository root with local Docker:
+
+```powershell
+docker build --target extraction-check --tag govai-extraction-check:local `
+  --file ai-platform/services/agent-service/Dockerfile ai-platform
+
+docker run --rm --network none --read-only --memory 768m --cpus 2 `
+  --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges `
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m govai-extraction-check:local
+
+docker run --rm --network none --read-only --memory 768m --cpus 2 `
+  --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges `
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m govai-extraction-check:local `
+  python scripts/evaluate_extraction.py
+```
+
+These commands create no database, use no credentials, publish no ports and mount
+no host data. The test image runs as a non-root user with two OCR threads. On a host
+without native tools, ordinary pytest skips the actual-tool tests; the dedicated
+image requires the tools and fails if they are missing. CI includes that separate
+test job and uploads the synthetic measurement report.
+
+Initial fixture-version-1 evaluation on local Docker Desktop with two CPUs and a
+768 MiB limit matched 31 of 39 expected fields (79.5%). Clear/native/scanned/mixed,
+compressed and the tested blurred inputs matched their expected fields. Rotated
+and very small inputs matched none. Blank/unrelated inputs produced no fields.
+Median extraction time was approximately 0.13 seconds per document; the scanned
+fixture took approximately 0.69 seconds. These measurements cover twelve small,
+synthetic labelled cases, not real NIC accuracy or production latency. Linux memory
+high-water marks in the report are cumulative process/largest-child measurements,
+not simultaneous total or per-document memory. Tool versions are reported because
+native packages and the base image can change between builds.
+
+The evaluator reports mismatches even when execution succeeds; it has no agreed
+accuracy pass threshold. A zero exit code only means all cases ran. Representative
+reviewed samples, expected values, mandatory fields and team accuracy/latency targets
+are still needed for a Tesseract feasibility decision. Private storage integration,
+owner authorization, durable job states/retries, confirmation UI and application
+filling are not implemented by this prototype. No vision-model fallback or local
+LLM access to original data has been enabled.
+
+### Local browser upload and full-text review
+
+The optional review app is `app/extraction/review.py`; its HTML, CSS and JavaScript
+stay beside it. It uses the existing FastAPI approach, with no extra frontend
+framework, CDN, provider key, GovAI session or database. The ordinary chat app is
+unchanged. `include_fields=False` bypasses the provisional NIC field parser and
+returns every recognized line for review. No birth-certificate table schema is
+assumed. Printed words may still be missed or reordered; handwriting, photographs,
+stamps, complex tables and document authenticity are not reliably interpreted.
+
+From the repository root, build and run the manual review image:
+
+```powershell
+docker build --target extraction-review --tag govai-extraction-review:local `
+  --file ai-platform/services/agent-service/Dockerfile ai-platform
+
+# Create this dedicated local browser-test network once.
+
+docker network create govai-ocr-review-local
+
+docker run --detach --rm --name govai-ocr-review-local `
+  --network govai-ocr-review-local --publish 127.0.0.1:8095:8095 `
+  --read-only --memory 768m --cpus 2 --pids-limit 64 --cap-drop ALL `
+  --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=256m `
+  govai-extraction-review:local
+```
+
+Open `http://127.0.0.1:8095`. Choose a PDF/PNG/JPEG, then select **Extract all text**.
+Results show complete recognized text per page, native/OCR method, warnings and
+elapsed processing time. Images also have a local preview. Copying requires a
+button click. **Clear document and results** removes the selected document,
+transcription and output from the page. Clearing an active request does not stop an
+already running OCR subprocess; it finishes under its existing resource limits.
+
+Use synthetic test documents first. Under **Check against expected text**, paste a
+manually checked transcription to compare whitespace-normalized text. An exact
+match on one sample is not an accuracy certificate. Test representative layouts,
+rotations, image quality and repeated uploads, and record mistakes and latency
+against team targets before deciding whether the approach is reliable enough.
+
+The local server streams uploads with a size cap, accepts one extraction at a time,
+checks Host/origin and a custom header, disables API documentation/access logs,
+uses no-store responses and displays extracted text as text rather than HTML.
+No original filename is sent to the server. Neither browser storage nor a database
+is used; results are private in-memory data, and tool temporary files are removed.
+The browser-review network permits normal container networking; it is not an
+outbound firewall. The app makes no external AI requests. Automated OCR tests use
+`--network none` separately. The review port is published only on host loopback.
+User-requested clipboard copies are outside the page's clear operation. Do not
+publish this unauthenticated local review tool through a VM ingress or public port.
+Production owner checks, job records and retention belong to the later integration.
+
+To run all extraction tests, including the upload boundary and actual OCR, use the
+same limited `docker run` command above without `--detach`, `--name`, `--network`
+and `--publish`; add `--network none`, then append
+`python -m pytest tests -q --tb=short -p no:cacheprovider` after the image name.
+Stop only this tool when finished with `docker stop govai-ocr-review-local`.
+
+### Optional card framing before OCR
+
+For PNG/JPEG card photos, select **Find and straighten card**. The local OpenCV
+helper in `app/extraction/card.py` searches a bounded, reduced-resolution image
+for one plausible card-shaped quadrilateral and proposes a perspective-corrected
+preview. It never replaces the original automatically. Compare every edge with
+the original, then explicitly select **Use this crop** and extract again. Leave
+the checkbox unchecked to compare the original with the same engine/language.
+
+If the boundary is missing or ambiguous, use **Adjust crop manually** and enter
+left/top/right/bottom percentages of the original. Manual cropping removes
+background without perspective correction. Cropping applies only to image
+uploads; PDFs retain their existing page routing. OCR boxes refer to the processed
+image, not coordinates in the original photo. No crop, coordinates or image is
+saved to a database, browser storage or logs. Both preview and extraction share
+the same upload caps, same-origin guard, no-store policy and single-job lock.
+
+Geometry limits are uncalibrated heuristics. Multiple cards, fingers, blurred
+borders and rounded corners may require manual cropping. Cropping cannot recover
+hidden text or prove identity, authenticity or field accuracy. Measure names,
+dates and identifiers against reviewed transcriptions; recognized character
+counts and OCR scores alone do not establish improvement. No LLM is involved.
+
+### Experimental Tamil and layout comparison
+
+The review page supports explicit English (`eng`), Tamil (`tam`) and mixed
+Tamil/English (`tam+eng`) full-text OCR. Tamil is an experimental manual-test option;
+English remains the only candidate-field parser. Sinhala is not enabled. Select the
+document's language before extracting; uploading Tamil through English OCR does not
+test Tamil recognition. Tamil native PDF text is retained when full-text review is
+selected. A deterministic printed-Tamil PNG fixture uses the installed Noto font
+and known text, separately from any generated handwriting example.
+
+Text-layout choices are the original single-block mode (PSM 6), automatic page
+layout (PSM 3) and scattered text (PSM 11). They are fixed allowlists, not arbitrary
+Tesseract arguments. Recognition uses LSTM (`--oem 1`) with a 300-DPI hint. Compare
+these modes against reviewed expected text; higher OCR confidence does not prove
+that names, dates or handwritten values are correct. No mode is chosen from
+confidence automatically, and no language model guesses corrections.
+
+Small nonblank images are enlarged by at most two times, within the existing pixel
+cap, without aggressive filtering that could erase Tamil vowel marks. This may
+help small printed text, but it does not turn Tesseract into a handwriting model.
+Tamil/English handwritten documents still need separate measured acceptance.
+
+### Optional PaddleOCR comparison
+
+Choose **OCR engine -> PaddleOCR** to compare the same upload with Tesseract. Both
+engines share input limits, native PDF extraction, page rendering, normalization
+and the review-only result. Native PDF text does not invoke either recognizer and
+keeps its native-text label. PaddleOCR detects text regions automatically; the
+Tesseract layout dropdown is disabled while PaddleOCR is selected. There is no
+automatic engine fallback, language-model correction or automatic profile write.
+
+The optional `requirements-paddle.txt` pins PaddleOCR 3.8.0 and CPU PaddlePaddle
+3.3.1. `requirements-paddle.lock` also pins and hashes their indirect dependencies
+and the shared extraction dependencies. They are installed only in the
+`paddle-review` image, not the default chat
+image or ordinary extraction-check target. `scripts/prepare_paddle_models.py`
+downloads the official PP-OCRv5 mobile detector, English recognizer and Tamil
+recognizer at build time. Archive sizes are capped, SHA-256 pins checked, and
+extraction uses Python's data filter. The image includes a model manifest with
+source URLs, sizes and hashes. These pins identify the reviewed download; they do
+not establish accuracy on citizen documents. Dependencies are cached before
+changing application source so normal code edits do not download the runtime again.
+
+Build from the repository root:
+
+```powershell
+docker build --target paddle-review --tag govai-extraction-paddle:local `
+  --file ai-platform/services/agent-service/Dockerfile ai-platform
+
+docker run --rm --publish 127.0.0.1:8096:8095 `
+  --read-only --memory 2g --cpus 2 --pids-limit 128 --cap-drop ALL `
+  --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=256m `
+  govai-extraction-paddle:local
+```
+
+Open `http://127.0.0.1:8096`; this avoids an existing tool using port 8095. Downloading
+the CPU runtime, dependencies and models requires several hundred megabytes and
+internet access during the build. Inference uses only explicit local model paths;
+it does not use an external API or provider key. Offline inference acceptance is
+run with networking disabled:
+
+```powershell
+docker run --rm --network none --read-only --memory 2g --cpus 2 `
+  --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges `
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m govai-extraction-paddle:local `
+  python -m pytest tests -q --tb=short -p no:cacheprovider
+```
+
+`GOVAI_PADDLE_REQUIRED=1` in that image makes real English/Tamil inference mandatory;
+missing models or packages fail the tests. Ordinary host/CI tests skip these native
+model cases without certifying them. Adapter and privacy regressions run without
+Paddle installed. A dedicated mandatory Paddle CI build is not added by this local
+prototype; the standard extraction job continues to test Tesseract and shared code.
+
+`PaddleLocalOCR` starts one CPU worker per image/page with a 90-second timeout.
+This includes model initialization and can be much slower than Tesseract's
+20-second-per-tool path. The child sees a generated temporary PNG path, fixed
+language selection and fixed model directories. Python diagnostics are discarded,
+and the parent discards child stderr and accepts only bounded, validated JSON text,
+boxes and diagnostic scores. No result image or model-generated JSON file is saved.
+Temporary input is removed after success or failure. Blank pages skip inference.
+
+English uses `en_PP-OCRv5_mobile_rec`; both Tamil choices use the same
+`ta_PP-OCRv5_mobile_rec` recognizer. Mixed-script handwriting quality needs its own
+evaluation. Confidence values are not calibrated or comparable accuracy scores
+across engines. Handwriting, crossed-out values and complicated tables remain
+unverified until compared against independently reviewed transcriptions.
+
+An exploratory local comparison on two CPUs with a 2 GiB container limit measured:
+
+| Synthetic sample | Tesseract character error rate | PaddleOCR character error rate |
+| --- | --- | --- |
+| Printed English | 0% | 0% |
+| Printed Tamil | 5.3% | 0% |
+| Generated English handwriting | 55.2% | 15.6% |
+| Generated Tamil handwriting | 48.6% | 27.7% |
+
+This is case-sensitive Unicode-code-point edit distance after NFC and whitespace
+normalization, not a field-accuracy score or production acceptance. The handwriting
+references contain intended final values; generated letter shapes and crossed-out
+words require independent review. Each case has only one synthetic image. Paddle
+took approximately 5.6–8.8 seconds including fresh worker/model startup, versus
+0.2–1.0 seconds for Tesseract. The largest inference child high-water measurement
+was approximately 1.03 GiB, so the previous 768 MiB Tesseract container limit is not
+suitable for this comparison image. Persistent-model optimization is not enabled.

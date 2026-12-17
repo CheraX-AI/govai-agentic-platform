@@ -3,7 +3,11 @@
 import numpy as np
 from pydantic import ValidationError
 
-from app.embeddings.exceptions import InvalidChunkError, InvalidEmbeddingError, format_validation_error
+from app.embeddings.exceptions import (
+    InvalidChunkError,
+    InvalidEmbeddingError,
+    format_validation_error,
+)
 from app.embeddings.models import Chunk
 
 # ChromaDB accepts only these metadata value types; None, lists and dicts are rejected

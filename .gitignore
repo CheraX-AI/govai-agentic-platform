@@ -53,3 +53,8 @@ docs/
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# Generated content-free safety reports.
+safety-results.json
+safety-summary.md
+safety-postgres-summary.md

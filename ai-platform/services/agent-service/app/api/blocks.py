@@ -4,9 +4,18 @@ import json
 import logging
 import re
 import unicodedata
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, StrictStr, TypeAdapter, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictStr,
+    TypeAdapter,
+    ValidationError,
+)
 
 from app.agents.knowledge_agent.blocks_builder import build_blocks
 
@@ -206,17 +215,15 @@ class FollowUpQuestionsBlock(StrictBlockModel):
 
 
 Block = Annotated[
-    Union[
-        TextBlock,
-        StepsBlock,
-        DocumentChecklistBlock,
-        OfficeDetailsBlock,
-        DownloadBlock,
-        FeesBlock,
-        ClarificationBlock,
-        NoticeBlock,
-        FollowUpQuestionsBlock,
-    ],
+    TextBlock
+    | StepsBlock
+    | DocumentChecklistBlock
+    | OfficeDetailsBlock
+    | DownloadBlock
+    | FeesBlock
+    | ClarificationBlock
+    | NoticeBlock
+    | FollowUpQuestionsBlock,
     Field(discriminator="type"),
 ]
 
@@ -359,7 +366,7 @@ def has_dot_segment(path):
 
     # Also written as %2e in any case
     path = path.lower().replace("%2e", ".")
-    dot = "/./" in path or "/../" in path or path.endswith("/.") or path.endswith("/..")
+    dot = "/./" in path or "/../" in path or path.endswith(("/.", "/.."))
 
     return dot
 

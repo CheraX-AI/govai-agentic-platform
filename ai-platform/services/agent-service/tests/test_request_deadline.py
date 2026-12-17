@@ -1,4 +1,6 @@
-"""Tests for app/deadline.py and how the LLM, the search and the Knowledge Agent keep to it; no real service is called."""
+"""Tests for app/deadline.py and how the LLM, the search and the Knowledge Agent keep to it; no
+real service is called.
+"""
 
 import socket
 import threading
@@ -6,12 +8,21 @@ import time
 
 import httpx
 import pytest
+from helpers import SYNTHETIC_SOURCE, make_settings
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
+from pydantic import Field
 
 from app.agents.knowledge_agent.agent import KnowledgeAgent
-from app.deadline import DEFAULT_BUDGET_SECONDS, MIN_BUDGET_SECONDS, Deadline, budget_seconds, deadline_from, unlimited
+from app.deadline import (
+    DEFAULT_BUDGET_SECONDS,
+    MIN_BUDGET_SECONDS,
+    Deadline,
+    budget_seconds,
+    deadline_from,
+    unlimited,
+)
 from app.llm.exceptions import LLMTimeoutError, LLMUnavailableError
 from app.llm.provider import LLMProvider, invoke_llm, invoke_llm_in_time
 from app.tools.knowledge_rag_client import (
@@ -19,12 +30,12 @@ from app.tools.knowledge_rag_client import (
     KnowledgeServiceUnavailableError,
     RagClientSettings,
 )
-from helpers import make_settings
 
 MESSAGES = [HumanMessage(content="Synthetic test question")]
 
 
 # Fakes
+
 
 class FakeClock:
     """A clock the test moves by hand."""
@@ -41,8 +52,8 @@ class FakeClock:
 class ScriptedChatModel(FakeListChatModel):
     """Raises the queued errors in turn, then answers; records the timeout of each call."""
 
-    errors: list = []
-    timeouts: list = []
+    errors: list = Field(default_factory=list)
+    timeouts: list = Field(default_factory=list)
 
     def invoke(self, messages, config=None, **kwargs):
 
@@ -56,7 +67,10 @@ class ScriptedChatModel(FakeListChatModel):
 def scripted_provider(errors=(), timeout_seconds=15):
 
     # A provider whose model fails as scripted; the settings give its own timeout
-    chat_model = ScriptedChatModel(responses=["Synthetic answer."], errors=list(errors), timeouts=[])
+
+    chat_model = ScriptedChatModel(
+        responses=["Synthetic answer."], errors=list(errors), timeouts=[]
+    )
     settings = make_settings().model_copy(update={"timeout_seconds": timeout_seconds})
     provider = LLMProvider(chat_model=chat_model, settings=settings)
 
@@ -66,6 +80,7 @@ def scripted_provider(errors=(), timeout_seconds=15):
 def silent_server():
 
     # A TCP server that accepts connections and never answers, like a hung Azure endpoint
+
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
     server.listen(8)
@@ -84,6 +99,7 @@ def silent_server():
 
 
 # Deadline
+
 
 def test_remaining_time_counts_down_and_never_goes_below_zero():
 
@@ -116,10 +132,9 @@ def test_steps_are_timed_in_milliseconds_even_when_they_fail():
     clock = FakeClock()
     deadline = Deadline(10, clock=clock)
 
-    with pytest.raises(RuntimeError):
-        with deadline.step("search"):
-            clock.now += 1.25
-            raise RuntimeError("synthetic failure")
+    with pytest.raises(RuntimeError), deadline.step("search"):
+        clock.now += 1.25
+        raise RuntimeError("synthetic failure")
 
     assert deadline.timings == {"search": 1250}
     assert deadline.total_ms() == 1250
@@ -129,9 +144,9 @@ def test_a_run_without_a_deadline_is_unlimited():
 
     deadline = deadline_from({"configurable": {"thread_id": "c1"}})
 
-    assert deadline.allows(10 ** 6)
+    assert deadline.allows(10**6)
     assert deadline.timeout(4, reserve=2) == 4
-    assert unlimited().remaining() > 10 ** 6
+    assert unlimited().remaining() > 10**6
 
 
 @pytest.mark.parametrize(
@@ -152,6 +167,7 @@ def test_the_callers_budget_can_only_shorten_the_agents(header, expected):
 
 
 # The LLM keeps to the deadline
+
 
 def test_one_call_uses_the_given_timeout():
 
@@ -208,7 +224,9 @@ def test_timeout_is_never_retried(monkeypatch):
 def test_second_failure_is_raised(monkeypatch):
 
     monkeypatch.setattr(time, "sleep", lambda seconds: None)
-    provider = scripted_provider(errors=[LLMUnavailableError("first"), LLMUnavailableError("second")])
+    provider = scripted_provider(
+        errors=[LLMUnavailableError("first"), LLMUnavailableError("second")]
+    )
 
     with pytest.raises(LLMUnavailableError):
         invoke_llm_in_time(provider, MESSAGES, lambda: 20)
@@ -219,6 +237,7 @@ def test_second_failure_is_raised(monkeypatch):
 def test_hung_model_is_cut_off_at_the_deadline_not_its_own_timeout():
 
     # A real Azure client with a 30 second timeout, against a server that never answers
+
     server = silent_server()
     try:
         chat_model = ChatOpenAI(
@@ -228,7 +247,10 @@ def test_hung_model_is_cut_off_at_the_deadline_not_its_own_timeout():
             timeout=30,
             max_retries=0,
         )
-        provider = LLMProvider(chat_model=chat_model, settings=make_settings().model_copy(update={"timeout_seconds": 30}))
+        provider = LLMProvider(
+            chat_model=chat_model,
+            settings=make_settings().model_copy(update={"timeout_seconds": 30}),
+        )
         deadline = Deadline(1.5)
         started = time.monotonic()
 
@@ -244,15 +266,19 @@ def test_hung_model_is_cut_off_at_the_deadline_not_its_own_timeout():
 
 # The search keeps to the deadline
 
+
 def rag_client(handler, timeout_seconds=10):
 
     # The real client over a fake transport that records each request's timeout
+
     settings = RagClientSettings(
         KNOWLEDGE_SERVICE_URL="http://knowledge.test",
         KNOWLEDGE_TOP_K=3,
         KNOWLEDGE_TIMEOUT_SECONDS=timeout_seconds,
     )
-    http_client = httpx.Client(base_url="http://knowledge.test", transport=httpx.MockTransport(handler))
+    http_client = httpx.Client(
+        base_url="http://knowledge.test", transport=httpx.MockTransport(handler)
+    )
     client = KnowledgeRagClient(settings, http_client=http_client)
 
     return client
@@ -284,18 +310,21 @@ def test_search_with_no_time_left_is_not_sent():
 
 # The Knowledge Agent shares the time between the search and the answer
 
+
 class RecordingRagClient:
-    """Records the time each search was given and finds nothing."""
+    """Records the search budget and returns synthetic evidence for generation."""
 
     def __init__(self):
 
         self.time_left = []
 
-    def retrieve(self, question, department_id=None, service_id=None, request_id=None, time_left=None):
+    def retrieve(
+        self, question, department_id=None, service_id=None, request_id=None, time_left=None
+    ):
 
         self.time_left.append(time_left)
 
-        return []
+        return [SYNTHETIC_SOURCE]
 
 
 def test_search_leaves_time_for_the_answer_and_both_are_timed():
@@ -308,7 +337,9 @@ def test_search_leaves_time_for_the_answer_and_both_are_timed():
 
     agent.answer("Synthetic question?", deadline=deadline)
 
-    # 20 seconds: the search may use 12, keeping 6 for the answer and 2 for saving; the answer may use 15 (its own limit)
+    # 20 seconds: the search may use 12, keeping 6 for the answer and 2 for saving; the answer may
+    # use 15 (its own limit)
+
     assert rag.time_left == [12]
     assert provider.chat_model.timeouts == [15]
     assert set(deadline.timings) == {"search", "answer"}

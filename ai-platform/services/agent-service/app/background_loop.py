@@ -3,7 +3,6 @@
 import asyncio
 import threading
 
-
 # Public functions
 
 def start_loop(thread_name):

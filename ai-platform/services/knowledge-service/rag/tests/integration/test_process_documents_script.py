@@ -19,7 +19,11 @@ from tests.helpers import (
     write_env_file,
     write_real_env_file,
 )
-from tests.integration.test_pipeline import PAGE_ONE_LINES, PAGE_TWO_LINES, write_text_pdf
+from tests.integration.test_pipeline import (
+    PAGE_ONE_LINES,
+    PAGE_TWO_LINES,
+    write_text_pdf,
+)
 
 EMBEDDING_VARIABLES = list(make_env())
 

@@ -8,10 +8,10 @@ from contextlib import contextmanager
 import httpx
 import pytest
 import uvicorn
+from test_api import AUTH, CONVERSATION_ID, MESSAGE_ID, MemorySetup
 
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.api.main import CHAT_PATH
-from test_api import AUTH, CONVERSATION_ID, MESSAGE_ID, MemorySetup
 
 QUESTION = "What do I hand in at the test passport counter?"
 BODY = {"message": QUESTION, "conversation_id": CONVERSATION_ID, "message_id": MESSAGE_ID}

@@ -1,6 +1,8 @@
 """Shared fakes and builders for the Application Agent tests; all data is synthetic."""
 
+from helpers import make_settings
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from pydantic import Field
 
 from app.agents.application_agent.ports import ToolRejectedError
 from app.agents.application_agent.schemas import (
@@ -16,7 +18,6 @@ from app.agents.application_agent.schemas import (
     RequiredDocument,
 )
 from app.llm.provider import LLMProvider
-from helpers import make_settings
 
 FORM_ID = "demo_tin_registration"
 SERVICE_ID = "svc_tin"
@@ -35,7 +36,7 @@ PROFILE_VALUES = {
 class RecordingChatModel(FakeListChatModel):
     """A fake chat model that keeps the messages of each call, or times out when told to."""
 
-    received: list = []
+    received: list = Field(default_factory=list)
     fail: bool = False
 
     def invoke(self, messages, config=None, **kwargs):

@@ -2,7 +2,6 @@
 
 from typing import Protocol
 
-
 # Errors
 
 class ToolError(Exception):

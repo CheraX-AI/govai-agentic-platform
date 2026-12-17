@@ -6,6 +6,7 @@ ROUTER_PROMPT_VERSION = "v2"
 SMALL_TALK_PROMPT_VERSION = "v1"
 
 # What each route handles; a new agent adds its route here
+
 ROUTE_DESCRIPTIONS = {
     ROUTE_KNOWLEDGE: (
         "Questions or requests about Sri Lankan government services: procedures, "
@@ -97,10 +98,12 @@ examples:
 
 # Public functions
 
+
 def build_router_prompt(routes):
     """The router system prompt, listing the given routes and what each handles."""
 
     # One line per route, in the order given
+
     lines = []
     for route, description in routes.items():
         lines.append(f"  - {route}: {description}")

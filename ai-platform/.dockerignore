@@ -1,0 +1,25 @@
+# The shared build context must never include local secrets or runtime data.
+**/.env
+**/.env.*
+**/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.chainlit
+**/.files
+**/.langgraph_api
+**/*.egg-info
+**/build
+**/dist
+**/tests
+!services/agent-service/tests/
+services/agent-service/tests/*
+!services/agent-service/tests/extraction_fixtures.py
+!services/agent-service/tests/test_extraction.py
+!services/agent-service/tests/test_extraction_tools.py
+!services/agent-service/tests/test_extraction_review.py
+!services/agent-service/tests/test_extraction_paddle.py
+!services/agent-service/tests/test_extraction_card.py
+.git

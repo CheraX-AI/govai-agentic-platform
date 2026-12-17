@@ -104,7 +104,8 @@ class ExtractedDocument(BaseModel):
     total_pages: int = Field(ge=1)
     pages: list[ExtractedPage]
 
-    @computed_field
+    # Mypy cannot combine Pydantic's computed field with a property decorator.
+    @computed_field  # type: ignore[prop-decorator]
     @property
     def needs_ocr(self) -> bool:
         return not any(page.has_text for page in self.pages)
@@ -305,7 +306,8 @@ def extract_page(reader, index, pdf_path):
     # Extract the page text; one bad page should not stop the whole document
     try:
         raw_text = reader.pages[index].extract_text() or ""
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
+        # Treat malformed third-party pages as a safe per-page failure.
 
         # Log only the error type: error messages may include document content
         logger.warning(

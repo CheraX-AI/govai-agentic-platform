@@ -4,9 +4,16 @@ import json
 import logging
 
 import pytest
-
 from application_fakes import make_provider
-from extraction_fakes import NEW_NIC, TODAY, FakeOcrEngine, make_image, make_nic_ocr, make_ocr
+from extraction_fakes import (
+    NEW_NIC,
+    TODAY,
+    FakeOcrEngine,
+    make_image,
+    make_nic_ocr,
+    make_ocr,
+)
+
 from app.agents.extraction_agent.agent import ExtractionAgent, ExtractionInputError
 from app.agents.extraction_agent.fields import candidate_names
 from app.agents.extraction_agent.ports import OcrRejectedError, OcrUnavailableError

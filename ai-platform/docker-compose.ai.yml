@@ -18,7 +18,9 @@
 
 services:
   knowledge-service:
-    build: ./ai-platform/services/knowledge-service/rag
+    build:
+      context: ./ai-platform
+      dockerfile: services/knowledge-service/rag/Dockerfile
     image: govai-knowledge-service
     container_name: govai-knowledge-service
     restart: unless-stopped
@@ -44,7 +46,9 @@ services:
 
   knowledge-dashboard:
     # Development only: no login, so it is published on localhost and never beyond it
-    build: ./ai-platform/services/knowledge-service/rag
+    build:
+      context: ./ai-platform
+      dockerfile: services/knowledge-service/rag/Dockerfile
     image: govai-knowledge-service
     container_name: govai-knowledge-dashboard
     restart: unless-stopped
@@ -70,7 +74,9 @@ services:
       - govai-network
 
   agent-chat:
-    build: ./ai-platform/services/agent-service
+    build:
+      context: ./ai-platform
+      dockerfile: services/agent-service/Dockerfile
     image: govai-agent-service
     container_name: govai-agent-chat
     restart: unless-stopped
@@ -87,7 +93,9 @@ services:
       - govai-network
 
   agent-api:
-    build: ./ai-platform/services/agent-service
+    build:
+      context: ./ai-platform
+      dockerfile: services/agent-service/Dockerfile
     image: govai-agent-service
     container_name: govai-agent-api
     restart: unless-stopped
@@ -131,7 +139,9 @@ services:
       - govai-network
 
   agent-studio:
-    build: ./ai-platform/services/agent-service
+    build:
+      context: ./ai-platform
+      dockerfile: services/agent-service/Dockerfile
     image: govai-agent-service
     container_name: govai-agent-studio
     restart: unless-stopped

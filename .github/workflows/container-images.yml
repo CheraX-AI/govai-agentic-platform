@@ -35,11 +35,11 @@ jobs:
             dockerfile: backend/services/notification-service/Dockerfile
 
           - service: agent
-            context: ./ai-platform/services/agent-service
+            context: ./ai-platform
             dockerfile: ai-platform/services/agent-service/Dockerfile
 
           - service: knowledge
-            context: ./ai-platform/services/knowledge-service/rag
+            context: ./ai-platform
             dockerfile: ai-platform/services/knowledge-service/rag/Dockerfile
 
           - service: web

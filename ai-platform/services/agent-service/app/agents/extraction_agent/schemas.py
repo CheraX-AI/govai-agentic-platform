@@ -9,7 +9,8 @@ DOCUMENT_TYPES = ("nic", "birth_certificate")
 FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 CODE_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 ENGINE_PATTERN = r"^[a-z][a-z0-9_.-]{0,39}$"
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+# Matches core-service's largest stored image (CORE_EXTRACTION_MAX_IMAGE_BYTES upper bound)
+MAX_IMAGE_BYTES = 6 * 1024 * 1024
 MAX_OCR_LINES = 200
 MAX_OCR_PAIRS = 100
 MAX_OCR_TEXT_LENGTH = 500

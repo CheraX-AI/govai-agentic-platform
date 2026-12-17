@@ -1,3 +1,4 @@
+# Build from ai-platform/ so the shared privacy module is included.
 # GovAI knowledge service (RAG): internal retrieval API for agent-service.
 #
 # Settings (Azure OpenAI, ChromaDB, SeaweedFS) come from the environment at runtime,
@@ -11,20 +12,22 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-WORKDIR /app
+WORKDIR /srv/govai/services/knowledge-service/rag
 
 # Install the dependencies first, so this layer is reused when only the code changes
-COPY requirements.txt .
+COPY shared/pyproject.toml shared/govai_privacy.py \
+    shared/govai_observability.py /srv/govai/shared/
+COPY services/knowledge-service/rag/requirements.txt .
 RUN pip install -r requirements.txt
 
 # Copy the service code
-COPY app ./app
-COPY scripts ./scripts
-COPY dashboard.py ./dashboard.py
+COPY services/knowledge-service/rag/app ./app
+COPY services/knowledge-service/rag/scripts ./scripts
+COPY services/knowledge-service/rag/dashboard.py ./dashboard.py
 
 # Run as a non-root user
 RUN useradd --create-home --uid 10001 govai \
-    && chown -R govai:govai /app
+    && chown -R govai:govai /srv/govai
 USER govai
 
 # Listen on every container interface; compose does not publish this port, so only

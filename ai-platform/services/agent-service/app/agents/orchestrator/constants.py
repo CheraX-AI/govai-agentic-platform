@@ -33,24 +33,27 @@ CITIZEN_TICKET_KEY = "citizen_ticket"
 # Citizen replies
 
 # Shown instead of internal errors; never show stack traces, service details, or settings
+
 ASSISTANT_UNAVAILABLE_REPLY = (
-    "The GovAI assistant is temporarily unavailable. "
-    "Please try again in a few moments."
+    "The GovAI assistant is temporarily unavailable. Please try again in a few moments."
 )
 
 # Shown when the question is empty or invalid
+
 INVALID_QUESTION_REPLY = (
     "Please enter a clear question about the government "
     "services or procedures you need assistance with."
 )
 
 # Shown when the official documents cannot be retrieved
+
 KNOWLEDGE_UNAVAILABLE_REPLY = (
     "I couldn't retrieve the official information needed "
     "to answer your question right now. Please try again later."
 )
 
 # Shown when the documents do not hold enough information to answer
+
 INSUFFICIENT_KNOWLEDGE_REPLY = (
     "I couldn't find enough verified information in the "
     "available government resources to answer your question. "
@@ -59,6 +62,7 @@ INSUFFICIENT_KNOWLEDGE_REPLY = (
 )
 
 # Shown when a request cannot be handled safely
+
 SAFETY_RESTRICTION_REPLY = (
     "I can't assist with that request. "
     "You can ask me about official government services, "

@@ -2,7 +2,7 @@
 -- on LangGraph's checkpoint tables (short-term memory). Applied by
 -- scripts/setup_memory_tables.py as govai_agent_owner after the checkpoint tables; safe to
 -- run again.
--- Questions, answers, contexts and titles are never plaintext: each is key ID (1 byte) || nonce
+-- Questions, answers, contexts, citations and titles are never plaintext: each is key ID (1 byte) || nonce
 -- (12) || AES-256-GCM text || tag (16), sealed with the agent key ring and bound to its
 -- conversation, turn and field. The keys live in agent-service settings, never here.
 
@@ -39,6 +39,15 @@ CREATE TABLE IF NOT EXISTS conversation_turns (
 -- of JSON; app/context/models.py caps the summary so the largest context fits.
 ALTER TABLE conversation_turns ADD COLUMN IF NOT EXISTS context_ciphertext bytea
     CHECK (octet_length(context_ciphertext) BETWEEN 30 AND 8221);
+
+-- A bounded citation snapshot, encrypted with its own conversation/turn/field AAD.
+-- NULL means no historical evidence is known. Never backfill guessed citations.
+-- Save it atomically with the completed answer; cascade deletion and retention
+-- already cover this column as part of the same turn.
+
+ALTER TABLE conversation_turns ADD COLUMN IF NOT EXISTS citations_ciphertext bytea
+    CHECK (octet_length(citations_ciphertext) BETWEEN 30 AND 16413)
+    CHECK (citations_ciphertext IS NULL OR status = 'completed');
 
 -- The attempt now answering the turn: raised each time a failed turn is reopened, so an older
 -- attempt that finishes late can no longer save or fail it. Existing turns start at 1.
@@ -87,7 +96,10 @@ GRANT SELECT, DELETE ON conversations, conversation_turns TO govai_agent_app;
 GRANT INSERT (id, owner_subject, title_ciphertext) ON conversations TO govai_agent_app;
 GRANT UPDATE (last_turn_at) ON conversations TO govai_agent_app;
 GRANT INSERT (turn_id, conversation_id, question_ciphertext, client_message_id) ON conversation_turns TO govai_agent_app;
-GRANT UPDATE (status, answer_ciphertext, answered_at, context_ciphertext, attempt, client_message_id) ON conversation_turns TO govai_agent_app;
+GRANT UPDATE (
+    status, answer_ciphertext, answered_at, context_ciphertext,
+    citations_ciphertext, attempt, client_message_id
+) ON conversation_turns TO govai_agent_app;
 
 -- Short-term memory: LangGraph's checkpoint tables, created by PostgresSaver.setup(). Each
 -- conversation keeps its latest checkpoint; blob and write values are AES-256-GCM sealed.

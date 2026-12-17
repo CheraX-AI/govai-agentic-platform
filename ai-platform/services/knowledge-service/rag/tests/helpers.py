@@ -14,10 +14,10 @@ from langchain_core.embeddings import Embeddings
 from pydantic import SecretStr
 
 from app.embeddings import (
+    DocumentEmbeddings,
     EmbeddedChunk,
     Embedder,
     EmbeddingConfigError,
-    DocumentEmbeddings,
     EmbeddingSettings,
     create_embedder,
     load_settings,

@@ -1,6 +1,7 @@
 """AES-256-GCM encryption of conversation memory, with a key ring so keys can be rotated."""
 
 import os
+from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -18,12 +19,26 @@ CIPHER_PREFIX = "aesgcm-k"
 
 # Key ring
 
+
 class KeyRing:
     """The current key encrypts; every key in the ring can decrypt what it once encrypted."""
 
     def __init__(self, current_id, keys):
 
-        if current_id not in keys:
+        if any(
+            not isinstance(key_id, int)
+            or isinstance(key_id, bool)
+            or not 1 <= key_id <= 255
+            or not isinstance(key, bytes)
+            or len(key) != 32
+            for key_id, key in keys.items()
+        ):
+            raise ValueError("Memory keys must be AES-256 keys with byte-sized key IDs")
+        if (
+            not isinstance(current_id, int)
+            or isinstance(current_id, bool)
+            or current_id not in keys
+        ):
             raise ValueError("The current key must be in the key ring")
 
         self.current_id = current_id
@@ -49,8 +64,10 @@ class KeyRing:
             raise MemoryDataError("Memory value is too short")
 
         key_id = sealed[0]
-        nonce = sealed[KEY_ID_SIZE:KEY_ID_SIZE + NONCE_SIZE]
-        plaintext = self.open_with(key_id, nonce, sealed[KEY_ID_SIZE + NONCE_SIZE:], aad)
+        nonce = sealed[KEY_ID_SIZE : KEY_ID_SIZE + NONCE_SIZE]
+        plaintext = self.open_with(
+            key_id, nonce, sealed[KEY_ID_SIZE + NONCE_SIZE :], aad
+        )
 
         return plaintext
 
@@ -61,10 +78,10 @@ class KeyRing:
         return sealed
 
     def unseal_text(self, sealed, aad):
-
-        text = self.unseal(sealed, aad).decode("utf-8")
-
-        return text
+        try:
+            return self.unseal(sealed, aad).decode("utf-8")
+        except UnicodeDecodeError:
+            raise MemoryDataError("Memory text cannot be decoded") from None
 
     def key_id_of(self, sealed):
         """The key a sealed value was written with, so old values can be found and re-sealed."""
@@ -77,19 +94,22 @@ class KeyRing:
 
         cipher = self.ciphers.get(key_id)
         if cipher is None:
-            raise MemoryDataError("Memory was stored with a key that is not in the key ring")
+            raise MemoryDataError(
+                "Memory was stored with a key that is not in the key ring"
+            )
 
         try:
             # The tag check fails for a wrong key or changed data
             plaintext = cipher.decrypt(nonce, ciphertext, aad)
 
-        except InvalidTag:
+        except (InvalidTag, ValueError):
             raise MemoryDataError("Memory cannot be decrypted") from None
 
         return plaintext
 
 
 # Cipher
+
 
 class AesGcmCipher:
     """The cipher LangGraph's EncryptedSerializer uses for checkpoint values: nonce || ciphertext || tag."""
@@ -102,19 +122,45 @@ class AesGcmCipher:
 
         # The cipher name records the key, so a rotated key can still read older values
         nonce = os.urandom(NONCE_SIZE)
-        ciphertext = self.ring.ciphers[self.ring.current_id].encrypt(nonce, plaintext, None)
+        ciphertext = self.ring.ciphers[self.ring.current_id].encrypt(
+            nonce, plaintext, None
+        )
 
         return f"{CIPHER_PREFIX}{self.ring.current_id}", nonce + ciphertext
 
     def decrypt(self, ciphername, ciphertext):
 
         key_id = cipher_key_id(ciphername)
-        plaintext = self.ring.open_with(key_id, ciphertext[:NONCE_SIZE], ciphertext[NONCE_SIZE:], None)
+        plaintext = self.ring.open_with(
+            key_id, ciphertext[:NONCE_SIZE], ciphertext[NONCE_SIZE:], None
+        )
 
         return plaintext
 
 
 # Public functions
+
+
+@dataclass(frozen=True)
+class EncryptedValue:
+    """Force primitive checkpoint channels through the encrypted blob serializer."""
+
+    value: object
+
+
+class PrivateSerializer(EncryptedSerializer):
+    """Read encrypted values only; never fall back to a plaintext checkpoint blob."""
+
+    def dumps_typed(self, value):
+        if isinstance(value, EncryptedValue):
+            value = value.value
+        return super().dumps_typed(value)
+
+    def loads_typed(self, data):
+        if "+" not in data[0]:
+            raise MemoryDataError("Unencrypted checkpoint value was rejected")
+        return super().loads_typed(data)
+
 
 def build_key_ring(settings):
     """The key ring from MemorySettings: the current key plus the old keys kept for reading."""
@@ -131,7 +177,7 @@ def build_key_ring(settings):
 def create_serializer(ring):
     """Checkpoint serializer that encrypts every stored value with the current key."""
 
-    serializer = EncryptedSerializer(AesGcmCipher(ring))
+    serializer = PrivateSerializer(AesGcmCipher(ring))
 
     return serializer
 
@@ -146,6 +192,7 @@ def field_aad(*parts):
 
 # Helper functions
 
+
 def cipher_key_id(ciphername):
 
     # "aesgcm-k<id>" names the key; anything else was not written by this service
@@ -153,7 +200,7 @@ def cipher_key_id(ciphername):
         raise MemoryDataError("Memory was stored with an unknown cipher")
 
     try:
-        key_id = int(ciphername[len(CIPHER_PREFIX):])
+        key_id = int(ciphername[len(CIPHER_PREFIX) :])
     except ValueError:
         raise MemoryDataError("Memory was stored with an unknown cipher") from None
 

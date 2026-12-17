@@ -3,7 +3,9 @@
 import json
 
 import pytest
+from helpers import make_env, make_settings, write_env_file
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from pydantic import Field
 
 from app.context.models import ConversationContext
 from app.intent.models import (
@@ -26,17 +28,15 @@ from app.intent.router import (
     parse_decision,
 )
 from app.llm.provider import LLMProvider
-from helpers import make_env, make_settings, write_env_file
-
 
 # Helpers
 
 class RecordingChatModel(FakeListChatModel):
     """A fake chat model that keeps the messages, config and options of its last call."""
 
-    sent: list = []
+    sent: list = Field(default_factory=list)
     config: dict | None = None
-    options: dict = {}
+    options: dict = Field(default_factory=dict)
 
     def invoke(self, messages, config=None, **kwargs):
 

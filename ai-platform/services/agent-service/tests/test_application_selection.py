@@ -1,8 +1,8 @@
 """Tests for app/agents/application_agent/selection.py with a fake chat model."""
 
 import pytest
-
 from application_fakes import SERVICE_ID, make_provider, make_service
+
 from app.agents.application_agent.prompts import ModelReplyError
 from app.agents.application_agent.selection import select_service
 from app.llm.exceptions import LLMError

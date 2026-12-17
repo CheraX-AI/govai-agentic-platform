@@ -5,16 +5,27 @@ import logging
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langgraph.config import get_stream_writer
 
-from app.agents.validation import EMPTY_QUESTION_REPLY, InvalidQuestionError, clean_question
 from app.agents.orchestrator.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
     FAILURE_INVALID_QUESTION,
+    FAILURE_SAFETY_RESTRICTION,
     FAILURE_UNAVAILABLE,
     INVALID_QUESTION_REPLY,
 )
+from app.agents.validation import (
+    EMPTY_QUESTION_REPLY,
+    InvalidQuestionError,
+    clean_question,
+)
 from app.context.models import load_context
 from app.deadline import deadline_from
-from app.llm.exceptions import LLMError
+from app.llm.exceptions import LLMError, UnsafeOutputError
+from app.llm.safety import (
+    checked_output,
+    output_safety_reply,
+    safety_reply,
+    suspicious_text,
+)
 from app.memory.window import earlier_messages, messages_to_forget
 from app.tools.knowledge_rag_client import KnowledgeServiceRequestError
 
@@ -23,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 # Nodes
 
+
 class InputValidationNode:
     """Graph node that checks the latest citizen message before any agent sees it."""
 
@@ -30,6 +42,7 @@ class InputValidationNode:
 
         try:
             # An empty or too long message never reaches the router or an agent
+
             clean_question(latest_question(state["messages"]))
 
         except InvalidQuestionError as error:
@@ -37,9 +50,45 @@ class InputValidationNode:
             return update
 
         # Clear the last turn's results, so a remembered conversation never shows them again
-        update = {"reply": None, "route": None, "intent": None, "knowledge_answer": None, "failure": None}
+
+        update = {
+            "reply": None,
+            "route": None,
+            "intent": None,
+            "knowledge_answer": None,
+            "failure": None,
+        }
 
         return update
+
+
+class InputSafetyNode:
+    """Screen citizen input before any router, rewrite or agent model call."""
+
+    def __call__(self, state):
+        question = clean_question(latest_question(state["messages"]))
+        if suspicious_text(question, allow_explanation=True):
+            return reply_without_answer(
+                safety_reply(question), FAILURE_SAFETY_RESTRICTION
+            )
+        return {"failure": None}
+
+
+class ResponseValidationNode:
+    """Validate replies from all routes, including parsed JSON and test adapters."""
+
+    def __call__(self, state):
+        if state.get("failure"):
+            return {}
+        reply = state.get("reply")
+        try:
+            checked_output(reply.content if reply else None)
+        except UnsafeOutputError:
+            return reply_without_answer(
+                output_safety_reply(latest_question(state["messages"])),
+                FAILURE_SAFETY_RESTRICTION,
+            )
+        return {}
 
 
 class AgentNode:
@@ -51,7 +100,9 @@ class AgentNode:
     intent is the label the turn gets, which decides how the answer is shown.
     """
 
-    def __init__(self, name, agent, result_key=None, unavailable_errors=(LLMError,), intent=None):
+    def __init__(
+        self, name, agent, result_key=None, unavailable_errors=(LLMError,), intent=None
+    ):
 
         self.name = name
         self.agent = agent
@@ -65,10 +116,13 @@ class AgentNode:
 
         try:
             # Answer the latest question; earlier messages explain follow-ups
+
             question = latest_question(state["messages"])
             history = earlier_messages(state["messages"])
             options = self.agent_options(state, config)
-            answer = self.agent.answer(question, request_id=request_id, history=history, **options)
+            answer = self.agent.answer(
+                question, request_id=request_id, history=history, **options
+            )
 
         except (InvalidQuestionError, *self.unavailable_errors) as error:
             update = self.failure_update(error, request_id)
@@ -83,19 +137,31 @@ class AgentNode:
     def agent_options(self, state, config):
 
         # Extra arguments for agents that take more than a question and the chat; none by default
+
         return {}
 
     def failure_update(self, error, request_id):
 
+        if isinstance(error, UnsafeOutputError):
+            return reply_without_answer(
+                output_safety_reply(""), FAILURE_SAFETY_RESTRICTION
+            )
+
         if isinstance(error, InvalidQuestionError):
             # Empty or too long: tell the citizen how to ask instead
+
             update = reply_without_answer(str(error), FAILURE_INVALID_QUESTION)
             return update
 
         # Never show internal errors to the citizen; log the type for support
+
         logger.warning(
             "agent failed",
-            extra={"request_id": request_id, "agent": self.name, "error_type": type(error).__name__},
+            extra={
+                "request_id": request_id,
+                "agent": self.name,
+                "error_type": type(error).__name__,
+            },
         )
         update = reply_without_answer(ASSISTANT_UNAVAILABLE_REPLY, FAILURE_UNAVAILABLE)
 
@@ -104,6 +170,7 @@ class AgentNode:
     def answer_update(self, answer):
 
         # Add the reply to the chat and keep the full answer for the caller
+
         reply = AIMessage(content=answer.answer)
         update = {"messages": [reply], "reply": reply, "failure": None}
         if self.result_key is not None:
@@ -115,11 +182,14 @@ class AgentNode:
 
 
 class KnowledgeAgentNode(AgentNode):
-    """The Knowledge Agent's node: it also gets the context, the search query, the deadline and the stream."""
+    """The Knowledge Agent's node: it also gets the context, the search query, the deadline and the
+    stream.
+    """
 
     def agent_options(self, state, config):
 
         # A streamed run gets the answer's text as it is written
+
         options = {
             "context": load_context(state.get("context")),
             "deadline": deadline_from(config),
@@ -132,9 +202,13 @@ class KnowledgeAgentNode(AgentNode):
 
     def failure_update(self, error, request_id):
 
-        # The search refused the question itself, so trying again would not help; advise rephrasing instead
+        # The search refused the question itself, so trying again would not help; advise rephrasing
+        # instead
+
         if isinstance(error, KnowledgeServiceRequestError):
-            update = reply_without_answer(INVALID_QUESTION_REPLY, FAILURE_INVALID_QUESTION)
+            update = reply_without_answer(
+                INVALID_QUESTION_REPLY, FAILURE_INVALID_QUESTION
+            )
             return update
 
         update = super().failure_update(error, request_id)
@@ -147,7 +221,10 @@ class KnowledgeAgentNode(AgentNode):
         request_id = read_request_id(config)
 
         try:
-            options = {"context": load_context(state.get("context")), "search_query": query_text(state.get("clarified_query"))}
+            options = {
+                "context": load_context(state.get("context")),
+                "search_query": query_text(state.get("clarified_query")),
+            }
             if (config.get("configurable") or {}).get("govai_stream"):
                 options["on_text"] = get_stream_writer()
             answer = await self.agent.aanswer(
@@ -176,7 +253,9 @@ class RememberNode:
 
     def __call__(self, state):
 
-        # Forget failed and repeated turns, and the oldest beyond the limit; PostgreSQL keeps them until the summary covers them
+        # Forget failed and repeated turns, and the oldest beyond the limit; PostgreSQL keeps them
+        # until the summary covers them
+
         forget = messages_to_forget(
             state["messages"],
             self.max_turns,
@@ -188,18 +267,26 @@ class RememberNode:
         for message in forget:
             removals.append(RemoveMessage(id=message.id))
 
-        # The checkpoint is saved once, after this node, so per-run fields never carry over or sit unencrypted
-        update = {"messages": removals, "clarified_query": None, "retrieved_memories": []}
+        # The checkpoint is saved once, after this node, so per-run fields never carry over or sit
+        # unencrypted
+
+        update = {
+            "messages": removals,
+            "clarified_query": None,
+            "retrieved_memories": [],
+        }
 
         return update
 
 
 # Public functions
 
+
 def latest_question(messages):
     """The text of the newest citizen message; InvalidQuestionError when there is none."""
 
     # Walk back to the newest message from the citizen
+
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
             question = str(message.text)
@@ -239,7 +326,9 @@ def previous_reply_of(messages):
 
 
 def query_message(query):
-    """The search query as a message, so memory never holds it as plain text; None when there is none."""
+    """The search query as a message, so memory never holds it as plain text; None when there is
+    none.
+    """
 
     message = HumanMessage(content=query) if query else None
 
@@ -274,9 +363,11 @@ def pending_fields_of(state):
 
 # Helper functions
 
+
 def reply_without_answer(reply, failure):
 
     # A chat reply with no answer behind it, and the reason why
+
     message = AIMessage(content=reply)
     update = {
         "messages": [message],

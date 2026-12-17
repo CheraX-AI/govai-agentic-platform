@@ -20,7 +20,7 @@ from app.tools.mcp_config import McpToolSettings
 
 TOKEN = "tok-" + secrets.token_urlsafe(40)
 TICKET_TEXT = "synthetic-" + secrets.token_urlsafe(24)
-SEEN = []
+SEEN: list[dict[str, object]] = []
 
 
 # Fakes

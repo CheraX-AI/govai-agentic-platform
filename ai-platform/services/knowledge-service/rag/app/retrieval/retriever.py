@@ -42,13 +42,22 @@ from app.retrieval.exceptions import (
 from app.retrieval.models import RetrievalResponse, RetrievedChunk
 from app.retrieval.query import build_query
 from app.vector_store.config import load_vector_store_settings
-from app.vector_store.exceptions import VectorStoreConfigError, VectorStoreConnectionError, VectorStoreError
-from app.vector_store.vector_store import DEFAULT_TOP_K, create_vector_store, metadata_filter
+from app.vector_store.exceptions import (
+    VectorStoreConfigError,
+    VectorStoreConnectionError,
+    VectorStoreError,
+)
+from app.vector_store.vector_store import (
+    DEFAULT_TOP_K,
+    create_vector_store,
+    metadata_filter,
+)
 
 logger = logging.getLogger(__name__)
 
 
 # Facade
+
 
 class Retriever:
     """Semantic search over the published government documents in one ChromaDB collection."""
@@ -58,7 +67,14 @@ class Retriever:
         self.embedder = embedder
         self.vector_store = vector_store
 
-    def retrieve(self, question, top_k=DEFAULT_TOP_K, department_id=None, service_id=None, max_distance=None):
+    def retrieve(
+        self,
+        question,
+        top_k=DEFAULT_TOP_K,
+        department_id=None,
+        service_id=None,
+        max_distance=None,
+    ):
         """Return the chunks closest to the question, best first.
 
         No match is a normal result with an empty list. Every failure raises a
@@ -66,34 +82,43 @@ class Retriever:
         """
 
         # Clean and check the inputs before any service is called
+
         query = build_query(question, top_k, department_id, service_id, max_distance)
 
         # An empty collection has nothing to find, so Azure OpenAI is not called
+
         stored = self.check_collection()
         if stored is None:
             response = self.build_response(query, [])
             return response
 
         # Turn the question into a vector with the documents' model
+
         query_embedding = self.embed_question(query.question)
         if len(query_embedding) != stored.dimension:
             raise RetrievalConfigError(
-                f"Query vectors have {len(query_embedding)} dimensions, stored vectors {stored.dimension}"
+                f"Query vectors have {len(query_embedding)} dimensions, "
+                f"stored vectors {stored.dimension}"
             )
 
         # Search only published documents; callers cannot turn this filter off
+
         where = metadata_filter(
             department_id=query.department_id,
             service_id=query.service_id,
             publication_status=PublicationStatus.PUBLISHED.value,
         )
-        matches = run_vector_store(self.vector_store.search, query_embedding, top_k=query.top_k, where=where)
+        matches = run_vector_store(
+            self.vector_store.search, query_embedding, top_k=query.top_k, where=where
+        )
 
         # Keep the close enough matches and build the response
+
         results = to_retrieved_chunks(matches, query.max_distance)
         response = self.build_response(query, results)
 
         # Log the outcome without the question, which may hold personal details
+
         logger.info(
             "semantic search finished",
             extra={
@@ -114,11 +139,13 @@ class Retriever:
         """Return the stored model and vector size, or None for an empty collection."""
 
         # Read one stored record
+
         stored = run_vector_store(self.vector_store.embedding_info)
         if stored is None:
             return None
 
         # Vectors from different models cannot be compared
+
         query_model = self.embedder.settings.model
         if stored.model != query_model:
             raise RetrievalConfigError(
@@ -131,24 +158,33 @@ class Retriever:
     def embed_question(self, question):
 
         try:
+
             # Embed the question with the documents' model
+
             query_embedding = embed_query(self.embedder, question)
 
         except EmbeddingAuthError:
             raise QueryEmbeddingError("Azure OpenAI rejected the API key")
 
         except InvalidEmbeddingError as error:
-            raise QueryEmbeddingError(f"Azure OpenAI returned an unusable vector: {error}")
+            raise QueryEmbeddingError(
+                f"Azure OpenAI returned an unusable vector: {error}"
+            )
 
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001
+
             # Keep only a short message; provider errors can be long
-            raise QueryEmbeddingError(f"Question could not be embedded: {short_message(error)}")
+
+            raise QueryEmbeddingError(
+                f"Question could not be embedded: {short_message(error)}"
+            )
 
         return query_embedding
 
     def build_response(self, query, results):
 
         # The cleaned question and the options used, with the results
+
         response = RetrievalResponse(
             question=query.question,
             top_k=query.top_k,
@@ -164,15 +200,21 @@ class Retriever:
 
 # Factory
 
+
 def create_retriever(env_file=ENV_FILE):
     """Build a Retriever from the Azure OpenAI and ChromaDB settings in .env."""
 
     try:
+
         # Create the same embedder that embedded the documents
+
         embedder = create_embedder(load_settings(env_file=env_file))
 
         # Open the existing collection; search never creates an empty one
-        vector_store = create_vector_store(load_vector_store_settings(env_file=env_file), create_if_missing=False)
+
+        vector_store = create_vector_store(
+            load_vector_store_settings(env_file=env_file), create_if_missing=False
+        )
 
     except EmbeddingConfigError as error:
         raise RetrievalConfigError(f"Invalid embedding settings: {error}")
@@ -181,7 +223,9 @@ def create_retriever(env_file=ENV_FILE):
         raise RetrievalConfigError(f"Invalid ChromaDB settings: {error}")
 
     except VectorStoreError as error:
+
         # ChromaDB is not reachable, or the collection does not exist
+
         raise RetrievalUnavailableError(str(error))
 
     retriever = Retriever(embedder=embedder, vector_store=vector_store)
@@ -191,11 +235,14 @@ def create_retriever(env_file=ENV_FILE):
 
 # Helper functions
 
+
 def run_vector_store(operation, *arguments, **keyword_arguments):
     """Call a VectorStore method and turn its errors into retrieval errors."""
 
     try:
+
         # Send the request to ChromaDB
+
         result = operation(*arguments, **keyword_arguments)
 
     except VectorStoreConnectionError:
@@ -214,10 +261,12 @@ def to_retrieved_chunks(matches, max_distance=None):
     for match in matches:
 
         # Too far away to be relevant
+
         if max_distance is not None and match.distance > max_distance:
             continue
 
         # Copy the source details from the chunk metadata
+
         metadata = match.metadata
         results.append(
             RetrievedChunk(
@@ -232,6 +281,10 @@ def to_retrieved_chunks(matches, max_distance=None):
                 service_id=metadata.get("service_id"),
                 document_type=metadata.get("document_type"),
                 object_key=metadata.get("object_key"),
+                publication_status=metadata.get("publication_status"),
+                document_date=metadata.get("document_date"),
+                valid_until=metadata.get("valid_until"),
+                verification_status=metadata.get("verification_status"),
                 distance=match.distance,
                 similarity=1 - match.distance,
             )

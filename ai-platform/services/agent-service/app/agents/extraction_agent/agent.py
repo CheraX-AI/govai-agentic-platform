@@ -5,9 +5,21 @@ import logging
 
 from app.agents.extraction_agent.align import align_fields
 from app.agents.extraction_agent.fields import candidate_names, field_specs, map_labels
-from app.agents.extraction_agent.nic import nic_matches_birth_date, nic_matches_gender, normalize_nic
-from app.agents.extraction_agent.normalize import normalize_value, split_address, to_confidence
-from app.agents.extraction_agent.schemas import DOCUMENT_TYPES, CandidateField, ExtractionResult
+from app.agents.extraction_agent.nic import (
+    nic_matches_birth_date,
+    nic_matches_gender,
+    normalize_nic,
+)
+from app.agents.extraction_agent.normalize import (
+    normalize_value,
+    split_address,
+    to_confidence,
+)
+from app.agents.extraction_agent.schemas import (
+    DOCUMENT_TYPES,
+    CandidateField,
+    ExtractionResult,
+)
 from app.agents.json_reply import ModelReplyError
 from app.llm.exceptions import LLMError
 

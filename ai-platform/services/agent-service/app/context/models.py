@@ -4,6 +4,7 @@ import json
 import re
 from typing import Literal, get_args
 
+from govai_privacy import mask_text
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 # What the citizen wants; a fixed list, so later agents can route on it
@@ -216,14 +217,19 @@ def remove_personal_text(text, replacement):
     """The text single-spaced, with each email address and each run of 5 or more digits replaced."""
 
     # Word by word, in linear time: a regex that searches back for where an address starts can take quadratic time
+    # Apply the shared identifier policy before the older conservative context rule.
+    # Preserve that rule's replacement contract for stored summaries and searches.
+    text = mask_text(text)
     words = []
     for word in text.split():
 
         # A word with an @ between other characters is an email address, so the whole word goes
-        if "@" in word[1:-1]:
+        if "@" in word[1:-1] or "[EMAIL]" in word:
             words.append(replacement)
             continue
 
+        for placeholder in ("[NIC]", "[PASSPORT]", "[PHONE]"):
+            word = word.replace(placeholder, replacement)
         words.append(DIGIT_RUN_PATTERN.sub(replacement, word))
 
     cleaned = " ".join(words)

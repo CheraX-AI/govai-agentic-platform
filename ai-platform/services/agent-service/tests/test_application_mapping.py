@@ -1,6 +1,14 @@
 """Tests for app/agents/application_agent/mapping.py: pure form-to-profile mapping."""
 
-from application_fakes import FORM_ID, make_draft, make_documents, make_form, make_profile, make_required
+from application_fakes import (
+    FORM_ID,
+    make_documents,
+    make_draft,
+    make_form,
+    make_profile,
+    make_required,
+)
+
 from app.agents.application_agent.answers import check_value
 from app.agents.application_agent.mapping import (
     draft_values,

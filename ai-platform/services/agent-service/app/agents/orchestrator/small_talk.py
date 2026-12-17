@@ -1,4 +1,6 @@
-"""The small-talk reply: greetings, questions about GovAI, and polite redirects of unrelated requests."""
+"""The small-talk reply: greetings, questions about GovAI, and polite redirects of unrelated
+requests.
+"""
 
 import logging
 
@@ -17,6 +19,7 @@ AGENT_NAME = "small_talk"
 
 # Models
 
+
 class SmallTalkAnswer(BaseModel):
     """A small-talk reply and the prompt version that produced it."""
 
@@ -26,8 +29,11 @@ class SmallTalkAnswer(BaseModel):
 
 # Responder
 
+
 class SmallTalkResponder:
-    """Replies to small talk with the same answer() contract as the agents, so AgentNode can run it."""
+    """Replies to small talk with the same answer() contract as the agents, so AgentNode can run
+    it.
+    """
 
     def __init__(self, provider):
 
@@ -37,6 +43,7 @@ class SmallTalkResponder:
         """Reply to one message; raises an LLMError when the model fails."""
 
         # The persona prompt, the recent chat, then the message
+
         messages = [SystemMessage(content=SMALL_TALK_PROMPT)]
         messages.extend(recent_history(history))
         messages.append(HumanMessage(content=question))
@@ -45,8 +52,11 @@ class SmallTalkResponder:
         answer_text = invoke_llm(self.provider, messages, config=config)
 
         # Log the outcome without the message or reply text
+
         logger.info("small talk answered", extra={"request_id": request_id})
 
-        answer = SmallTalkAnswer(answer=answer_text, prompt_version=SMALL_TALK_PROMPT_VERSION)
+        answer = SmallTalkAnswer(
+            answer=answer_text, prompt_version=SMALL_TALK_PROMPT_VERSION
+        )
 
         return answer

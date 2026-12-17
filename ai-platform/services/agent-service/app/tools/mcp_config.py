@@ -105,7 +105,7 @@ def check_url(value, internal_hosts):
     message = "MCP_TOOL_URL must be an https URL, or an http URL for a loopback or internal host"
     try:
         url = urlsplit(value)
-        url.port
+        _ = url.port
     except ValueError:
         raise McpToolConfigError(message) from None
 

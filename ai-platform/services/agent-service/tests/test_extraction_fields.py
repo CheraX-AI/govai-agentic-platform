@@ -1,9 +1,9 @@
 """Tests for the extraction agent's schemas, ports, and field/label mapping."""
 
 import pytest
+from extraction_fakes import FakeOcrEngine, make_image, make_nic_ocr, make_ocr
 from pydantic import ValidationError
 
-from extraction_fakes import FakeOcrEngine, make_image, make_nic_ocr, make_ocr
 from app.agents.extraction_agent.fields import (
     BIRTH_CERTIFICATE_LABELS,
     NIC_LABELS,

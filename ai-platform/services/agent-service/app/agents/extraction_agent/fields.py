@@ -6,7 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.extraction_agent.schemas import FIELD_NAME_PATTERN, MAX_OCR_TEXT_LENGTH, LabelMatch, RawValue
+from app.agents.extraction_agent.schemas import (
+    FIELD_NAME_PATTERN,
+    MAX_OCR_TEXT_LENGTH,
+    LabelMatch,
+    RawValue,
+)
 
 FieldKind = Literal["nic", "name", "date", "gender", "place", "address", "code"]
 
@@ -40,7 +45,7 @@ BIRTH_CERTIFICATE_LABELS = {
 }
 
 
-LOOKUPS = {}
+LOOKUPS: dict[str, dict[str, str]] = {}
 
 
 # Models

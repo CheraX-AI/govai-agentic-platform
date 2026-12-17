@@ -1,12 +1,12 @@
 """Tests for ApplicationAgent.handle with fake tools and a fake chat model."""
 
 import pytest
-
 from application_fakes import (
     EMAIL,
     FORM_ID,
     TITLE,
     FakeTools,
+    make_documents,
     make_draft,
     make_flow,
     make_form,
@@ -14,8 +14,8 @@ from application_fakes import (
     make_provider,
     make_required,
     make_service,
-    make_documents,
 )
+
 from app.agents.application_agent.agent import SAVE_RESERVE_SECONDS, ApplicationAgent
 from app.agents.application_agent.ports import ToolRejectedError, ToolUnavailableError
 from app.agents.application_agent.replies import (
@@ -24,7 +24,13 @@ from app.agents.application_agent.replies import (
     ask_fields_reply,
     retry_fields_reply,
 )
-from app.agents.application_agent.schemas import ApplicationFlow, DraftResult, FieldError, FormField, RequiredDocument
+from app.agents.application_agent.schemas import (
+    ApplicationFlow,
+    DraftResult,
+    FieldError,
+    FormField,
+    RequiredDocument,
+)
 from app.deadline import Deadline
 from app.llm.exceptions import LLMError
 

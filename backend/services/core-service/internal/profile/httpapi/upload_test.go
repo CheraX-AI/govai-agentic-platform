@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 )
 
 type fakeService struct {
+	uploadMu       sync.Mutex
 	owner          citizen.Owner
 	request        profile.UploadRequest
 	err            error
@@ -36,7 +38,13 @@ type fakeService struct {
 }
 
 func (f *fakeService) Upload(_ context.Context, owner citizen.Owner, req profile.UploadRequest) (profile.Status, error) {
+	// Busy-slot tests capture two uploads concurrently. Protect only recording;
+	// the release channel must remain outside the lock so both calls can enter.
+
+	f.uploadMu.Lock()
 	f.owner, f.request = owner, req
+	f.uploadMu.Unlock()
+
 	if f.started != nil {
 		f.started <- struct{}{}
 		<-f.release

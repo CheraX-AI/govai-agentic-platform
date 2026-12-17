@@ -4,10 +4,18 @@ import json
 import time
 
 import pytest
+from helpers import make_env, make_settings, write_env_file
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import Field
 
-from app.context.extractor import CONTEXT_PROMPT, CONTEXT_PROMPT_VERSION, ContextExtractionError, ContextExtractor, parse_update
+from app.context.extractor import (
+    CONTEXT_PROMPT,
+    CONTEXT_PROMPT_VERSION,
+    ContextExtractionError,
+    ContextExtractor,
+    parse_update,
+)
 from app.context.models import (
     MAX_PREVIOUS_QUESTION_LENGTH,
     MAX_SEARCH_QUERY_LENGTH,
@@ -33,7 +41,6 @@ from app.context.summarizer import (
 )
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
-from helpers import make_env, make_settings, write_env_file
 
 TURN_ID = "11111111-2222-4333-8444-555555555555"
 
@@ -56,7 +63,7 @@ def updated(*updates):
 class RecordingChatModel(FakeListChatModel):
     """A fake chat model that keeps the messages of its last call."""
 
-    sent: list = []
+    sent: list = Field(default_factory=list)
     config: dict | None = None
 
     def invoke(self, messages, config=None, **kwargs):

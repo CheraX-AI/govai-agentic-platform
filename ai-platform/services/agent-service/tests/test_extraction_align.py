@@ -3,18 +3,18 @@
 import json
 
 import pytest
+from application_fakes import RecordingChatModel, make_provider
+from helpers import make_settings
 from langsmith.utils import tracing_is_enabled
 
 import app.agents.application_agent.prompts as application_prompts
-import app.agents.json_reply as json_reply
-from application_fakes import RecordingChatModel, make_provider
+from app.agents import json_reply
 from app.agents.extraction_agent.align import align_fields
 from app.agents.extraction_agent.fields import NIC_FIELDS
 from app.agents.extraction_agent.prompts import ALIGN_PROMPT
 from app.agents.json_reply import ModelReplyError
 from app.llm.exceptions import LLMError
 from app.llm.provider import LLMProvider
-from helpers import make_settings
 
 NAME_SPEC = NIC_FIELDS[1]
 GENDER_SPEC = NIC_FIELDS[3]

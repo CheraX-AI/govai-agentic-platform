@@ -148,14 +148,15 @@ class McpToolsFactory:
                 raise ToolRejectedError("MCP tool service rejected the call") from None
             raise ToolUnavailableError("MCP tool service is not reachable") from None
 
-        except (asyncio.TimeoutError, TimeoutError):
+        except TimeoutError:
             raise ToolUnavailableError("MCP tool service timed out") from None
 
         except (ToolRejectedError, ToolUnavailableError):
             raise
 
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Includes httpx errors, OSError and anyio's ExceptionGroup; the text is dropped
+
             raise ToolUnavailableError("MCP tool service is not reachable") from None
 
         finally:
@@ -171,8 +172,9 @@ class McpToolsFactory:
         try:
             run_on(self.loop, self.client.aclose(), CLOSE_TIMEOUT_SECONDS)
 
-        except Exception:
+        except Exception:  # noqa: BLE001
             # Closing is best effort; the loop is stopped either way
+
             logger.warning("mcp tools client not closed cleanly")
 
         finally:
@@ -200,10 +202,14 @@ class McpToolsFactory:
     async def run_session(self, client, name, arguments, timeout):
 
         # One MCP session for this call
-        async with streamable_http_client(self.settings.url, http_client=client) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                result = await session.call_tool(name, arguments, read_timeout_seconds=timedelta(seconds=timeout))
+        async with (
+            streamable_http_client(self.settings.url, http_client=client) as (read, write, _),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+            result = await session.call_tool(
+                name, arguments, read_timeout_seconds=timedelta(seconds=timeout)
+            )
 
         return result
 

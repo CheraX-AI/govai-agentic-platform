@@ -1,8 +1,9 @@
 """Tests for the Application Agent's route, intent skip and graph wiring."""
 
+from application_fakes import FORM_ID, TICKET, FakeAgent, make_flow, make_provider
+from fake_checkpointer import FakeCheckpointer
 from langchain_core.messages import HumanMessage
 
-from application_fakes import FORM_ID, TICKET, FakeAgent, make_flow, make_provider
 from app.agents.application_agent.schemas import ApplicationTurn
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.agents.orchestrator.constants import (
@@ -11,13 +12,14 @@ from app.agents.orchestrator.constants import (
     ROUTE_KNOWLEDGE,
 )
 from app.agents.orchestrator.memory_nodes import IntentNode
-from app.agents.orchestrator.prompts import APPLICATION_ROUTE_DESCRIPTION, ROUTE_DESCRIPTIONS
+from app.agents.orchestrator.prompts import (
+    APPLICATION_ROUTE_DESCRIPTION,
+    ROUTE_DESCRIPTIONS,
+)
 from app.agents.orchestrator.router import Router, build_router_messages
 from app.agents.orchestrator.small_talk import SmallTalkAnswer
 from app.agents.orchestrator.workflow import build_graph
 from app.intent.models import INTENT_SERVICE_REQUEST
-from fake_checkpointer import FakeCheckpointer
-
 
 # Fakes
 

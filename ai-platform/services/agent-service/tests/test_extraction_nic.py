@@ -1,8 +1,8 @@
 """Tests for app/agents/extraction_agent/nic.py: NIC format and birth cross-checks."""
 
 import pytest
-
 from extraction_fakes import NEW_NIC, NEW_NIC_FEMALE, OLD_NIC
+
 from app.agents.extraction_agent.nic import (
     nic_birth_parts,
     nic_matches_birth_date,

@@ -5,6 +5,14 @@ import json
 import httpx2
 import openai
 import pytest
+from helpers import (
+    TEST_API_KEY,
+    TEST_ENDPOINT,
+    TEST_MODEL,
+    make_env,
+    make_settings,
+    write_env_file,
+)
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.load import dumpd
 from langchain_core.messages import AIMessage, HumanMessage
@@ -18,8 +26,14 @@ from app.llm.exceptions import (
     LLMTimeoutError,
     LLMUnavailableError,
 )
-from app.llm.provider import CLIENT_RETRIES, LLMProvider, create_llm_provider, invoke_llm, load_llm_provider, to_llm_error
-from helpers import TEST_API_KEY, TEST_ENDPOINT, TEST_MODEL, make_env, make_settings, write_env_file
+from app.llm.provider import (
+    CLIENT_RETRIES,
+    LLMProvider,
+    create_llm_provider,
+    invoke_llm,
+    load_llm_provider,
+    to_llm_error,
+)
 
 MESSAGES = [HumanMessage(content="Synthetic test question")]
 
@@ -251,7 +265,8 @@ def test_unknown_errors_become_the_base_error():
     llm_error = to_llm_error(ValueError("something odd"))
 
     assert type(llm_error) is LLMError
-    assert "something odd" in str(llm_error)
+    assert "ValueError" in str(llm_error)
+    assert "something odd" not in str(llm_error)
 
 
 def test_llm_errors_are_returned_unchanged():
@@ -280,5 +295,6 @@ def test_other_error_messages_keep_only_the_first_line():
 
     llm_error = to_llm_error(error)
 
-    assert "Something failed" in str(llm_error)
+    assert "Exception" in str(llm_error)
+    assert "Something failed" not in str(llm_error)
     assert "200012345678" not in str(llm_error)

@@ -12,7 +12,10 @@ import pytest
 
 from app.agents.knowledge_agent.agent import create_knowledge_agent
 from app.llm.exceptions import LLMConfigError
-from app.tools.knowledge_rag_client import KnowledgeServiceConfigError, load_rag_client_settings
+from app.tools.knowledge_rag_client import (
+    KnowledgeServiceConfigError,
+    load_rag_client_settings,
+)
 
 HEALTH_PATH = "/health"
 

@@ -1,9 +1,13 @@
 """Tests for the Application Agent's answer reading, prompts and model-reply parsing."""
 
 import pytest
-
 from application_fakes import make_provider, make_service
-from app.agents.application_agent.answers import check_value, parse_answer_reply, read_answer
+
+from app.agents.application_agent.answers import (
+    check_value,
+    parse_answer_reply,
+    read_answer,
+)
 from app.agents.application_agent.prompts import (
     ModelReplyError,
     build_answer_messages,

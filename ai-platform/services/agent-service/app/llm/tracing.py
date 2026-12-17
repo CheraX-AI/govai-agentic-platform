@@ -3,14 +3,17 @@
 
 # Public functions
 
+
 def build_trace_config(agent_name, step, prompt_version, labels=None):
-    """Run config for one LLM call; labels are fixed values such as {"service_scope": "govai_documents"}.
+    """Run config for one LLM call; labels are fixed values such as {"service_scope":
+    "govai_documents"}.
 
     Only fixed labels are added; the question and personal details never go into
     tags or metadata.
     """
 
     # Name the run after the agent and its step, e.g. knowledge_agent_answer
+
     config = {
         "run_name": f"{agent_name}_{step}",
         "tags": ["govai", agent_name],
@@ -18,6 +21,7 @@ def build_trace_config(agent_name, step, prompt_version, labels=None):
     }
 
     # Each label becomes a tag and a metadata entry
+
     for key, value in (labels or {}).items():
         config["tags"].append(value)
         config["metadata"][key] = value

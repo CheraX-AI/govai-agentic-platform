@@ -40,7 +40,8 @@ class SearchQuery(BaseModel):
 
         # Only text can be embedded
         if not isinstance(question, str):
-            raise ValueError("question must be text")
+            # Pydantic converts ValueError to validation errors; TypeError would escape.
+            raise ValueError("question must be text")  # noqa: TRY004
 
         # Clean first, so a question of only spaces counts as empty
         question = clean_question(question)

@@ -1,7 +1,7 @@
 """Tests for app/storage/object_storage.py that need no running SeaweedFS:
 storage keys, object metadata, and error classification."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from botocore.exceptions import ClientError
@@ -180,16 +180,16 @@ def test_upload_time_prefers_the_saved_time():
     # The saved time has microseconds; the storage time only has seconds
     headers = {
         "Metadata": {"uploaded-at": "2026-11-04T09:01:15.250000+00:00"},
-        "LastModified": datetime(2026, 11, 4, 9, 1, 15, tzinfo=timezone.utc),
+        "LastModified": datetime(2026, 11, 4, 9, 1, 15, tzinfo=UTC),
     }
 
-    assert upload_time(headers) == datetime(2026, 11, 4, 9, 1, 15, 250000, tzinfo=timezone.utc)
+    assert upload_time(headers) == datetime(2026, 11, 4, 9, 1, 15, 250000, tzinfo=UTC)
 
 
 def test_upload_time_falls_back_to_the_storage_time():
 
     # PDFs stored without the upload script have no saved time
-    last_modified = datetime(2026, 11, 4, 9, 1, 15, tzinfo=timezone.utc)
+    last_modified = datetime(2026, 11, 4, 9, 1, 15, tzinfo=UTC)
 
     assert upload_time({"Metadata": {}, "LastModified": last_modified}) == last_modified
     assert upload_time({"Metadata": {"uploaded-at": "not a time"}, "LastModified": last_modified}) == last_modified

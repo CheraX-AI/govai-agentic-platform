@@ -2,7 +2,14 @@
 
 import datetime
 
-from app.agents.extraction_agent.schemas import JPEG_MAGIC, PNG_MAGIC, DocumentImage, OcrLine, OcrPair, OcrResult
+from app.agents.extraction_agent.schemas import (
+    JPEG_MAGIC,
+    PNG_MAGIC,
+    DocumentImage,
+    OcrLine,
+    OcrPair,
+    OcrResult,
+)
 
 NEW_NIC = "199013700000"
 NEW_NIC_FEMALE = "199063700000"
