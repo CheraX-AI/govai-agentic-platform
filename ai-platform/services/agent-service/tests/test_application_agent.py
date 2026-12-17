@@ -6,6 +6,7 @@ from application_fakes import (
     FORM_ID,
     TITLE,
     FakeTools,
+    make_document_profile,
     make_documents,
     make_draft,
     make_flow,
@@ -19,9 +20,12 @@ from application_fakes import (
 from app.agents.application_agent.agent import SAVE_RESERVE_SECONDS, ApplicationAgent
 from app.agents.application_agent.ports import ToolRejectedError, ToolUnavailableError
 from app.agents.application_agent.replies import (
+    CONSENT_AGAIN_REPLY,
     NO_SUCH_SERVICE_REPLY,
     WHICH_SERVICE_OPEN_REPLY,
     ask_fields_reply,
+    consent_needed_reply,
+    consent_reply,
     retry_fields_reply,
 )
 from app.agents.application_agent.schemas import (
@@ -156,53 +160,38 @@ def test_invalid_model_json_is_handled_as_ambiguous():
     assert turn.outcome == "which_service"
 
 
-# Documents and profile
+# Consent and documents
 
-def test_unconfirmed_nic_asks_for_upload():
+def consent_flow(**changes):
 
-    required = [RequiredDocument(document_type="nic", required=True, title="National Identity Card")]
-    tools = FakeTools(required=required, documents=make_documents(status="pending"))
+    flow = make_flow(stage="consent", draft_id=None, consent=None, **changes)
+
+    return flow
+
+
+def test_first_turn_asks_consent_without_reading_saved_details():
+
+    tools = FakeTools()
 
     turn, _ = run(tools)
 
-    assert turn.outcome == "upload_documents"
-    assert TITLE in turn.reply
-    assert "National Identity Card" in turn.reply
-    assert turn.flow is None
+    assert turn.outcome == "consent"
+    assert turn.reply == consent_reply(TITLE)
+    assert turn.flow.stage == "consent"
+    assert tools.called("get_citizen_profile") == []
+    assert tools.called("get_citizen_documents") == []
     assert tools.called("save_application_draft") == []
 
 
-def test_untitled_document_is_named_by_its_type():
-
-    tools = FakeTools(required=make_required(("birth_certificate",)), documents=[])
-
-    turn, _ = run(tools)
-
-    assert turn.outcome == "upload_documents"
-    assert "birth certificate" in turn.reply
-
-
-def test_profile_without_nic_number_needs_a_review():
-
-    tools = FakeTools(profile=make_profile(nic_number=None))
-
-    turn, _ = run(tools)
-
-    assert turn.outcome == "profile_review"
-    assert tools.saved == []
-
-
-# First turn
-
-def test_first_turn_saves_the_profile_and_asks_for_the_email():
+def test_consent_yes_fills_from_the_profile_and_asks_for_the_email():
 
     tools = FakeTools(save_results=[INCOMPLETE])
 
-    turn, _ = run(tools)
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
 
     assert turn.outcome == "asked"
     assert turn.reply == ask_fields_reply(TITLE, ["email address"])
-    assert turn.flow == ApplicationFlow(form_id=FORM_ID, form_version="1.0", draft_id="d1", pending_fields=["email"])
+    assert turn.flow == ApplicationFlow(form_id=FORM_ID, form_version="1.0", draft_id="d1", stage="fields", consent=True, pending_fields=["email"])
     assert turn.draft_id == "d1"
     saved = tools.saved[0]
     assert sorted(saved.field_values) == ["date_of_birth", "full_name", "nic_number"]
@@ -210,6 +199,151 @@ def test_first_turn_saves_the_profile_and_asks_for_the_email():
     assert saved.draft_id is None
     for value in IDENTITY_VALUES:
         assert value not in turn.reply
+
+
+def test_consent_no_reads_nothing_and_asks_every_field():
+
+    tools = FakeTools()
+
+    turn, _ = run(tools, message="no", flow=consent_flow(), replies=())
+
+    assert turn.outcome == "consent"
+    assert turn.reply == consent_needed_reply(TITLE)
+    assert tools.called("get_citizen_profile") == []
+    assert tools.called("get_citizen_documents") == []
+
+    typed = FakeTools(forms={FORM_ID: typed_form(2)})
+
+    turn, _ = run(typed, message="no", flow=consent_flow(), replies=())
+
+    assert turn.outcome == "asked"
+    assert turn.flow.manual is True
+    assert typed.called("get_citizen_profile") == []
+
+
+def test_unclear_consent_is_asked_again_without_tools():
+
+    tools = FakeTools()
+
+    turn, _ = run(tools, message="maybe later", flow=consent_flow(), replies=())
+
+    assert turn.outcome == "consent"
+    assert turn.reply == CONSENT_AGAIN_REPLY
+    assert tools.calls == []
+
+
+def test_unconfirmed_nic_offers_upload_or_type():
+
+    required = [RequiredDocument(document_type="nic", required=True, title="National Identity Card")]
+    tools = FakeTools(forms={FORM_ID: typed_form(2)}, required=required, documents=make_documents(status="pending"))
+
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
+
+    assert turn.outcome == "choice"
+    assert "National Identity Card" in turn.reply
+    assert turn.flow.stage == "choice"
+    assert tools.called("save_application_draft") == []
+
+
+def test_untitled_document_is_named_by_its_type():
+
+    tools = FakeTools(forms={FORM_ID: typed_form(2)}, required=make_required(("birth_certificate",)), documents=[])
+
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
+
+    assert turn.outcome == "choice"
+    assert "birth certificate" in turn.reply
+
+
+def test_profile_without_nic_number_needs_a_review():
+
+    tools = FakeTools(profile=make_profile(nic_number=None))
+
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
+
+    assert turn.outcome == "profile_review"
+    assert tools.saved == []
+
+
+def test_choice_type_asks_the_fields():
+
+    tools = FakeTools(forms={FORM_ID: typed_form(2)}, documents=make_documents(status="pending"))
+
+    turn, _ = run(tools, message="type", flow=make_flow(stage="choice", draft_id=None), replies=())
+
+    assert turn.outcome == "asked"
+    assert turn.flow.manual is True
+
+
+def test_choice_upload_shows_the_steps():
+
+    tools = FakeTools(forms={FORM_ID: typed_form(2)}, documents=make_documents(status="pending"))
+
+    turn, _ = run(tools, message="upload", flow=make_flow(stage="choice"), replies=())
+
+    assert turn.outcome == "upload_wait"
+    assert turn.flow.stage == "upload"
+
+
+def test_unclear_choice_is_asked_again():
+
+    tools = FakeTools()
+
+    turn, _ = run(tools, message="hmm", flow=make_flow(stage="choice"), replies=())
+
+    assert turn.outcome == "choice"
+    assert tools.calls == []
+
+
+def test_upload_done_with_confirmed_document_fills_the_form():
+
+    tools = FakeTools(save_results=[INCOMPLETE])
+
+    turn, _ = run(tools, message="done", flow=make_flow(stage="upload", draft_id=None), replies=())
+
+    assert turn.outcome == "asked"
+    assert turn.flow.pending_fields == ["email"]
+
+
+def test_upload_done_without_document_says_not_yet():
+
+    tools = FakeTools(forms={FORM_ID: typed_form(2)}, documents=make_documents(status="pending"))
+
+    turn, _ = run(tools, message="done", flow=make_flow(stage="upload"), replies=())
+
+    assert turn.outcome == "upload_wait"
+    assert turn.reply.startswith("I can't see confirmed")
+
+
+def test_cancel_ends_the_flow():
+
+    tools = FakeTools()
+
+    for stage in ("consent", "choice", "upload", "fields"):
+        turn, _ = run(tools, message="cancel", flow=make_flow(stage=stage), replies=())
+
+        assert turn.outcome == "cancelled"
+        assert turn.flow is None
+
+    assert tools.calls == []
+
+
+def test_document_profile_fills_citizen_input_fields():
+
+    fields = [
+        FormField(name="full_name", label="full name", type="string", required=True, source="citizen_input"),
+        FormField(name="nic_number", label="NIC number", type="string", required=True, source="citizen_input"),
+        FormField(name="email", label="email address", type="email", required=True, source="account"),
+    ]
+    tools = FakeTools(forms={FORM_ID: make_form(fields=fields)}, profile=make_document_profile(), save_results=[INCOMPLETE])
+
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
+
+    saved = tools.saved[0]
+    assert saved.field_values["full_name"].source == "document"
+    assert saved.field_values["nic_number"].source == "document"
+    assert turn.outcome == "asked"
+    assert turn.flow.pending_fields == ["email"]
 
 
 # Continuing a flow
@@ -258,7 +392,7 @@ def test_core_refusing_a_profile_field_needs_a_review():
     refused = DraftResult(draft_id="d1", status="incomplete", validation_errors=[FieldError(field="nic_number", code="invalid_format")])
     tools = FakeTools(save_results=[refused])
 
-    turn, _ = run(tools)
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
 
     assert turn.outcome == "profile_review"
     assert turn.draft_id == "d1"
@@ -286,7 +420,9 @@ def test_no_answer_and_another_service_starts_that_form():
     turn, _ = run(tools, message="I want the other service", flow=make_flow(), replies=['{"decision":"match","service_id":"svc_other"}'])
 
     assert tools.called("get_application_form")[-1][1] == ("other_form",)
+    assert turn.outcome == "consent"
     assert turn.flow.form_id == "other_form"
+    assert turn.flow.stage == "consent"
 
 
 def test_changed_form_version_is_used_and_logged(caplog):
@@ -307,7 +443,7 @@ def test_only_three_fields_are_asked_at_a_time():
 
     tools = FakeTools(forms={FORM_ID: typed_form(5)})
 
-    turn, _ = run(tools)
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
 
     assert turn.reply == ask_fields_reply(TITLE, ["label a", "label b", "label c"])
     assert turn.flow.pending_fields == ["field_a", "field_b", "field_c"]
@@ -324,14 +460,14 @@ def test_tool_error_is_passed_on():
     tools = FakeTools(errors={"get_citizen_profile": ToolRejectedError("x")})
 
     with pytest.raises(ToolRejectedError):
-        run(tools)
+        run(tools, message="yes", flow=consent_flow(), replies=())
 
 
 def test_every_tool_gets_the_time_left_minus_the_save_reserve():
 
     tools = FakeTools()
 
-    run(tools, deadline=Deadline(20, clock=FakeClock()))
+    run(tools, message="yes", flow=consent_flow(), replies=(), deadline=Deadline(20, clock=FakeClock()))
 
     assert len(tools.calls) > 0
     for call in tools.calls:
@@ -372,8 +508,54 @@ def test_logs_hold_no_personal_values(caplog):
     first = FakeTools(save_results=[INCOMPLETE])
     second = FakeTools(drafts={"d1": make_draft()}, save_results=[READY])
 
-    run(first)
+    run(first, message="yes", flow=consent_flow(), replies=())
     run(second, message=f"my email is {EMAIL}", flow=make_flow())
 
     for value in (EMAIL, "Test Citizen", "000000000V"):
         assert value not in caplog.text
+
+
+# Typed answers and stale drafts
+
+def test_field_answer_with_stop_is_not_a_cancel():
+
+    tools = FakeTools(forms={FORM_ID: typed_form(1)}, drafts={"d1": make_draft()}, save_results=[READY])
+
+    turn, _ = run(tools, message="12 Bus Stop Road", flow=make_flow(pending=("field_a",)), replies=['{"field_a": "12 Bus Stop Road"}'])
+
+    assert turn.outcome != "cancelled"
+    assert tools.saved[0].field_values["field_a"].value == "12 Bus Stop Road"
+
+
+def test_missing_draft_starts_a_fresh_one():
+
+    error = ToolRejectedError("x")
+    error.code = "draft_not_found"
+    tools = FakeTools(errors={"get_application_draft": error}, save_results=[READY])
+
+    turn, _ = run(tools, message=f"my email is {EMAIL}", flow=make_flow())
+
+    assert tools.saved[0].draft_id is None
+    assert turn.outcome in ("draft_ready", "draft_saved")
+
+
+def test_other_draft_errors_are_passed_on():
+
+    tools = FakeTools(errors={"get_application_draft": ToolRejectedError("x")})
+
+    with pytest.raises(ToolRejectedError):
+        run(tools, message=f"my email is {EMAIL}", flow=make_flow())
+
+
+@pytest.mark.parametrize("message", ["I'm not sure", "not ok", "I don't know", "are you sure?"])
+def test_unsure_consent_reads_no_saved_details(message):
+
+    tools = FakeTools()
+    flow = make_flow(stage="consent", draft_id=None, consent=None)
+
+    turn, _ = run(tools, message=message, flow=flow, replies=())
+
+    assert turn.outcome == "consent"
+    assert turn.reply == CONSENT_AGAIN_REPLY
+    assert tools.calls == []
+    assert turn.flow == flow

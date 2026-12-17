@@ -98,7 +98,14 @@ def test_valid_flow_in_state_is_given_to_the_agent():
     assert agent.calls[0]["flow"] == make_flow()
 
 
-@pytest.mark.parametrize("data", [{**make_flow().model_dump(), "pending_fields": []}, {**make_flow().model_dump(), "extra": "x"}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {**make_flow().model_dump(), "pending_fields": []},
+        {**make_flow().model_dump(), "extra": "x"},
+        {**make_flow().model_dump(), "stage": "consent"},
+    ],
+)
 def test_unreadable_flow_is_dropped(data):
 
     node, agent, _ = make_node()

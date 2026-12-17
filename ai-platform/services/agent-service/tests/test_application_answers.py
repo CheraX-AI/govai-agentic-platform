@@ -179,16 +179,17 @@ def test_null_text_value_is_skipped():
 
 # Prompts
 
-def test_answer_messages_hold_names_and_types_but_no_labels():
+def test_answer_messages_hold_names_labels_and_types_but_no_values():
 
-    fields = [make_field("email", "email", label="secret label words")]
+    fields = [make_field("email", "email", label="email address words")]
 
     messages = build_answer_messages("hello", fields)
 
     text = messages[1].content
     assert '"name": "email"' in text
+    assert '"label": "email address words"' in text
     assert '"type": "email"' in text
-    assert "secret label words" not in text
+    assert '"value"' not in text
 
 
 def test_service_messages_hold_ids_and_titles_but_no_form_id():

@@ -6,10 +6,32 @@ NO_SUCH_SERVICE_REPLY = (
 )
 WHICH_SERVICE_REPLY = "Which service would you like to apply for? I can prepare applications for: {services}."
 WHICH_SERVICE_OPEN_REPLY = "Which service would you like to apply for? Please tell me its name."
-UPLOAD_DOCUMENTS_REPLY = (
-    "Before I can prepare your {form} application, please upload your {documents} "
-    "in GovAI and confirm the extracted details. Then ask me again."
+CONSENT_REPLY = (
+    "I can prepare a draft of your {form} application for you to review. "
+    "May I use the details saved in your GovAI profile to fill it? Nothing will be submitted. Please reply yes or no."
 )
+CONSENT_AGAIN_REPLY = (
+    "Please reply yes if I may use the details saved in your GovAI profile for this application, "
+    "or no if you prefer to type them yourself."
+)
+CONSENT_NEEDED_REPLY = (
+    "The {form} form needs details from your confirmed documents, so I can only fill it from your saved details. "
+    "Please reply yes if I may use them, or cancel to stop."
+)
+CHOICE_REPLY = (
+    "I don't have confirmed details from your {documents} yet. You can upload your {documents} and I'll fill "
+    "the form from {pronoun}, or you can type the details here. Please reply upload or type."
+)
+CHOICE_AGAIN_REPLY = "Please reply upload to fill the form from your document, or type to enter the details here yourself."
+UPLOAD_STEPS_REPLY = (
+    "Please upload a photo of your {documents} in GovAI and confirm the details it reads. "
+    "Then tell me done, and I'll continue your {form} application."
+)
+UPLOAD_PENDING_REPLY = (
+    "I can't see confirmed details from your {documents} yet. When you have uploaded and confirmed them, "
+    "tell me done. Or reply type to enter the details here yourself."
+)
+CANCELLED_REPLY = "I've stopped this application. Nothing has been submitted."
 PROFILE_REVIEW_REPLY = (
     "Some details in your confirmed profile do not meet the requirements of the {form} form. "
     "Please review your profile in GovAI, then ask me again."
@@ -45,14 +67,38 @@ def which_service_reply(services):
     return reply
 
 
-def upload_documents_reply(form_title, documents):
+def consent_reply(form_title):
 
-    # The department's title, or the document type in words when it sent none
-    names = []
-    for document in documents:
-        names.append(document.title or document.document_type.replace("_", " "))
+    reply = CONSENT_REPLY.format(form=form_title)
 
-    reply = UPLOAD_DOCUMENTS_REPLY.format(form=form_title, documents=join_labels(names))
+    return reply
+
+
+def consent_needed_reply(form_title):
+
+    reply = CONSENT_NEEDED_REPLY.format(form=form_title)
+
+    return reply
+
+
+def choice_reply(documents):
+
+    pronoun = "it" if len(documents) == 1 else "them"
+    reply = CHOICE_REPLY.format(documents=join_labels(document_names(documents)), pronoun=pronoun)
+
+    return reply
+
+
+def upload_steps_reply(form_title, documents):
+
+    reply = UPLOAD_STEPS_REPLY.format(form=form_title, documents=join_labels(document_names(documents)))
+
+    return reply
+
+
+def upload_pending_reply(documents):
+
+    reply = UPLOAD_PENDING_REPLY.format(documents=join_labels(document_names(documents)))
 
     return reply
 
@@ -94,6 +140,16 @@ def draft_saved_reply(form_title):
 
 
 # Helper functions
+
+def document_names(documents):
+
+    # The department's title, or the document type in words when it sent none
+    names = []
+    for document in documents:
+        names.append(document.title or document.document_type.replace("_", " "))
+
+    return names
+
 
 def join_labels(labels):
 

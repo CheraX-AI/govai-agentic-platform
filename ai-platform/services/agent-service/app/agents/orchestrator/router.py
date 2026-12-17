@@ -7,6 +7,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agents.orchestrator.constants import ROUTE_APPLICATION, ROUTE_KNOWLEDGE
 from app.agents.orchestrator.nodes import (
+    application_stage_of,
     latest_question,
     pending_fields_of,
     read_request_id,
@@ -26,6 +27,13 @@ AGENT_NAME = "router"
 ROUTER_HISTORY_MESSAGES = 6
 ROUTER_HISTORY_CHARS = 500
 
+# What each application stage waits for, shown to the router as fixed text, never values
+STAGE_WAITING = {
+    "consent": "yes or no to using saved details",
+    "choice": "upload or type",
+    "upload": "done after uploading and confirming a document",
+}
+
 
 # Router
 
@@ -39,13 +47,13 @@ class Router:
         self.routes = routes
         self.default_route = default_route
 
-    def route(self, question, request_id=None, history=(), pending_fields=None):
-        """Choose a route, keeping pending application field names as context."""
+    def route(self, question, request_id=None, history=(), pending_fields=None, stage=None):
+        """Choose a route, keeping the application stage and pending field names as context."""
 
-        messages = build_router_messages(question, history, self.routes, pending_fields)
+        messages = build_router_messages(question, history, self.routes, pending_fields, stage)
 
         # While an application waits for an answer, an unclear reply continues it
-        fallback = self.fallback_route(pending_fields)
+        fallback = self.fallback_route(pending_fields, stage)
 
         try:
             # A one-word classification, labelled for LangSmith
@@ -77,10 +85,10 @@ class Router:
 
     # Helper methods
 
-    def fallback_route(self, pending_fields):
+    def fallback_route(self, pending_fields, stage=None):
 
         # An application in progress is continued when routing fails
-        if pending_fields and ROUTE_APPLICATION in self.routes:
+        if (pending_fields or stage) and ROUTE_APPLICATION in self.routes:
             return ROUTE_APPLICATION
 
         return self.default_route
@@ -118,6 +126,9 @@ class RouterNode:
         pending = pending_fields_of(state)
         if pending:
             options["pending_fields"] = pending
+        stage = application_stage_of(state)
+        if stage:
+            options["stage"] = stage
         route = self.router.route(
             question, request_id=read_request_id(config), history=history, **options
         )
@@ -130,7 +141,7 @@ class RouterNode:
 # Public functions
 
 
-def build_router_messages(question, history, routes, pending_fields=None):
+def build_router_messages(question, history, routes, pending_fields=None, stage=None):
     """Build trusted router instructions and an untrusted chat transcript."""
 
     # The chat goes in as a transcript, so the model classifies it instead of replying to it
@@ -140,9 +151,11 @@ def build_router_messages(question, history, routes, pending_fields=None):
     )
     text = f"Conversation so far:\n{transcript}\n\nLatest message:\n{question}"
 
-    # Only field names, so the router knows an answer is expected without seeing any value
-    if pending_fields:
-        text = f"Application in progress, waiting for: {', '.join(pending_fields)}\n\n{text}"
+    # Only fixed stage text or field names, so the router knows a reply is expected without seeing any value
+    if pending_fields or stage:
+        stage = stage or "fields"
+        waiting = ", ".join(pending_fields) if stage == "fields" and pending_fields else STAGE_WAITING.get(stage, "a reply")
+        text = f"Application in progress (stage: {stage}), waiting for: {waiting}\n\n{text}"
 
     messages = [
         SystemMessage(content=build_router_prompt(routes)),

@@ -14,9 +14,12 @@ import (
 	"time"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/agentaccess"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/config"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/database"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/drafts"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/history"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile"
@@ -126,7 +129,14 @@ func run() error {
 		return err
 	}
 
+	accessConfig, err := agentaccess.LoadConfig()
+	if err != nil {
+		return err
+	}
+
 	var profileRoutes httpapi.ProfileRoutes
+	var profileService *profile.Service
+	var profileHandler *profilehttp.Handler
 	var runner *profile.Runner
 	if profileConfig.Enabled {
 		if agentConfig.ExtractionURL == "" {
@@ -139,7 +149,9 @@ func run() error {
 			return config.ErrConfig
 		}
 
-		profileRoutes = profilehttp.New(service, profileConfig.MaxImageBytes)
+		profileService = service
+		profileHandler = profilehttp.New(service, profileConfig.MaxImageBytes)
+		profileRoutes = profileHandler
 
 		extractor, err := agentclient.New(agentclient.Config{
 			URL:         agentConfig.ExtractionURL,
@@ -159,14 +171,39 @@ func run() error {
 		slog.Info("document extraction is off")
 	}
 
-	// Mount protected chat routes and start the HTTPS server.
-	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), httpapi.Settings{
+	// Agent access mints chat tickets and serves /internal/v1 to mcp-tool-service; it needs the extraction key ring
+	settings := httpapi.Settings{
 		Origins:       c.Origins,
 		Timeout:       c.RequestTimeout,
 		MaxConcurrent: c.MaxConcurrent,
 		History:       saved,
 		Profile:       profileRoutes,
-	})
+	}
+	if accessConfig.Enabled {
+		if !profileConfig.Enabled {
+			return config.ErrConfig
+		}
+
+		access, err := agentaccess.New(accessConfig, time.Now)
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		draftService, err := drafts.NewService(drafts.NewStore(pool), profileConfig.Ring, confirmedValues{profiles: profileService}, checkDraftValue)
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		// Set only here: a nil *Access stored in an interface would not be nil
+		settings.Tickets = access
+		settings.Guard = access.Guard
+		settings.Internal = []httpapi.InternalRoutes{profileHandler, drafts.NewHandler(draftService)}
+	} else {
+		slog.Info("agent access is off")
+	}
+
+	// Mount protected chat routes and start the HTTPS server.
+	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), settings)
 	if err != nil {
 		return err
 	}
@@ -260,4 +297,30 @@ func trustedTransport(caFile string) (*http.Transport, error) {
 	}
 
 	return transport, nil
+}
+
+// confirmedValues gives drafts the citizen's confirmed profile values by field name.
+type confirmedValues struct{ profiles *profile.Service }
+
+func (c confirmedValues) ConfirmedValues(ctx context.Context, owner citizen.Owner) (map[string]string, error) {
+	current, _, err := c.profiles.Profile(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+
+	values := make(map[string]string, len(current.Fields))
+	for name, field := range current.Fields {
+		values[name] = field.Value
+	}
+
+	return values, nil
+}
+
+// checkDraftValue checks typed NIC numbers and birth dates with the profile rules; other fields pass.
+func checkDraftValue(name, value string) bool {
+	if name != "nic_number" && name != "date_of_birth" {
+		return true
+	}
+
+	return profile.CheckValue(name, value, time.Now())
 }

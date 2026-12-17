@@ -361,6 +361,19 @@ def pending_fields_of(state):
     return pending
 
 
+def application_stage_of(state):
+    """The stage of the application in progress; None when there is none."""
+
+    # A flow saved before stages existed waits for field answers
+    flow = state.get("application") or {}
+    if not flow:
+        return None
+
+    stage = flow.get("stage") or "fields"
+
+    return stage
+
+
 # Helper functions
 
 

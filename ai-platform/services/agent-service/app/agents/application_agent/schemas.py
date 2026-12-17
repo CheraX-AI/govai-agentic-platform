@@ -15,8 +15,23 @@ MAX_PENDING_FIELDS = 20
 
 FieldType = Literal["string", "date", "email", "phone"]
 FieldSource = Literal["profile", "account", "citizen_input"]
+# Where a value came from; "document" is a value the citizen confirmed from an uploaded document
+ValueSource = Literal["document", "profile", "account", "citizen_input"]
+FlowStage = Literal["consent", "choice", "upload", "fields"]
 DraftStatus = Literal["incomplete", "ready_for_review", "reviewed"]
-Outcome = Literal["no_service", "which_service", "upload_documents", "profile_review", "asked", "retry", "draft_ready", "draft_saved"]
+Outcome = Literal[
+    "no_service",
+    "which_service",
+    "consent",
+    "choice",
+    "upload_wait",
+    "cancelled",
+    "profile_review",
+    "asked",
+    "retry",
+    "draft_ready",
+    "draft_saved",
+]
 FieldName = Annotated[str, Field(pattern=FIELD_NAME_PATTERN)]
 
 
@@ -102,7 +117,7 @@ class FieldValue(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     value: str = Field(min_length=1, max_length=MAX_VALUE_LENGTH, repr=False)
-    source: FieldSource
+    source: ValueSource
 
 
 class CitizenProfile(BaseModel):
@@ -149,13 +164,30 @@ class ApplicationDraft(BaseModel):
 
 
 class ApplicationFlow(BaseModel):
-    """The application in progress kept in graph state: IDs and pending field names only, never values."""
+    """The application in progress kept in graph state: IDs, the stage, the citizen's choices and pending field names, never values."""
 
     model_config = ConfigDict(extra="forbid")
     form_id: str = Field(pattern=ID_PATTERN)
     form_version: str = Field(pattern=VERSION_PATTERN)
     draft_id: str | None = Field(default=None, pattern=ID_PATTERN)
-    pending_fields: list[FieldName] = Field(min_length=1, max_length=MAX_PENDING_FIELDS)
+    # A flow saved before stages existed waits for field answers
+    stage: FlowStage = "fields"
+    # None until asked; True lets the agent read the saved profile and documents
+    consent: bool | None = None
+    # The citizen chose to type the details, so no upload is offered again
+    manual: bool = False
+    pending_fields: list[FieldName] = Field(default_factory=list, max_length=MAX_PENDING_FIELDS)
+
+    @model_validator(mode="after")
+    def check_stage(self):
+
+        # Only the fields stage waits for field answers, and it always waits for at least one
+        if self.stage == "fields" and not self.pending_fields:
+            raise ValueError("The fields stage needs pending fields")
+        if self.stage != "fields" and self.pending_fields:
+            raise ValueError("Only the fields stage has pending fields")
+
+        return self
 
 
 class ServiceChoice(BaseModel):

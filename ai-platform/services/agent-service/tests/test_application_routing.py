@@ -121,16 +121,35 @@ def test_router_message_names_the_pending_fields():
     assert "waiting for: email" in messages[1].content
 
 
+def test_router_message_names_the_stage():
+
+    messages = build_router_messages("yes", [], ROUTE_DESCRIPTIONS, None, "consent")
+
+    assert "stage: consent" in messages[1].content
+    assert "yes or no" in messages[1].content
+
+
+def test_failing_router_continues_an_application_at_any_stage():
+
+    router = application_router(make_provider(fail=True))
+
+    assert router.route("yes", stage="choice") == ROUTE_APPLICATION
+
+
 # Intent
 
 def test_pending_application_skips_the_intent_router():
 
     intent_router = FakeIntentRouter()
-    state = {"messages": [HumanMessage(content="0771234567")], "application": make_flow().model_dump()}
+    flows = [make_flow(), make_flow(stage="consent", consent=None)]
 
-    update = IntentNode(intent_router)(state, {})
+    for flow in flows:
+        state = {"messages": [HumanMessage(content="0771234567")], "application": flow.model_dump()}
 
-    assert update == {"intent": INTENT_SERVICE_REQUEST}
+        update = IntentNode(intent_router)(state, {})
+
+        assert update == {"intent": INTENT_SERVICE_REQUEST}
+
     assert intent_router.calls == []
 
 

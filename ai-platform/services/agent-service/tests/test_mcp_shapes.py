@@ -101,6 +101,13 @@ def test_profile_converts():
     assert profile.fields["full_name"].source == "profile"
 
 
+def test_document_source_profile_converts():
+
+    profile = to_profile({"fields": {"full_name": {"value": "Test Citizen", "source": "document"}}})
+
+    assert profile.fields["full_name"].source == "document"
+
+
 def test_documents_convert():
 
     documents = to_documents({"documents": [{"document_id": "doc1", "document_type": "nic", "review_status": "confirmed"}]})

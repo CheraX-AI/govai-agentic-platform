@@ -1,0 +1,121 @@
+package drafts
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
+)
+
+func handlerRouter(t *testing.T, withOwner bool) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	f := newFixture(t)
+	router := gin.New()
+	NewHandler(f.service).MountInternal(router, func(string) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			if withOwner {
+				c.Request = c.Request.WithContext(citizen.WithOwner(context.Background(), owner("a")))
+			}
+
+			c.Next()
+		}
+	})
+
+	return router
+}
+
+func send(router *gin.Engine, method, path, contentType, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	return recorder
+}
+
+const saveJSON = `{"form_id":"demo_tin_registration","form_version":"1.0","field_values":{"email":{"value":"a@example.test","source":"citizen_input"}},"missing_fields":["phone"]}`
+
+func TestSaveAndGetHaveTheExactKeys(t *testing.T) {
+	router := handlerRouter(t, true)
+
+	saved := send(router, "PUT", "/internal/v1/drafts", "application/json", saveJSON)
+	var savedBody map[string]any
+	if saved.Code != 200 || json.Unmarshal(saved.Body.Bytes(), &savedBody) != nil || len(savedBody) != 3 {
+		t.Fatalf("%d %s", saved.Code, saved.Body)
+	}
+
+	if savedBody["status"] != "incomplete" || savedBody["draft_id"] != draftOne {
+		t.Fatalf("saved %v", savedBody)
+	}
+
+	if _, ok := savedBody["validation_errors"].([]any); !ok {
+		t.Fatal("validation_errors must be an array, never null")
+	}
+
+	got := send(router, "GET", "/internal/v1/drafts/"+draftOne, "", "")
+	var body map[string]any
+	if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &body) != nil || len(body) != 6 {
+		t.Fatalf("%d %s", got.Code, got.Body)
+	}
+
+	for _, key := range []string{"draft_id", "form_id", "form_version", "status", "field_values", "missing_fields"} {
+		if _, ok := body[key]; !ok {
+			t.Fatalf("missing key %s", key)
+		}
+	}
+}
+
+func TestSaveRefusesBadRequests(t *testing.T) {
+	router := handlerRouter(t, true)
+
+	cases := []struct {
+		name, contentType, body string
+		status                  int
+	}{
+		{"unknown key", "application/json", `{"form_id":"f","form_version":"1","extra":1}`, 400},
+		{"two objects", "application/json", saveJSON + saveJSON, 400},
+		{"not json", "application/json", `nope`, 400},
+		{"too large", "application/json", `{"form_id":"` + strings.Repeat("a", 65<<10) + `"}`, 413},
+		{"wrong media", "text/plain", saveJSON, 415},
+		{"no media", "", saveJSON, 415},
+		{"bad shape", "application/json", `{"form_id":"bad id","form_version":"1"}`, 400},
+	}
+
+	for _, test := range cases {
+		if response := send(router, "PUT", "/internal/v1/drafts", test.contentType, test.body); response.Code != test.status {
+			t.Fatalf("%s: got %d %s", test.name, response.Code, response.Body)
+		}
+	}
+}
+
+func TestMissingDraftIsNotFound(t *testing.T) {
+	router := handlerRouter(t, true)
+
+	response := send(router, "GET", "/internal/v1/drafts/"+draftOne, "", "")
+	if response.Code != 404 || !bytes.Contains(response.Body.Bytes(), []byte("draft_not_found")) {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+}
+
+func TestRoutesWithoutAnOwnerAreRefused(t *testing.T) {
+	router := handlerRouter(t, false)
+
+	if response := send(router, "PUT", "/internal/v1/drafts", "application/json", saveJSON); response.Code != 401 {
+		t.Fatalf("save: %d", response.Code)
+	}
+
+	if response := send(router, "GET", "/internal/v1/drafts/"+draftOne, "", ""); response.Code != 401 {
+		t.Fatalf("get: %d", response.Code)
+	}
+}

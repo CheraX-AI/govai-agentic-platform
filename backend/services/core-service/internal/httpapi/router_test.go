@@ -24,6 +24,7 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
+	"github.com/gin-gonic/gin"
 )
 
 type fakeAgent struct {
@@ -56,6 +57,12 @@ type fixture struct {
 }
 
 func newFixture(t *testing.T) *fixture {
+	t.Helper()
+
+	return newFixtureWith(t, httpapi.Settings{Origins: []string{"https://web.example.test"}})
+}
+
+func newFixtureWith(t *testing.T, settings httpapi.Settings) *fixture {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -102,7 +109,7 @@ func newFixture(t *testing.T) *fixture {
 		verifier,
 		agent,
 		slog.New(slog.NewJSONHandler(logs, nil)),
-		httpapi.Settings{Origins: []string{"https://web.example.test"}},
+		settings,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -604,5 +611,83 @@ func TestResendAfterTimeoutReachesTheAgentWithTheSameMessageID(t *testing.T) {
 	if messageIDs[0] != "8d0c5a8e-2f4b-4c1a-9e3d-7b6a5f4e3d2c" || messageIDs[1] != messageIDs[0] ||
 		convIDs[0] != "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34" || convIDs[1] != convIDs[0] {
 		t.Fatalf("resend changed the IDs: %v %v", messageIDs, convIDs)
+	}
+}
+
+type mintCall struct {
+	issuer, subject, requestID string
+	expires                    time.Time
+}
+
+type fakeMinter struct {
+	calls []mintCall
+	err   error
+}
+
+func (m *fakeMinter) Mint(issuer, subject, requestID string, expires time.Time) (string, error) {
+	m.calls = append(m.calls, mintCall{issuer, subject, requestID, expires})
+
+	return "v1.synthetic.ticket", m.err
+}
+
+type fakeInternal struct{}
+
+func (f *fakeInternal) MountInternal(routes gin.IRoutes, guard func(scope string) gin.HandlerFunc) {
+	routes.GET("/internal/v1/ping", guard("profile:read"), func(c *gin.Context) { c.Status(204) })
+}
+
+func fakeGuard(scope string) gin.HandlerFunc {
+	return func(c *gin.Context) { c.Next() }
+}
+
+func TestChatMintsOneTicketForTheCitizenWithinTheBudget(t *testing.T) {
+	minter := &fakeMinter{}
+	f := newFixtureWith(t, httpapi.Settings{Tickets: minter, Timeout: 20 * time.Second})
+
+	started := time.Now()
+	r := f.send(f.token(t, nil), `{"message":"hello"}`)
+
+	if r.Code != 200 || len(minter.calls) != 1 {
+		t.Fatalf("got status %d and %d mints", r.Code, len(minter.calls))
+	}
+
+	call := minter.calls[0]
+	if call.issuer != f.issuer || call.subject != "synthetic-subject" || call.requestID == "" {
+		t.Fatal("the ticket does not name the verified citizen and request")
+	}
+
+	if call.expires.Before(started) || call.expires.After(started.Add(21*time.Second)) {
+		t.Fatal("the ticket does not expire with the chat budget")
+	}
+}
+
+func TestChatStillAnswersWhenTheTicketCannotBeMinted(t *testing.T) {
+	minter := &fakeMinter{err: errors.New("synthetic")}
+	f := newFixtureWith(t, httpapi.Settings{Tickets: minter})
+
+	if r := f.send(f.token(t, nil), `{"message":"hello"}`); r.Code != 200 || len(minter.calls) != 1 {
+		t.Fatal("a mint failure must not fail the chat")
+	}
+}
+
+func TestInternalRoutesNeedAGuard(t *testing.T) {
+	f := newFixture(t)
+	_, err := httpapi.NewRouter(f.verifier, f.agent, nil, httpapi.Settings{Internal: []httpapi.InternalRoutes{&fakeInternal{}}})
+	if err == nil {
+		t.Fatal("internal routes without a guard must be refused")
+	}
+}
+
+func TestInternalRoutesAreMounted(t *testing.T) {
+	f := newFixture(t)
+	router, err := httpapi.NewRouter(f.verifier, f.agent, nil, httpapi.Settings{Internal: []httpapi.InternalRoutes{&fakeInternal{}}, Guard: fakeGuard})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest("GET", "https://core.test/internal/v1/ping", nil))
+	if w.Code != 204 {
+		t.Fatalf("got %d", w.Code)
 	}
 }

@@ -2,10 +2,12 @@
 
 from app.agents.application_agent.schemas import FieldMapping, FieldValue
 
-# TODO: confirm the review status name in contract C2
+# The status core gives a confirmed document extraction (plan 2.2)
 CONFIRMED_REVIEW_STATUS = "confirmed"
 ASKABLE_SOURCES = ("citizen_input", "account")
 INPUT_SOURCE = "citizen_input"
+CONFIRMED_SOURCES = ("document", "profile")
+CONFIRMED_FILLS = ("profile", "citizen_input")
 
 
 # Public functions
@@ -19,9 +21,9 @@ def map_form(form, profile):
 
     for field in form.fields:
 
-        # Same name and same source only, so a typed value never fills an identity field
+        # Same name; a confirmed value fills a profile or typed field, never an account field
         value = profile.fields.get(field.name)
-        if value is not None and value.source == field.source:
+        if value is not None and fills(field.source, value.source):
             filled[field.name] = value
             continue
 
@@ -53,6 +55,21 @@ def unconfirmed_documents(required_documents, documents):
     for required in required_documents:
         if required.document_type not in confirmed and required.document_type not in missing:
             missing.append(required.document_type)
+
+    return missing
+
+
+def missing_documents(required_documents, documents):
+    """The required documents with no confirmed upload, one per type, in form order."""
+
+    # The unconfirmed types, then the first item of each type
+    missing_types = unconfirmed_documents(required_documents, documents)
+    missing = []
+    listed = []
+    for item in required_documents:
+        if item.document_type in missing_types and item.document_type not in listed:
+            missing.append(item)
+            listed.append(item.document_type)
 
     return missing
 
@@ -108,3 +125,17 @@ def saved_input(draft, form, mapping, check_value):
             values[field.name] = value
 
     return values
+
+
+# Helper functions
+
+def fills(field_source, value_source):
+
+    # Confirmed document or profile values fill profile and typed fields; any other value only its own source
+    if value_source in CONFIRMED_SOURCES:
+        allowed = field_source in CONFIRMED_FILLS
+        return allowed
+
+    allowed = field_source == value_source
+
+    return allowed

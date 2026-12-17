@@ -153,6 +153,7 @@ def test_small_talk_model_failure_is_an_llm_error():
         "greetings",
         "never state facts about government services",
         "cannot register users",
+        "prepare a draft",
     ],
 )
 def test_small_talk_prompt_keeps_its_rules(rule):

@@ -6,7 +6,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.llm import tracing
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 AGENT_NAME = "extraction_agent"
 DOCUMENT_TITLES = {"nic": "Sri Lankan National Identity Card", "birth_certificate": "Sri Lankan birth certificate"}
 FIELD_HINTS = {
@@ -36,6 +36,14 @@ input: |
 rules: |
   Copy each value exactly as it appears in the lines. Do not correct,
   complete, translate or reformat it; dates and names stay as printed.
+
+  Labels may be printed in Sinhala, Tamil or English, often all three. A
+  label is usually on its own line and its value is on the line after it;
+  sometimes the value follows the label on the same line. Never copy a
+  label as a value.
+
+  A National Identity Card number is either 9 digits followed by V or X,
+  or 12 digits.
 
   Use null for a field whose value is not in the lines. Never guess.
 

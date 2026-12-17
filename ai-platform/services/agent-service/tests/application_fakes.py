@@ -179,7 +179,7 @@ def make_form(version="1.0", fields=None, form_id=FORM_ID, title=TITLE):
     return form
 
 
-def make_profile(**overrides):
+def make_profile(source="profile", **overrides):
 
     # Confirmed profile values; an override of None removes that field
     values = dict(PROFILE_VALUES)
@@ -188,9 +188,17 @@ def make_profile(**overrides):
     fields = {}
     for name, value in values.items():
         if value is not None:
-            fields[name] = FieldValue(value=value, source="profile")
+            fields[name] = FieldValue(value=value, source=source)
 
     profile = CitizenProfile(fields=fields)
+
+    return profile
+
+
+def make_document_profile(**overrides):
+
+    # Like make_profile, but every value came from a confirmed document
+    profile = make_profile(source="document", **overrides)
 
     return profile
 
@@ -213,9 +221,11 @@ def make_documents(status="confirmed", types=("nic",)):
     return documents
 
 
-def make_flow(pending=("email",), draft_id="d1", version="1.0", form_id=FORM_ID):
+def make_flow(pending=("email",), draft_id="d1", version="1.0", form_id=FORM_ID, stage="fields", consent=True, manual=False):
 
-    flow = ApplicationFlow(form_id=form_id, form_version=version, draft_id=draft_id, pending_fields=list(pending))
+    # Only the fields stage has pending fields
+    names = list(pending) if stage == "fields" else []
+    flow = ApplicationFlow(form_id=form_id, form_version=version, draft_id=draft_id, stage=stage, consent=consent, manual=manual, pending_fields=names)
 
     return flow
 
