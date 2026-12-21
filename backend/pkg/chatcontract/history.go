@@ -36,7 +36,7 @@ type ConversationPage struct {
 	NextOffset    int            `json:"next_offset,omitempty"`
 }
 
-// Turn is one answered question; blocks are re-derived from the answer and optional.
+// Turn is one answered question; blocks are built again from the answer and what was saved with it, and optional.
 type Turn struct {
 	Seq           int        `json:"seq"`
 	Question      string     `json:"question"`
