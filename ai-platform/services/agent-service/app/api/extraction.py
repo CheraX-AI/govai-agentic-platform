@@ -35,6 +35,8 @@ EXTRACTION_PATH = "/api/v1/extractions"
 # Base64 of the largest image, and two of them plus the JSON around them
 MAX_BASE64_LENGTH = 4 * math.ceil(MAX_IMAGE_BYTES / 3)
 MAX_BODY_BYTES = 2 * MAX_BASE64_LENGTH + 64 * 1024
+# Tesseract layout of the second reading that fills fields the first one missed
+SECOND_LAYOUT = "sparse"
 
 # Fixed error texts; core-service decides by status and code, never by text
 DETAILS = {
@@ -155,7 +157,7 @@ def build_extraction():
     # The local engine reads the text; the chat model places leftover labels only when switched on
     engine = LocalOcrEngine(settings.ocr_engine, settings.ocr_layout)
     provider = load_llm_provider() if settings.model_alignment else None
-    agent = create_extraction_agent(engine, provider)
+    agent = create_extraction_agent(engine, provider, second_engine=second_ocr_engine(settings))
     runtime = ExtractionRuntime(agent, settings)
 
     logger.info(
@@ -171,6 +173,18 @@ def build_extraction():
 
 
 # Helper functions
+
+def second_ocr_engine(settings):
+
+    # Sparse Tesseract finds the scattered labels and values of ID cards that block layout misses;
+    # PaddleOCR reads the whole image either way
+    if settings.ocr_engine != "tesseract" or settings.ocr_layout == SECOND_LAYOUT:
+        return None
+
+    engine = LocalOcrEngine(settings.ocr_engine, SECOND_LAYOUT)
+
+    return engine
+
 
 def error(request_id, status_code, code):
 

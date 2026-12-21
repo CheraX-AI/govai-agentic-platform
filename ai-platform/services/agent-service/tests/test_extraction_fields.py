@@ -208,3 +208,91 @@ def test_duplicate_label_lines_are_consumed():
 
     assert match.values["full_name"].text == "FIRST SAMPLE"
     assert sorted(match.used_lines) == [0, 1, 2]
+
+
+def test_label_after_numbering_is_read():
+
+    ocr = make_ocr(front=("3. Name: TEST CITIZEN SAMPLE", "(4) Sex: M"))
+
+    match = map_labels("nic", ocr)
+
+    assert match.values["full_name"].text == "TEST CITIZEN SAMPLE"
+    assert match.values["gender"].text == "M"
+
+
+def test_label_after_ocr_noise_takes_the_next_line():
+
+    ocr = make_ocr(front=("ae @ / Date of Birth", "16/05/1990"))
+
+    match = map_labels("nic", ocr)
+
+    assert match.values["date_of_birth"].text == "16/05/1990"
+
+
+def test_value_on_the_label_line_without_a_colon():
+
+    ocr = make_ocr(front=("NIC No. 1990 1370 0000", "Sex M", "Date of Birth 16.05.1990"))
+
+    match = map_labels("nic", ocr)
+
+    assert match.values["nic_number"].text == "1990 1370 0000"
+    assert match.values["gender"].text == "M"
+    assert match.values["date_of_birth"].text == "16.05.1990"
+
+
+def test_short_noise_after_a_label_is_not_its_value():
+
+    ocr = make_ocr(front=("Name ow", "TEST CITIZEN SAMPLE"))
+
+    match = map_labels("nic", ocr)
+
+    assert match.values["full_name"].text == "TEST CITIZEN SAMPLE"
+
+
+def test_english_word_before_a_label_keeps_the_line_a_value():
+
+    ocr = make_ocr(front=("Place of Birth", "Testville District", "District", "SAMPLE DISTRICT"))
+
+    match = map_labels("birth_certificate", ocr)
+
+    assert match.values["place_of_birth"].text == "Testville District"
+    assert match.values["registration_district"].text == "SAMPLE DISTRICT"
+
+
+def test_unknown_longer_label_is_not_the_short_one():
+
+    ocr = make_ocr(front=("Name of the Registrar: SAMPLE REGISTRAR", "Name: SAMPLE CHILD"))
+
+    match = map_labels("birth_certificate", ocr)
+
+    assert match.values["full_name"].text == "SAMPLE CHILD"
+
+
+def test_longest_label_wins():
+
+    ocr = make_ocr(front=("Full Name of the Father: SAMPLE FATHER", "Name of the Mother", "SAMPLE MOTHER"))
+
+    match = map_labels("birth_certificate", ocr)
+
+    assert match.values["father_full_name"].text == "SAMPLE FATHER"
+    assert match.values["mother_full_name"].text == "SAMPLE MOTHER"
+    assert "full_name" not in match.values
+
+
+def test_label_must_be_a_whole_word():
+
+    ocr = make_ocr(front=("SUSSEX ROAD", "ADDRESSEE"))
+
+    match = map_labels("nic", ocr)
+
+    assert match.values == {}
+
+
+def test_address_stops_at_a_label_with_a_value():
+
+    ocr = make_ocr(back=("Address", "NO 12", "TEMPLE ROAD", "Date of Issue 01.02.2020"))
+
+    match = map_labels("nic", ocr)
+
+    assert match.values["address"].text == "NO 12, TEMPLE ROAD"
+    assert match.values["date_of_issue"].text == "01.02.2020"

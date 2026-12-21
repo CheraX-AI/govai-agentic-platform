@@ -22,7 +22,7 @@ from app.agents.extraction_agent.config import ExtractionSettings
 from app.agents.extraction_agent.ports import OcrRejectedError, OcrUnavailableError
 from app.agents.extraction_agent.schemas import JPEG_MAGIC
 from app.api.config import AgentAPISettings
-from app.api.extraction import EXTRACTION_PATH, MAX_BODY_BYTES, ExtractionRuntime
+from app.api.extraction import EXTRACTION_PATH, MAX_BODY_BYTES, ExtractionRuntime, second_ocr_engine
 from app.api.main import create_app
 
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"
@@ -293,3 +293,19 @@ def test_logs_hold_no_values(caplog):
         assert NEW_NIC not in text
         assert "TEST CITIZEN" not in text
         assert encoded not in text
+
+
+def test_second_reading_uses_sparse_tesseract():
+
+    def settings(engine, layout):
+        return ExtractionSettings(
+            document_types=("nic",), ocr_engine=engine, ocr_layout=layout,
+            deadline_seconds=45, max_concurrent=1, model_alignment=False,
+        )
+
+    second = second_ocr_engine(settings("tesseract", "block"))
+
+    assert second.engine == "tesseract"
+    assert second.layout == "sparse"
+    assert second_ocr_engine(settings("tesseract", "sparse")) is None
+    assert second_ocr_engine(settings("paddle", "block")) is None
