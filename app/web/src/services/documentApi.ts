@@ -17,6 +17,8 @@ export type ReviewField = {
 export type DocumentReview = WalletDocument & { issues: string[]; profileRevision: number; fields: ReviewField[] }
 export type Decision = { action: 'accept' | 'edit' | 'keep'; value?: string }
 export type ConfirmResult = { profileRevision: number; savedFields: string[] }
+export type DraftStatus = 'incomplete' | 'ready_for_review' | 'reviewed'
+export type ApplicationDraft = { status: DraftStatus; values: Record<string, string>; missing: string[] }
 export type UploadInput = {
   documentType: DocumentType; consentVersion: string; front: Blob; back?: Blob; execute: boolean
 }
@@ -42,6 +44,7 @@ const messages: Record<string, string> = {
   not_found: 'This document is no longer in your Wallet.',
   documents_unavailable: 'The Wallet is not available yet.',
   extraction_unavailable: 'The Wallet is not available yet.',
+  draft_not_found: 'This application draft is no longer available.',
 }
 
 export class DocumentError extends Error {
@@ -188,6 +191,29 @@ function readConfirm(value: unknown): ConfirmResult {
   if (!record(value) || !whole(value.profile_revision, Number.MAX_SAFE_INTEGER) || !Array.isArray(value.saved_fields) ||
       value.saved_fields.length > 20 || !value.saved_fields.every(name => typeof name === 'string' && NAME.test(name))) throw invalidResponse()
   return { profileRevision: value.profile_revision, savedFields: value.saved_fields as string[] }
+}
+
+const DRAFT_STATUSES: DraftStatus[] = ['incomplete', 'ready_for_review', 'reviewed']
+const MAX_DRAFT_FIELDS = 60
+
+// A draft's values by field name; anything outside the core contract is refused.
+export function readDraft(value: unknown): ApplicationDraft {
+  if (!record(value) || !DRAFT_STATUSES.includes(value.status as DraftStatus) || !record(value.field_values) ||
+      !Array.isArray(value.missing_fields) || value.missing_fields.length > MAX_DRAFT_FIELDS) throw invalidResponse()
+  const entries = Object.entries(value.field_values)
+  if (entries.length > MAX_DRAFT_FIELDS) throw invalidResponse()
+  const values: Record<string, string> = {}
+  for (const [name, item] of entries) {
+    if (!NAME.test(name) || !record(item) || !text(item.value, 1000) || !text(item.source, 64)) throw invalidResponse()
+    values[name] = item.value
+  }
+  if (!value.missing_fields.every(name => typeof name === 'string' && NAME.test(name))) throw invalidResponse()
+  return { status: value.status as DraftStatus, values, missing: value.missing_fields as string[] }
+}
+
+export async function getDraft(id: string, signal: AbortSignal): Promise<ApplicationDraft> {
+  if (!isDocumentId(id)) throw new DocumentError(404, 'draft_not_found')
+  return readDraft(await readJson(await action({ action: 'draft', draft_id: id }, signal)))
 }
 
 export async function listDocuments(signal: AbortSignal): Promise<WalletList> {

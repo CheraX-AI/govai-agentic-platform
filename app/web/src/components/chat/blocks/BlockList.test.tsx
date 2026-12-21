@@ -3,7 +3,14 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type { Block } from '../../../chat/types'
+import { getDraft } from '../../../services/documentApi'
 import { BlockList } from './BlockList'
+
+// The draft card loads values from the citizen's own draft; tests use a synthetic one
+vi.mock('../../../services/documentApi', () => ({ getDraft: vi.fn() }))
+const loadDraft = vi.mocked(getDraft)
+loadDraft.mockResolvedValue({ status: 'ready_for_review', values: { full_name: 'Synthetic Citizen' }, missing: [] })
+const DRAFT_ID = '123e4567-e89b-42d3-a456-426614174000'
 
 const blocks: Record<Block['type'], Block> = {
   text: { type: 'text', text: 'Plain **bold** text' },
@@ -15,11 +22,13 @@ const blocks: Record<Block['type'], Block> = {
   clarification: { type: 'clarification', question: 'Which service?', options: [{ label: 'New' }, { label: 'Renewal' }] },
   notice: { type: 'notice', level: 'warning', text: 'Bring originals.' },
   follow_up_questions: { type: 'follow_up_questions', items: ['What are the fees?'] },
+  application_draft: { type: 'application_draft', draft_id: DRAFT_ID, title: 'Synthetic Registration', fields: [{ name: 'full_name', label: 'Full name' }, { name: 'email', label: 'Email' }] },
 }
 
 const visible: Record<Block['type'], string | RegExp> = {
   text: 'bold', steps: 'How to apply', document_checklist: 'ID card', office_details: 'Test Office', download: 'Form TF-1',
   fees: 'Normal', clarification: 'Which service?', notice: 'Bring originals.', follow_up_questions: 'What are the fees?',
+  application_draft: 'Synthetic Registration',
 }
 
 describe('BlockList', () => {
@@ -79,5 +88,22 @@ describe('BlockList', () => {
     expect(info.className).not.toContain('warning')
     expect(warning.className).toContain('warning')
     expect(within(warning).getByText('Warning')).toBeTruthy()
+  })
+
+  it('loads the draft values by ID and shows its status', async () => {
+    render(<BlockList blocks={[blocks.application_draft]} />)
+    expect(await screen.findByText('Synthetic Citizen')).toBeTruthy()
+    expect(screen.getByText('Ready for your review')).toBeTruthy()
+    expect(screen.getByText('Not provided')).toBeTruthy()
+    expect(screen.getByText(/Nothing has been submitted/)).toBeTruthy()
+    expect(loadDraft).toHaveBeenCalledWith(DRAFT_ID, expect.any(AbortSignal))
+  })
+
+  it('says when the draft values cannot be loaded and lets the citizen try again', async () => {
+    loadDraft.mockRejectedValueOnce(new Error('down'))
+    render(<BlockList blocks={[blocks.application_draft]} />)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/could not be loaded/)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Synthetic Citizen')).toBeTruthy()
   })
 })

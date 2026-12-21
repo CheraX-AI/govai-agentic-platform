@@ -1,6 +1,6 @@
 // Tests the strict Wallet parsers and the upload form parts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readReview, readWalletList, uploadDocument } from './documentApi'
+import { readDraft, readReview, readWalletList, uploadDocument } from './documentApi'
 
 const ID = '0b6f1f64-3c3e-4d7a-9a52-6a1c2f3d4e5f'
 const item = (over: Record<string, unknown> = {}) => ({
@@ -62,5 +62,26 @@ describe('uploadDocument', () => {
     } catch {
       // The session adapter needs a browser session this test does not build; the parsers above carry the checks.
     }
+  })
+})
+
+describe('readDraft', () => {
+  const draft = (overrides: Record<string, unknown> = {}) => ({
+    draft_id: '123e4567-e89b-42d3-a456-426614174000', form_id: 'synthetic_form', form_version: '1.0',
+    status: 'ready_for_review', field_values: { full_name: { value: 'Synthetic Citizen', source: 'document' } },
+    missing_fields: [], ...overrides,
+  })
+
+  it('keeps the values by field name and the status', () => {
+    expect(readDraft(draft())).toEqual({ status: 'ready_for_review', values: { full_name: 'Synthetic Citizen' }, missing: [] })
+    expect(readDraft(draft({ status: 'reviewed' })).status).toBe('reviewed')
+  })
+
+  it('refuses anything outside the core contract', () => {
+    expect(() => readDraft(draft({ status: 'submitted' }))).toThrow()
+    expect(() => readDraft(draft({ field_values: { 'Full Name': { value: 'x', source: 'document' } } }))).toThrow()
+    expect(() => readDraft(draft({ field_values: { full_name: { value: 5, source: 'document' } } }))).toThrow()
+    expect(() => readDraft(draft({ missing_fields: ['Bad Name'] }))).toThrow()
+    expect(() => readDraft([])).toThrow()
   })
 })

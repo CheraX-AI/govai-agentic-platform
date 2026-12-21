@@ -6,6 +6,7 @@ import { AssistantRuntimeProvider } from '@assistant-ui/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AssistantComposer } from '../../components/chat/AssistantComposer'
 import { AssistantThread } from '../../components/chat/AssistantThread'
+import { ChoicePopup } from '../../components/chat/ChoicePopup'
 import { ChatError } from '../../services/chatApi'
 import type { ChatReply } from '../../services/chatApi'
 import type { TurnPage } from '../../services/conversationApi'
@@ -38,6 +39,7 @@ function Harness({ service, onRejected, loadTurns }: {
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <AssistantThread conversation={conversation} />
+      <ChoicePopup />
       <AssistantComposer conversation={conversation} />
     </AssistantRuntimeProvider>
   )
@@ -74,9 +76,12 @@ describe('useGovRuntime', () => {
     await act(async () => calls[0].settle(reply('Fallback text', {
       blocks: [{ type: 'clarification', question: 'Which service?', options: [{ label: 'New passport' }, { label: 'Renewal' }] }],
     })))
-    expect(await screen.findByText('Which service?')).toBeTruthy()
+    // The question stays in the reply and its options show above the message box
+    const answer = await screen.findByRole('article', { name: 'GovAI reply message' })
+    expect(within(answer).getByText('Which service?')).toBeTruthy()
+    expect(within(answer).queryByRole('button', { name: 'Renewal' })).toBeNull()
     expect(screen.queryByText('Fallback text')).toBeNull()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Renewal' }))
+    await userEvent.setup().click(within(screen.getByRole('group', { name: 'Suggested replies' })).getByRole('button', { name: 'Renewal' }))
     await waitFor(() => expect(calls).toHaveLength(2))
     expect(calls[1].message).toBe('Renewal')
     expect(calls[1].conversationId).toBe(calls[0].conversationId)

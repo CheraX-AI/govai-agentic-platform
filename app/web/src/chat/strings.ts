@@ -63,4 +63,14 @@ export const strings = {
   clarification: 'Choose an option to continue',
   followUps: 'You could also ask',
   notice: { info: 'Information', important: 'Important', warning: 'Warning' },
+  choices: 'Suggested replies',
+  hideChoices: 'Hide suggested replies',
+  draft: {
+    loading: 'Loading your details…',
+    unavailable: 'Your details could not be loaded. Try again in a moment.',
+    retry: 'Try again',
+    empty: 'Not provided',
+    notSubmitted: 'Nothing has been submitted. Check every detail before you confirm.',
+    status: { incomplete: 'Incomplete', ready_for_review: 'Ready for your review', reviewed: 'Confirmed by you' },
+  },
 } as const
