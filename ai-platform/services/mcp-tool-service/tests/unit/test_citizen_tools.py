@@ -7,14 +7,14 @@ import pytest
 from mcp import Client
 
 from govai_mcp.adapters.core.base import CoreError
-from govai_mcp.models.citizen import CitizenProfile, DraftResult, FieldValue
+from govai_mcp.models.citizen import CitizenProfile, DraftResult, DraftReview, FieldValue
 from govai_mcp.server import create_server
 from govai_mcp.tools import citizen
 
 TICKET = "ticket-synthetic-123"
 DRAFT_ID = "123e4567-e89b-42d3-a456-426614174000"
 DEPARTMENT_TOOLS = {"list_department_services", "get_application_form", "get_required_documents", "get_form_document"}
-CITIZEN_TOOLS = {"get_citizen_profile", "get_citizen_documents", "save_application_draft", "get_application_draft"}
+CITIZEN_TOOLS = {"get_citizen_profile", "get_citizen_documents", "save_application_draft", "get_application_draft", "review_application_draft"}
 IDENTITY_WORDS = ("citizen", "subject", "owner", "issuer", "ticket")
 
 
@@ -55,6 +55,9 @@ class FakeCore:
 
     async def get_draft(self, ticket, draft_id, request_id=None):
         return self.record("get_draft", (ticket, draft_id), None)
+
+    async def review_draft(self, ticket, draft_id, request_id=None):
+        return self.record("review_draft", (ticket, draft_id), DraftReview(draft_id=draft_id, status="reviewed"))
 
     async def aclose(self):
         return None
@@ -180,3 +183,16 @@ def test_extra_argument_is_refused(monkeypatch):
     assert result.is_error
     assert result.structured_content["error"]["code"] == "invalid_arguments"
     assert core.calls == []
+
+
+def test_review_passes_the_draft_id_and_returns_reviewed(monkeypatch):
+    use_ticket(monkeypatch)
+    core = FakeCore()
+
+    async def scenario(client):
+        return await client.call_tool("review_application_draft", {"draft_id": DRAFT_ID})
+
+    result = run_with_client(core, scenario)
+
+    assert core.calls == [("review_draft", (TICKET, DRAFT_ID))]
+    assert result.structured_content["status"] == "reviewed"

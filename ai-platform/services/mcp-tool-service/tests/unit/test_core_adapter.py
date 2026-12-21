@@ -169,3 +169,34 @@ def test_invalid_token_or_plain_http_origin_is_refused():
         make_adapter(handler, token="has space " + "t" * 40)
     with pytest.raises(ValueError):
         make_adapter(handler, base_url="http://core.example.test:5002")
+
+
+def test_review_draft_posts_to_the_review_route():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        return json_reply({"draft_id": DRAFT_ID, "status": "reviewed"})
+
+    result = run_call(make_adapter(handler), lambda a: a.review_draft(TICKET, DRAFT_ID))
+
+    assert seen == [("POST", f"/internal/v1/drafts/{DRAFT_ID}/review")]
+    assert result.status == "reviewed"
+
+
+def test_review_of_an_unready_draft_is_a_conflict():
+    assert error_code(lambda request: json_reply({}, 409), lambda a: a.review_draft(TICKET, DRAFT_ID)) == "draft_conflict"
+
+
+def test_bad_review_id_makes_no_request():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return json_reply({})
+
+    with pytest.raises(CoreError) as caught:
+        run_call(make_adapter(handler), lambda a: a.review_draft(TICKET, "../profile"))
+
+    assert caught.value.code == "draft_not_found"
+    assert seen == []

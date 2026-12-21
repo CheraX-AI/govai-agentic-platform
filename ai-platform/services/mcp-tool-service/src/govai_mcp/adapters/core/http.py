@@ -17,6 +17,7 @@ from govai_mcp.models.citizen import (
     CitizenDocuments,
     CitizenProfile,
     DraftResult,
+    DraftReview,
 )
 
 MAX_TIMEOUT_SECONDS = 5
@@ -92,6 +93,19 @@ class HttpCoreAdapter:
         draft = self.parse(ApplicationDraft, data)
 
         return draft
+
+    async def review_draft(self, ticket, draft_id, request_id=None):
+        """Record the citizen's confirmation of a ready draft; nothing is submitted."""
+
+        # An unsafe ID never becomes a request path
+        if not isinstance(draft_id, str) or re.fullmatch(RECORD_ID_PATTERN, draft_id) is None:
+            raise CoreError("draft_not_found")
+
+        path = f"internal/v1/drafts/{draft_id}/review"
+        data = await self.request("POST", path, ticket, request_id, not_found="draft_not_found")
+        result = self.parse(DraftReview, data)
+
+        return result
 
     # Helper methods
 

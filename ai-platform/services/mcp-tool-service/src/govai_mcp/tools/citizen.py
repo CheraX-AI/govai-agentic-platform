@@ -16,6 +16,7 @@ from govai_mcp.models.citizen import (
     CitizenDocuments,
     CitizenProfile,
     DraftResult,
+    DraftReview,
     FieldName,
     FieldValue,
     RecordID,
@@ -28,7 +29,7 @@ REQUEST_ID_PATTERN = r"^[A-Za-z0-9-]{1,64}$"
 # Public functions
 
 def register_citizen_tools(server, core, timeout_seconds):
-    """Register the four citizen tools; none takes a citizen ID, core-service derives the owner from the ticket."""
+    """Register the five citizen tools; none takes a citizen ID, core-service derives the owner from the ticket."""
 
     read_hints = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False)
     write_hints = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
@@ -91,6 +92,18 @@ def register_citizen_tools(server, core, timeout_seconds):
 
         async def operation(ticket, request_id):
             reply = await core.get_draft(ticket, draft_id, request_id)
+            return reply
+
+        result = await call_core(ctx, operation, timeout_seconds)
+
+        return result
+
+    @server.tool(annotations=write_hints)
+    async def review_application_draft(ctx: Context, draft_id: RecordID) -> Annotated[CallToolResult, DraftReview]:
+        """Record that the calling citizen checked and confirmed a ready draft. Nothing is submitted."""
+
+        async def operation(ticket, request_id):
+            reply = await core.review_draft(ticket, draft_id, request_id)
             return reply
 
         result = await call_core(ctx, operation, timeout_seconds)

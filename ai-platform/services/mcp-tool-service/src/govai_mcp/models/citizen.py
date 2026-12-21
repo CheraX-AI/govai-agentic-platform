@@ -61,6 +61,13 @@ class DraftResult(StrictModel):
     validation_errors: list[FieldError] = Field(max_length=MAX_FIELDS)
 
 
+class DraftReview(StrictModel):
+    """The citizen's confirmation of a ready draft; nothing is submitted."""
+
+    draft_id: RecordID
+    status: Literal["reviewed"]
+
+
 class ApplicationDraft(StrictModel):
     """A saved review-only draft."""
 
