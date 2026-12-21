@@ -48,6 +48,7 @@ type Settings struct {
 	MaxConcurrent int           // chats answered at the same time, all users (default 8, 1-64)
 	History       history.Agent // saved chats; nil leaves the history routes unmounted
 	Profile       ProfileRoutes // document extraction routes; nil leaves them unmounted
+	Drafts        ProfileRoutes // the citizen's read-only draft route; nil leaves it unmounted
 
 	Tickets  TicketMinter                       // mints the citizen ticket sent with each chat; nil sends none
 	Guard    func(scope string) gin.HandlerFunc // MCP token + ticket scope check; required when Internal is set
@@ -356,6 +357,10 @@ func NewRouter(
 
 	if settings.Profile != nil {
 		settings.Profile.Mount(router, verifier.Authenticate(), authn.RequireVerifiedEmail(), authn.RequireRole("citizen"))
+	}
+
+	if settings.Drafts != nil {
+		settings.Drafts.Mount(router, verifier.Authenticate(), authn.RequireVerifiedEmail(), authn.RequireRole("citizen"))
 	}
 
 	for _, routes := range settings.Internal {

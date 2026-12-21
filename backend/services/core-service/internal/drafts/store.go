@@ -56,6 +56,20 @@ func (s *PgStore) FindByForm(ctx context.Context, owner citizen.Owner, formID st
 	return id, true, nil
 }
 
+// SetStatus moves one of the owner's drafts from one status to another in a single checked update.
+func (s *PgStore) SetStatus(ctx context.Context, owner citizen.Owner, id, from, to string) (bool, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE core.application_drafts SET status = $5
+		  WHERE issuer = $1 AND subject = $2 AND id = $3 AND status = $4`,
+		owner.Issuer, owner.Subject, id, from, to,
+	)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+
+	return tag.RowsAffected() == 1, nil
+}
+
 // Put creates the draft, or updates it when it is the same owner's draft of the same form.
 func (s *PgStore) Put(ctx context.Context, owner citizen.Owner, draft Sealed) error {
 	tag, err := s.pool.Exec(ctx,

@@ -78,6 +78,18 @@ func (f *fakeStore) Put(_ context.Context, owner citizen.Owner, draft Sealed) er
 	return nil
 }
 
+func (f *fakeStore) SetStatus(_ context.Context, owner citizen.Owner, id, from, to string) (bool, error) {
+	row, ok := f.rows[id]
+	if !ok || f.own[id] != owner.Subject || row.Status != from {
+		return false, nil
+	}
+
+	row.Status = to
+	f.rows[id] = row
+
+	return true, nil
+}
+
 type fixture struct {
 	service   *Service
 	store     *fakeStore
@@ -282,5 +294,175 @@ func TestValueIsHiddenFromFmt(t *testing.T) {
 	printed := fmt.Sprintf("%v %+v %s", Value{Value: "secret-value", Source: SourceDocument}, SaveRequest{Values: map[string]Value{"x": {Value: "secret-value"}}}, Value{Value: "secret-value"})
 	if strings.Contains(printed, "secret-value") {
 		t.Fatal("a value was printed")
+	}
+}
+
+func TestMarkReviewedMovesOnlyAReadyDraft(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"email": {Value: "a.citizen@example.test", Source: SourceCitizenInput}}
+
+	// An incomplete draft cannot be confirmed
+	saved, err := f.service.Save(ctx, owner("a"), request(typed, "phone"))
+	if err != nil || saved.Status != StatusIncomplete {
+		t.Fatalf("saved %+v err %v", saved, err)
+	}
+
+	if _, err := f.service.MarkReviewed(ctx, owner("a"), saved.DraftID); !errors.Is(err, ErrNotReady) {
+		t.Fatalf("incomplete draft: %v", err)
+	}
+
+	// A ready draft becomes reviewed, and confirming again gives the same answer
+	if _, err := f.service.Save(ctx, owner("a"), request(typed)); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		status, err := f.service.MarkReviewed(ctx, owner("a"), saved.DraftID)
+		if err != nil || status != StatusReviewed {
+			t.Fatalf("status %q err %v", status, err)
+		}
+	}
+}
+
+func TestMarkReviewedKeepsOtherCitizensOut(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"email": {Value: "a.citizen@example.test", Source: SourceCitizenInput}}
+
+	saved, err := f.service.Save(ctx, owner("a"), request(typed))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.service.MarkReviewed(ctx, owner("b"), saved.DraftID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("other citizen: %v", err)
+	}
+
+	if _, err := f.service.MarkReviewed(ctx, owner("a"), "not-an-id"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bad id: %v", err)
+	}
+}
+
+func TestSaveAfterReviewMakesTheDraftReadyAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"email": {Value: "a.citizen@example.test", Source: SourceCitizenInput}}
+
+	saved, _ := f.service.Save(ctx, owner("a"), request(typed))
+	if _, err := f.service.MarkReviewed(ctx, owner("a"), saved.DraftID); err != nil {
+		t.Fatal(err)
+	}
+
+	// An edit after the confirmation needs a new confirmation
+	typed["email"] = Value{Value: "b.citizen@example.test", Source: SourceCitizenInput}
+	again, err := f.service.Save(ctx, owner("a"), request(typed))
+	if err != nil || again.Status != StatusReady {
+		t.Fatalf("again %+v err %v", again, err)
+	}
+}
+
+func TestMarkReviewedReportsAConcurrentChange(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"email": {Value: "a.citizen@example.test", Source: SourceCitizenInput}}
+
+	saved, _ := f.service.Save(ctx, owner("a"), request(typed))
+
+	// The row changes between the read and the checked update
+	f.service.store = racingStore{f.store}
+	if _, err := f.service.MarkReviewed(ctx, owner("a"), saved.DraftID); !errors.Is(err, ErrConflict) {
+		t.Fatalf("race: %v", err)
+	}
+}
+
+type racingStore struct{ *fakeStore }
+
+func (racingStore) SetStatus(context.Context, citizen.Owner, string, string, string) (bool, error) {
+	return false, nil
+}
+
+func TestUnnamedSaveKeepsTypedValuesOfTheReusedDraft(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	first := map[string]Value{
+		"email":     {Value: "a.citizen@example.test", Source: SourceCitizenInput},
+		"full_name": {Value: "Test Citizen", Source: SourceDocument},
+	}
+	if _, err := f.service.Save(ctx, owner("a"), request(first)); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new application of the same form sends no draft ID and does not know the typed email
+	result, err := f.service.Save(ctx, owner("a"), request(nil, "email", "full_name"))
+	if err != nil || result.DraftID != draftOne || result.Status != StatusIncomplete {
+		t.Fatalf("result %+v err %v", result, err)
+	}
+
+	draft, err := f.service.Get(ctx, owner("a"), draftOne)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if draft.Values["email"].Value != "a.citizen@example.test" || len(draft.Values) != 1 {
+		t.Fatalf("only the typed value carries over: %d values", len(draft.Values))
+	}
+
+	if len(draft.Missing) != 1 || draft.Missing[0] != "full_name" {
+		t.Fatalf("missing %v", draft.Missing)
+	}
+}
+
+func TestUnnamedSaveReplacesTypedValuesItSends(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"email": {Value: "a.citizen@example.test", Source: SourceCitizenInput}}
+	_, _ = f.service.Save(ctx, owner("a"), request(typed))
+
+	typed["email"] = Value{Value: "b.citizen@example.test", Source: SourceCitizenInput}
+	result, err := f.service.Save(ctx, owner("a"), request(typed))
+	if err != nil || result.Status != StatusReady {
+		t.Fatalf("result %+v err %v", result, err)
+	}
+
+	draft, _ := f.service.Get(ctx, owner("a"), draftOne)
+	if draft.Values["email"].Value != "b.citizen@example.test" {
+		t.Fatal("the sent value must win")
+	}
+}
+
+func TestNamedSaveReplacesAllValues(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"email": {Value: "a.citizen@example.test", Source: SourceCitizenInput}}
+	saved, _ := f.service.Save(ctx, owner("a"), request(typed))
+
+	named := request(nil, "email")
+	named.DraftID = saved.DraftID
+	if _, err := f.service.Save(ctx, owner("a"), named); err != nil {
+		t.Fatal(err)
+	}
+
+	draft, _ := f.service.Get(ctx, owner("a"), draftOne)
+	if len(draft.Values) != 0 || len(draft.Missing) != 1 {
+		t.Fatalf("a named save is the whole draft: %d values, missing %v", len(draft.Values), draft.Missing)
+	}
+}
+
+func TestUnnamedSaveDropsCarriedValuesThatNoLongerPass(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	typed := map[string]Value{"nic_number": {Value: "000000000V", Source: SourceCitizenInput}}
+	_, _ = f.service.Save(ctx, owner("a"), request(typed))
+
+	// The checks became stricter since the value was saved
+	f.service.check = func(string, string) bool { return false }
+	if _, err := f.service.Save(ctx, owner("a"), request(nil, "nic_number")); err != nil {
+		t.Fatal(err)
+	}
+
+	draft, _ := f.service.Get(ctx, owner("a"), draftOne)
+	if len(draft.Values) != 0 {
+		t.Fatal("a value that fails the checks must not carry over")
 	}
 }

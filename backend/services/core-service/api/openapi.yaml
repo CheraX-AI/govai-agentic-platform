@@ -266,6 +266,49 @@ paths:
         "403": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+  /internal/v1/drafts/{id}/review:
+    post:
+      summary: Record the citizen's confirmation of a ready draft (mcp-tool-service only)
+      description: >-
+        Needs the drafts:write scope. Moves ready_for_review to reviewed; a reviewed draft stays reviewed, and a
+        later save makes it ready_for_review again. Nothing is submitted.
+      security: [{serviceToken: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CitizenTicket"}
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "200":
+          description: The draft is reviewed
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [draft_id, status]
+                properties:
+                  draft_id: {type: string, format: uuid}
+                  status: {type: string, enum: [reviewed]}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "draft_not_ready (still incomplete) or draft_conflict (changed at the same time)"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/drafts/{id}:
+    get:
+      summary: The logged-in citizen's own application draft, read only
+      description: Another citizen's draft or an unknown ID is not found. The response is never cached.
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/ExtractionId"}]
+      responses:
+        "200":
+          description: The draft with its values by field name
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalDraft"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
@@ -324,7 +367,13 @@ components:
       type: object
       required: [form_id, form_version, field_values, missing_fields]
       properties:
-        draft_id: {type: string, format: uuid, description: Omit for the first draft of a form}
+        draft_id:
+          type: string
+          format: uuid
+          description: >-
+            Omit when the draft is not known. The citizen's draft for the form is then reused, and its
+            citizen_input values that this request does not send are kept and dropped from missing_fields.
+            A named draft is replaced by the request.
         form_id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'}
         form_version: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$'}
         field_values:

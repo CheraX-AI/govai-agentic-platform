@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
 )
 
@@ -117,5 +118,85 @@ func TestRoutesWithoutAnOwnerAreRefused(t *testing.T) {
 
 	if response := send(router, "GET", "/internal/v1/drafts/"+draftOne, "", ""); response.Code != 401 {
 		t.Fatalf("get: %d", response.Code)
+	}
+}
+
+func citizenRouter(t *testing.T, f *fixture, subject string) *gin.Engine {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	handler := NewHandler(f.service)
+	handler.MountInternal(router, func(string) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			c.Request = c.Request.WithContext(citizen.WithOwner(context.Background(), owner("a")))
+			c.Next()
+		}
+	})
+
+	// The protected middleware stores the verified citizen as authn.Authenticate does
+	handler.Mount(router, func(c *gin.Context) {
+		if subject != "" {
+			c.Set("govai.authn.identity", authn.Identity{Issuer: "https://issuer.example.test", Subject: subject})
+		}
+		c.Next()
+	})
+
+	return router
+}
+
+const readyJSON = `{"form_id":"demo_tin_registration","form_version":"1.0","field_values":{"email":{"value":"a@example.test","source":"citizen_input"}},"missing_fields":[]}`
+
+func TestReviewRouteConfirmsAReadyDraft(t *testing.T) {
+	router := citizenRouter(t, newFixture(t), "a")
+
+	if response := send(router, "PUT", "/internal/v1/drafts", "application/json", readyJSON); response.Code != 200 {
+		t.Fatalf("save: %d %s", response.Code, response.Body)
+	}
+
+	response := send(router, "POST", "/internal/v1/drafts/"+draftOne+"/review", "", "")
+	var body map[string]any
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil || body["status"] != "reviewed" || len(body) != 2 {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+}
+
+func TestReviewRouteRefusesAnIncompleteDraft(t *testing.T) {
+	router := citizenRouter(t, newFixture(t), "a")
+	send(router, "PUT", "/internal/v1/drafts", "application/json", saveJSON)
+
+	response := send(router, "POST", "/internal/v1/drafts/"+draftOne+"/review", "", "")
+	if response.Code != 409 || !bytes.Contains(response.Body.Bytes(), []byte("draft_not_ready")) {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+}
+
+func TestCitizenRouteReadsOnlyTheirOwnDraft(t *testing.T) {
+	f := newFixture(t)
+	router := citizenRouter(t, f, "a")
+	send(router, "PUT", "/internal/v1/drafts", "application/json", readyJSON)
+
+	response := send(router, "GET", "/api/v1/drafts/"+draftOne, "", "")
+	var body map[string]any
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil || body["status"] != "ready_for_review" {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("the draft must not be cached")
+	}
+
+	// Another citizen, on the same store, gets not found for the same ID
+	stranger := citizenRouter(t, f, "b")
+	if response := send(stranger, "GET", "/api/v1/drafts/"+draftOne, "", ""); response.Code != 404 {
+		t.Fatalf("stranger: %d", response.Code)
+	}
+}
+
+func TestCitizenRouteNeedsAVerifiedCitizen(t *testing.T) {
+	router := citizenRouter(t, newFixture(t), "")
+
+	if response := send(router, "GET", "/api/v1/drafts/"+draftOne, "", ""); response.Code != 401 {
+		t.Fatalf("%d", response.Code)
 	}
 }

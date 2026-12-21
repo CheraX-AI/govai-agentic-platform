@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
 )
 
@@ -33,6 +34,13 @@ type saveBody struct {
 func (h *Handler) MountInternal(routes gin.IRoutes, guard func(scope string) gin.HandlerFunc) {
 	routes.PUT("/internal/v1/drafts", guard(citizen.ScopeDraftsWrite), h.save)
 	routes.GET("/internal/v1/drafts/:id", guard(citizen.ScopeDraftsRead), h.get)
+	routes.POST("/internal/v1/drafts/:id/review", guard(citizen.ScopeDraftsWrite), h.review)
+}
+
+// Mount registers the citizen's read-only draft route behind the protected middleware.
+func (h *Handler) Mount(routes gin.IRoutes, protected ...gin.HandlerFunc) {
+	chain := append(append([]gin.HandlerFunc(nil), protected...), h.citizenGet)
+	routes.GET("/api/v1/drafts/:id", chain...)
 }
 
 func (h *Handler) save(c *gin.Context) {
@@ -96,6 +104,44 @@ func (h *Handler) get(c *gin.Context) {
 		return
 	}
 
+	h.writeDraft(c, owner)
+}
+
+// citizenGet serves the logged-in citizen's own draft; another citizen's ID is not found.
+func (h *Handler) citizenGet(c *gin.Context) {
+	identity, ok := authn.Current(c)
+	if !ok {
+		failWith(c, 401, "unauthorized", "Authentication required.")
+		return
+	}
+
+	owner, err := citizen.NewOwner(identity.Issuer, identity.Subject)
+	if err != nil {
+		failWith(c, 401, "unauthorized", "Authentication required.")
+		return
+	}
+
+	c.Header("Cache-Control", "no-store")
+	h.writeDraft(c, owner)
+}
+
+func (h *Handler) review(c *gin.Context) {
+	owner, ok := citizen.OwnerFrom(c.Request.Context())
+	if !ok {
+		failWith(c, 401, "unauthorized", "Authentication required.")
+		return
+	}
+
+	status, err := h.service.MarkReviewed(c.Request.Context(), owner, c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+
+	c.JSON(200, gin.H{"draft_id": c.Param("id"), "status": status})
+}
+
+func (h *Handler) writeDraft(c *gin.Context, owner citizen.Owner) {
 	draft, err := h.service.Get(c.Request.Context(), owner, c.Param("id"))
 	if err != nil {
 		fail(c, err)
@@ -125,6 +171,8 @@ func fail(c *gin.Context, err error) {
 		failWith(c, 404, "draft_not_found", "The draft was not found.")
 	case errors.Is(err, ErrConflict):
 		failWith(c, 409, "draft_conflict", "The draft changed at the same time. Try again.")
+	case errors.Is(err, ErrNotReady):
+		failWith(c, 409, "draft_not_ready", "The draft is not complete yet.")
 	default:
 		failWith(c, 503, "storage_unavailable", "Storage is temporarily unavailable.")
 	}

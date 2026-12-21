@@ -18,10 +18,11 @@ import (
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
 )
 
-// Draft statuses; core-service never sets "reviewed" here.
+// Draft statuses; only the citizen's confirmation moves a ready draft to reviewed, and a later save makes it ready again.
 const (
 	StatusIncomplete = "incomplete"
 	StatusReady      = "ready_for_review"
+	StatusReviewed   = "reviewed"
 )
 
 // Where a draft value came from.
@@ -60,6 +61,7 @@ var (
 	ErrNotFound    = errors.New("application draft not found")
 	ErrConflict    = errors.New("application draft changed at the same time")
 	ErrUnavailable = errors.New("application draft storage unavailable")
+	ErrNotReady    = errors.New("application draft is not ready for review")
 )
 
 // Value is one draft value and where it came from; it is hidden from fmt and logs.
@@ -119,6 +121,8 @@ type Store interface {
 	Get(ctx context.Context, owner citizen.Owner, id string) (Sealed, error)
 	FindByForm(ctx context.Context, owner citizen.Owner, formID string) (string, bool, error)
 	Put(ctx context.Context, owner citizen.Owner, draft Sealed) error
+	// SetStatus moves the owner's draft from one status to another; it reports false when the draft had another status
+	SetStatus(ctx context.Context, owner citizen.Owner, id, from, to string) (bool, error)
 }
 
 // Service is the drafts use case.
@@ -191,14 +195,27 @@ func (s *Service) Save(ctx context.Context, owner citizen.Owner, request SaveReq
 		kept[name] = value
 	}
 
+	id, reused, err := s.draftID(ctx, owner, request)
+	if err != nil {
+		return SaveResult{}, err
+	}
+
+	// A draft found by its form, not named, keeps the typed values the request does not replace
+	if reused {
+		carried, err := s.carried(ctx, owner, id, request.Values)
+		if err != nil {
+			return SaveResult{}, err
+		}
+
+		for name, value := range carried {
+			kept[name] = value
+			missing = without(missing, name)
+		}
+	}
+
 	status := StatusIncomplete
 	if len(missing) == 0 && len(errs) == 0 {
 		status = StatusReady
-	}
-
-	id, err := s.draftID(ctx, owner, request)
-	if err != nil {
-		return SaveResult{}, err
 	}
 
 	plaintext, err := json.Marshal(opened{Version: 1, Values: kept, Missing: missing})
@@ -258,6 +275,39 @@ func (s *Service) Get(ctx context.Context, owner citizen.Owner, id string) (Draf
 	}, nil
 }
 
+// MarkReviewed records the citizen's confirmation of a ready draft; a reviewed draft stays reviewed.
+func (s *Service) MarkReviewed(ctx context.Context, owner citizen.Owner, id string) (string, error) {
+	if !draftIDPattern.MatchString(id) {
+		return "", ErrNotFound
+	}
+
+	sealed, err := s.store.Get(ctx, owner, id)
+	if err != nil {
+		return "", err
+	}
+
+	// Confirming twice is not an error, so a retried request gets the same answer
+	if sealed.Status == StatusReviewed {
+		return StatusReviewed, nil
+	}
+
+	if sealed.Status != StatusReady {
+		return "", ErrNotReady
+	}
+
+	// The status check runs in the update, so a save in between makes this a conflict, not a stale confirmation
+	moved, err := s.store.SetStatus(ctx, owner, id, StatusReady, StatusReviewed)
+	if err != nil {
+		return "", err
+	}
+
+	if !moved {
+		return "", ErrConflict
+	}
+
+	return StatusReviewed, nil
+}
+
 // refusal returns the code for a value that must not be kept, or "" when it is fine.
 func (s *Service) refusal(name string, value Value, confirmed map[string]string) string {
 	if !validText(value.Value) {
@@ -278,36 +328,72 @@ func (s *Service) refusal(name string, value Value, confirmed map[string]string)
 	return ""
 }
 
-// draftID picks the draft to write: the named one, the owner's draft for the form, or a new one.
-func (s *Service) draftID(ctx context.Context, owner citizen.Owner, request SaveRequest) (string, error) {
+// draftID picks the draft to write: the named one, the owner's draft for the form (reused), or a new one.
+func (s *Service) draftID(ctx context.Context, owner citizen.Owner, request SaveRequest) (string, bool, error) {
 	if request.DraftID != "" {
 		existing, err := s.store.Get(ctx, owner, request.DraftID)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 
 		if existing.FormID != request.FormID {
-			return "", ErrNotFound
+			return "", false, ErrNotFound
 		}
 
-		return request.DraftID, nil
+		return request.DraftID, false, nil
 	}
 
 	id, found, err := s.store.FindByForm(ctx, owner, request.FormID)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	if found {
-		return id, nil
+		return id, true, nil
 	}
 
 	id, err = s.newID()
 	if err != nil {
-		return "", ErrUnavailable
+		return "", false, ErrUnavailable
 	}
 
-	return id, nil
+	return id, false, nil
+}
+
+// carried returns the reused draft's typed values that the request does not replace and that still pass the checks.
+func (s *Service) carried(ctx context.Context, owner citizen.Owner, id string, replaced map[string]Value) (map[string]Value, error) {
+	existing, err := s.Get(ctx, owner, id)
+	if err != nil {
+		return nil, err
+	}
+
+	carried := map[string]Value{}
+	for name, value := range existing.Values {
+		if _, ok := replaced[name]; ok || len(replaced)+len(carried) >= maxValues {
+			continue
+		}
+
+		// Document and profile values are not carried: the agent sends them fresh, only with the citizen's consent
+		if value.Source != SourceCitizenInput || s.refusal(name, value, nil) != "" {
+			continue
+		}
+
+		carried[name] = value
+	}
+
+	return carried, nil
+}
+
+// without returns items with every copy of item removed.
+func without(items []string, item string) []string {
+	kept := items[:0:0]
+	for _, current := range items {
+		if current != item {
+			kept = append(kept, current)
+		}
+	}
+
+	return kept
 }
 
 func checkShape(request SaveRequest) error {
