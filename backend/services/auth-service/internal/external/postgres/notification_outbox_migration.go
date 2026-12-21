@@ -89,7 +89,7 @@ func NotificationOutboxReady(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
 		return ErrOutbox
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout(3*time.Second))
 	defer cancel()
 	if Ready(ctx, pool) != nil {
 		return ErrOutbox

@@ -87,6 +87,16 @@ func New(ctx context.Context, cfg Config) (_ *App, err error) {
 	}
 	a.onClose(closeEndpoint)
 	router.POST("/internal/notifications/recipient", gin.WrapH(endpoint))
+
+	// core-service reads a citizen's Profile page address and registered mobile, only when a token is set
+	if cfg.CitizenDetails.Token != "" {
+		details, err := wiring.CitizenDetails(store, cfg.CitizenDetails.Token)
+		if err != nil {
+			return nil, err
+		}
+
+		router.POST("/internal/v1/citizen-details", gin.WrapH(details))
+	}
 	router.GET("/api/ready", readyHandler(pool, cfg.Registration.ExpiryEnabled))
 
 	a.server = &http.Server{
@@ -127,6 +137,9 @@ func (a *App) openDatabase(
 	if c.URL == "" {
 		return nil, nil, config.ErrRegistrationConfig
 	}
+
+	// Set before any readiness check runs
+	postgres.SetCheckTimeout(c.CheckTimeout)
 
 	pool, err := postgres.Open(ctx, c.URL)
 	if err != nil {

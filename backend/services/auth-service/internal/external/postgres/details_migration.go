@@ -79,7 +79,7 @@ func CitizenDetailsReady(ctx context.Context, p *pgxpool.Pool) error {
 	if p == nil {
 		return ErrStore
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout(3*time.Second))
 	defer cancel()
 	if Ready(ctx, p) != nil {
 		return ErrStore

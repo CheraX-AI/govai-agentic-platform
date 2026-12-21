@@ -22,10 +22,13 @@ const (
 	DocumentExecute = "execute"
 	DocumentDiscard = "discard"
 	DocumentConfirm = "confirm"
+	// DocumentDraft reads the citizen's own application draft for the chat's draft card.
+	DocumentDraft = "draft"
 )
 
 const (
 	documentsPath    = "/api/v1/documents/extractions"
+	draftsPath       = "/api/v1/drafts"
 	maxDocumentJSON  = 64 << 10
 	maxDocumentImage = 6 << 20
 	maxDocumentSmall = 1 << 10
@@ -46,7 +49,7 @@ var passThroughCodes = map[string]bool{
 	"invalid_document": true, "consent_required": true, "not_found": true, "extraction_open": true,
 	"extraction_not_ready": true, "extraction_unavailable": true, "image_too_large": true, "upload_busy": true,
 	"storage_unavailable": true, "field_invalid": true, "nothing_to_save": true, "profile_changed": true,
-	"invalid_request": true, "request_too_large": true,
+	"invalid_request": true, "request_too_large": true, "draft_not_found": true,
 }
 
 var passThroughStatuses = map[int]bool{400: true, 404: true, 409: true, 413: true, 422: true, 503: true}
@@ -56,8 +59,8 @@ func ValidDocumentID(id string) bool { return documentIDPattern.MatchString(id) 
 
 // DocumentRequest is a checked browser wallet request; Body is the re-encoded confirm JSON only.
 type DocumentRequest struct {
-	Action, ExtractionID, Side string
-	Body                       []byte
+	Action, ExtractionID, Side, DraftID string
+	Body                                []byte
 }
 
 // DocumentReply is core's answer: a success, or an allow-listed core error passed on with its status.
@@ -112,6 +115,16 @@ func (c *Client) documentTarget(q DocumentRequest) (documentCall, bool) {
 	base, err := url.Parse(c.endpoint)
 	if err != nil {
 		return documentCall{}, false
+	}
+
+	// A draft lives under its own core path; the ID is checked before it joins the path
+	if q.Action == DocumentDraft {
+		if !ValidDocumentID(q.DraftID) {
+			return documentCall{}, false
+		}
+
+		base.Path = draftsPath + "/" + q.DraftID
+		return documentCall{method: http.MethodGet, target: base.String(), want: 200, media: "application/json", limit: maxDocumentJSON}, true
 	}
 
 	base.Path = documentsPath

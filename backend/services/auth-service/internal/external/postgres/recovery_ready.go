@@ -16,7 +16,7 @@ func RecoveryReady(ctx context.Context, p *pgxpool.Pool) error {
 		return ErrStore
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout(3*time.Second))
 	defer cancel()
 	if WebSessionsReady(ctx, p) != nil {
 		return ErrStore

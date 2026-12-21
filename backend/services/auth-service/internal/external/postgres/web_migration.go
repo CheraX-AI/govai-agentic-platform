@@ -80,7 +80,7 @@ func WebSessionsReady(ctx context.Context, p *pgxpool.Pool) error {
 		return ErrStore
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout(2*time.Second))
 	defer cancel()
 	if Ready(ctx, p) != nil {
 		return ErrStore

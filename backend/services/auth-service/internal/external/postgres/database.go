@@ -134,7 +134,7 @@ func Migrate(ctx context.Context, p *pgxpool.Pool) error {
 // Ready checks connectivity AND the expected migration checksum, without
 // requiring migration credentials or returning database details to the caller.
 func Ready(ctx context.Context, p *pgxpool.Pool) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout(2*time.Second))
 	defer cancel()
 	var restricted bool
 	if p.QueryRow(ctx, `SELECT current_user = 'govai_auth_app'

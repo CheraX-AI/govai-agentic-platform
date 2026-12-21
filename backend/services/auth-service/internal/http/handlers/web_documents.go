@@ -290,6 +290,8 @@ func parseDocumentRequest(reader io.Reader) (chatgateway.DocumentRequest, error)
 		allowed["extraction_id"], allowed["side"] = true, true
 	case chatgateway.DocumentConfirm:
 		allowed["extraction_id"], allowed["profile_revision"], allowed["decisions"] = true, true, true
+	case chatgateway.DocumentDraft:
+		allowed["draft_id"] = true
 	default:
 		return invalid, websession.ErrUnavailable
 	}
@@ -303,6 +305,13 @@ func parseDocumentRequest(reader io.Reader) (chatgateway.DocumentRequest, error)
 	if allowed["extraction_id"] {
 		raw, present := fields["extraction_id"]
 		if !present || json.Unmarshal(raw, &q.ExtractionID) != nil || !chatgateway.ValidDocumentID(q.ExtractionID) {
+			return invalid, websession.ErrUnavailable
+		}
+	}
+
+	if allowed["draft_id"] {
+		raw, present := fields["draft_id"]
+		if !present || json.Unmarshal(raw, &q.DraftID) != nil || !chatgateway.ValidDocumentID(q.DraftID) {
 			return invalid, websession.ErrUnavailable
 		}
 	}

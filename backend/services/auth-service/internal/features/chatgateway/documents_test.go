@@ -61,6 +61,7 @@ func TestDocumentActionsHitTheExactRoute(t *testing.T) {
 		{DocumentRequest{Action: DocumentImage, ExtractionID: documentID, Side: "back"}, "GET", documentsPath + "/" + documentID + "/images/back", 200, "image/jpeg", "jpeg-bytes"},
 		{DocumentRequest{Action: DocumentExecute, ExtractionID: documentID}, "POST", documentsPath + "/" + documentID + "/execute", 202, "application/json", `{"status":"pending"}`},
 		{DocumentRequest{Action: DocumentDiscard, ExtractionID: documentID}, "POST", documentsPath + "/" + documentID + "/discard", 204, "", ""},
+		{DocumentRequest{Action: DocumentDraft, DraftID: documentID}, "GET", draftsPath + "/" + documentID, 200, "application/json", `{"status":"ready_for_review"}`},
 	}
 
 	for _, tc := range cases {
@@ -191,6 +192,8 @@ func TestInvalidDocumentRequestsMakeNoCall(t *testing.T) {
 		{Action: DocumentConfirm, ExtractionID: documentID},
 		{Action: DocumentConfirm, ExtractionID: documentID, Body: []byte("not json")},
 		{Action: "delete", ExtractionID: documentID},
+		{Action: DocumentDraft, DraftID: "../../profile"},
+		{Action: DocumentDraft, ExtractionID: documentID},
 	} {
 		if _, err := client.Documents(context.Background(), "synthetic-access", q); !errors.Is(err, ErrUnavailable) {
 			t.Errorf("%+v: err = %v", q, err)

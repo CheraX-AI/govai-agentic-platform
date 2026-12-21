@@ -141,18 +141,20 @@ func TestWebDocumentsActions(t *testing.T) {
 		wantMedia    string
 		contains     string
 	}{
-		"list":    {200, "application/json", list, `{"action":"list"}`, 200, "GET", "/api/v1/documents/extractions", "application/json", list},
-		"get":     {200, "application/json", `{"status":"completed"}`, `{"action":"get","extraction_id":"` + walletID + `"}`, 200, "GET", "/api/v1/documents/extractions/" + walletID, "application/json", `"completed"`},
-		"image":   {200, "image/jpeg", "JPEG-BYTES", `{"action":"image","extraction_id":"` + walletID + `","side":"back"}`, 200, "GET", "/api/v1/documents/extractions/" + walletID + "/images/back", "image/jpeg", "JPEG-BYTES"},
-		"execute": {202, "application/json", `{"extraction_id":"` + walletID + `","status":"pending"}`, `{"action":"execute","extraction_id":"` + walletID + `"}`, 202, "POST", "/api/v1/documents/extractions/" + walletID + "/execute", "application/json", `"pending"`},
-		"discard": {204, "", ``, `{"action":"discard","extraction_id":"` + walletID + `"}`, 204, "POST", "/api/v1/documents/extractions/" + walletID + "/discard", "", ""},
-		"open":    {409, "application/json", `{"error":"x","code":"extraction_open"}`, `{"action":"execute","extraction_id":"` + walletID + `"}`, 409, "POST", "/api/v1/documents/extractions/" + walletID + "/execute", "application/json", "extraction_open"},
-		"invalid": {422, "application/json", `{"error":"x","code":"field_invalid","fields":["full_name"]}`, `{"action":"get","extraction_id":"` + walletID + `"}`, 422, "GET", "/api/v1/documents/extractions/" + walletID, "application/json", `"fields":["full_name"]`},
-		"off":     {404, "application/json", `{"error":"x","code":"route_not_found"}`, `{"action":"list"}`, 404, "GET", "/api/v1/documents/extractions", "application/json", "documents_unavailable"},
-		"timeout": {504, "application/json", `{}`, `{"action":"list"}`, 504, "GET", "/api/v1/documents/extractions", "application/json", "documents_timeout"},
-		"denied":  {401, "application/json", `{}`, `{"action":"list"}`, 401, "GET", "/api/v1/documents/extractions", "application/json", "session_rejected"},
-		"bad":     {200, "text/html", `<html>`, `{"action":"list"}`, 502, "GET", "/api/v1/documents/extractions", "application/json", "invalid_documents_response"},
-		"down":    {500, "application/json", `{}`, `{"action":"list"}`, 503, "GET", "/api/v1/documents/extractions", "application/json", "documents_unavailable"},
+		"list":     {200, "application/json", list, `{"action":"list"}`, 200, "GET", "/api/v1/documents/extractions", "application/json", list},
+		"get":      {200, "application/json", `{"status":"completed"}`, `{"action":"get","extraction_id":"` + walletID + `"}`, 200, "GET", "/api/v1/documents/extractions/" + walletID, "application/json", `"completed"`},
+		"image":    {200, "image/jpeg", "JPEG-BYTES", `{"action":"image","extraction_id":"` + walletID + `","side":"back"}`, 200, "GET", "/api/v1/documents/extractions/" + walletID + "/images/back", "image/jpeg", "JPEG-BYTES"},
+		"execute":  {202, "application/json", `{"extraction_id":"` + walletID + `","status":"pending"}`, `{"action":"execute","extraction_id":"` + walletID + `"}`, 202, "POST", "/api/v1/documents/extractions/" + walletID + "/execute", "application/json", `"pending"`},
+		"discard":  {204, "", ``, `{"action":"discard","extraction_id":"` + walletID + `"}`, 204, "POST", "/api/v1/documents/extractions/" + walletID + "/discard", "", ""},
+		"open":     {409, "application/json", `{"error":"x","code":"extraction_open"}`, `{"action":"execute","extraction_id":"` + walletID + `"}`, 409, "POST", "/api/v1/documents/extractions/" + walletID + "/execute", "application/json", "extraction_open"},
+		"invalid":  {422, "application/json", `{"error":"x","code":"field_invalid","fields":["full_name"]}`, `{"action":"get","extraction_id":"` + walletID + `"}`, 422, "GET", "/api/v1/documents/extractions/" + walletID, "application/json", `"fields":["full_name"]`},
+		"off":      {404, "application/json", `{"error":"x","code":"route_not_found"}`, `{"action":"list"}`, 404, "GET", "/api/v1/documents/extractions", "application/json", "documents_unavailable"},
+		"timeout":  {504, "application/json", `{}`, `{"action":"list"}`, 504, "GET", "/api/v1/documents/extractions", "application/json", "documents_timeout"},
+		"denied":   {401, "application/json", `{}`, `{"action":"list"}`, 401, "GET", "/api/v1/documents/extractions", "application/json", "session_rejected"},
+		"bad":      {200, "text/html", `<html>`, `{"action":"list"}`, 502, "GET", "/api/v1/documents/extractions", "application/json", "invalid_documents_response"},
+		"down":     {500, "application/json", `{}`, `{"action":"list"}`, 503, "GET", "/api/v1/documents/extractions", "application/json", "documents_unavailable"},
+		"draft":    {200, "application/json", `{"status":"ready_for_review"}`, `{"action":"draft","draft_id":"` + walletID + `"}`, 200, "GET", "/api/v1/drafts/" + walletID, "application/json", `"ready_for_review"`},
+		"no draft": {404, "application/json", `{"error":"x","code":"draft_not_found"}`, `{"action":"draft","draft_id":"` + walletID + `"}`, 404, "GET", "/api/v1/drafts/" + walletID, "application/json", "draft_not_found"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server, calls := walletServer(t, tc.status, tc.media, tc.core, nil)
@@ -248,6 +250,9 @@ func TestWebDocumentsRejectsBeforeCore(t *testing.T) {
 		"decision no act":   {`{"action":"confirm",` + id + `,"profile_revision":1,"decisions":{"gender":{}}}`, nil, 400},
 		"long value":        {`{"action":"confirm",` + id + `,"profile_revision":1,"decisions":{"gender":{"action":"edit","value":"` + strings.Repeat("x", 301) + `"}}}`, nil, 400},
 		"value not string":  {`{"action":"confirm",` + id + `,"profile_revision":1,"decisions":{"gender":{"action":"edit","value":5}}}`, nil, 400},
+		"draft no id":       {`{"action":"draft"}`, nil, 400},
+		"draft bad id":      {`{"action":"draft","draft_id":"../../profile"}`, nil, 400},
+		"draft wrong key":   {`{"action":"draft",` + id + `}`, nil, 400},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server, calls := walletServer(t, 200, "application/json", `{}`, nil)
