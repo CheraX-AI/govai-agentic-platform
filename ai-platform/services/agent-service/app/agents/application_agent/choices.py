@@ -1,4 +1,4 @@
-"""Reads short consent, upload-or-type and cancel replies with code only, so no model call is needed."""
+"""Reads short consent, upload-or-type, review and cancel replies with code only, so no model call is needed."""
 
 import re
 
@@ -35,6 +35,17 @@ UPLOAD_DONE_MESSAGE = "I uploaded and confirmed my document."
 CANCEL_PHRASES = ("cancel", "stop", "quit", "abort", "exit", "never mind", "nevermind", "forget it")
 # Words that may surround a cancel command, e.g. "please cancel the application"
 CANCEL_FILLERS = ("please", "the", "this", "it", "my", "application", "now", "ok", "okay", "just", "i", "want", "to", "let", "lets", "s")
+# Review: an edit word wins, so "not correct, change my district" is an edit, never a confirmation
+EDIT_PHRASES = ("edit", "change", "update", "modify", "fix", "wrong", "incorrect", "not correct", "mistake", "correct it")
+CONFIRM_PHRASES = (
+    "confirm", "confirmed", "i confirm", "correct", "all correct", "looks good", "looks fine", "looks correct",
+    "approve", "approved", "yes", "ok", "okay", "fine", "all good", "that s right", "right", "submit",
+)
+# Label words too common to name one field, e.g. "number" in "Mobile number" and "NIC number"
+GENERIC_LABEL_WORDS = ("number", "details", "detail", "first", "second", "full", "line", "date", "place", "name", "other")
+MIN_LABEL_WORD = 5
+# Words around a field name that hold no value, e.g. "please change my district"
+EDIT_FILLERS = CANCEL_FILLERS + EDIT_PHRASES + ("a", "an", "of", "for", "is", "be", "should", "need", "would", "like", "can", "you", "me", "new", "your")
 
 
 # Public functions
@@ -112,6 +123,54 @@ def is_cancel(message):
     return cancel
 
 
+def read_review(message):
+    """"edit" when the citizen wants a change, "confirm" for a short clear confirmation, else None."""
+
+    text = normalise(message)
+    if not text:
+        return None
+
+    # Any edit word asks for a change, however long the message
+    if has_phrase(text, EDIT_PHRASES):
+        return "edit"
+
+    # A confirmation is short and has no negation or doubt
+    if len(text.split()) > MAX_CHOICE_WORDS or has_phrase(text, NEGATIONS) or has_phrase(text, UNCERTAIN):
+        return None
+
+    if has_phrase(text, CONFIRM_PHRASES):
+        return "confirm"
+
+    return None
+
+
+def fields_named(message, fields):
+    """The fields whose label the message names, in form order, e.g. "change my district" names District."""
+
+    text = normalise(message)
+    named = []
+    for field in fields:
+        if names_label(text, field.label):
+            named.append(field)
+
+    return named
+
+
+def only_names(message, fields):
+    """True when the message holds field names and filler words only, so it carries no new value."""
+
+    # Remove every label word and filler; anything left could be a value
+    words = set()
+    for field in fields:
+        words.update(normalise(field.label).split())
+
+    for word in normalise(message).split():
+        if word not in words and word not in EDIT_FILLERS:
+            return False
+
+    return True
+
+
 def is_upload_done(message):
     """True when the message is the web app's notice that a chat upload was confirmed."""
 
@@ -150,6 +209,20 @@ def remove_phrases(text, phrases):
     cleaned = " ".join(padded.split())
 
     return cleaned
+
+
+def names_label(text, label):
+
+    # The whole label, or one of its distinctive words, as a whole word
+    key = normalise(label)
+    if key and has_phrase(text, (key,)):
+        return True
+
+    for word in key.split():
+        if len(word) >= MIN_LABEL_WORD and word not in GENERIC_LABEL_WORDS and has_phrase(text, (word,)):
+            return True
+
+    return False
 
 
 def is_question(text):

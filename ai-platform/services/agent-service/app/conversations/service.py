@@ -5,6 +5,7 @@ serve and delete history.
 import logging
 
 from app.context.models import load_context
+from app.conversations.application import record_flow
 from app.conversations.models import (
     START_BUSY,
     ConversationBusyError,
@@ -112,11 +113,12 @@ class ConversationService:
         return metadata
 
     def restore(self, conversation_id):
-        """The answered turns the summary does not cover, as chat messages, and the context saved
-        with the newest one.
+        """The answered turns the summary does not cover, as chat messages, and the context and
+        application flow saved with the newest one.
 
         The context holds the summary and the last turn it covers, so the rebuilt memory is
-        the same as the checkpoint would be and no turn is summarized twice.
+        the same as the checkpoint would be and no turn is summarized twice. The flow brings an
+        application in progress back after a failed turn, at the step of the last answered turn.
         """
 
         context = self.store.latest_context(conversation_id)
@@ -129,6 +131,11 @@ class ConversationService:
             "messages": turns_to_messages(turns),
             "context": context,
         }
+
+        # The application in progress, if any; the Application Agent checks it before use
+        flow = record_flow(self.store.latest_application(conversation_id))
+        if flow is not None:
+            state["application"] = flow
 
         return state
 
@@ -146,9 +153,9 @@ class ConversationService:
 
         return grouped
 
-    def complete(self, started, answer, context=None, citation_bundle=None):
-        """Save the answer and its context. On failure the run's checkpoint is deleted, so memory
-        is never ahead of PostgreSQL.
+    def complete(self, started, answer, context=None, citation_bundle=None, application=None):
+        """Save the answer, its context and the Application Agent's part. On failure the run's
+        checkpoint is deleted, so memory is never ahead of PostgreSQL.
         """
 
         try:
@@ -156,19 +163,19 @@ class ConversationService:
             # The summary is saved with the answer in one transaction, so it only advances when the
             # answer is saved
 
-            if citation_bundle is None:
-                self.store.complete_turn(
-                    started.conversation_id, started.turn_id, answer, context, started.attempt
-                )
-            else:
-                self.store.complete_turn(
-                    started.conversation_id,
-                    started.turn_id,
-                    answer,
-                    context,
-                    started.attempt,
-                    citation_bundle=citation_bundle,
-                )
+            extra = {}
+            if citation_bundle is not None:
+                extra["citation_bundle"] = citation_bundle
+            if application is not None:
+                extra["application"] = application
+            self.store.complete_turn(
+                started.conversation_id,
+                started.turn_id,
+                answer,
+                context,
+                started.attempt,
+                **extra,
+            )
 
         except Exception:
 

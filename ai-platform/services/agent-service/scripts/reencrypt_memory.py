@@ -90,7 +90,7 @@ def main():
 
 def reseal_turns(connection, ring):
 
-    # Turns where the question, the answer or the context still starts with another key ID
+    # Turns where the question, answer, context, citations or application part still starts with another key ID
 
     total = 0
     while True:
@@ -98,13 +98,21 @@ def reseal_turns(connection, ring):
             (
                 "SELECT turn_id::text AS turn_id, conversation_id::text AS conversation_id, "
                 "question_ciphertext, answer_ciphertext, context_ciphertext, "
-                "citations_ciphertext FROM conversation_turns WHERE "
+                "citations_ciphertext, application_ciphertext FROM conversation_turns WHERE "
                 "get_byte(question_ciphertext, 0) <> %s OR (answer_ciphertext IS NOT NULL AND "
                 "get_byte(answer_ciphertext, 0) <> %s) OR (context_ciphertext IS NOT NULL AND "
                 "get_byte(context_ciphertext, 0) <> %s) OR (citations_ciphertext IS NOT NULL AND "
-                "get_byte(citations_ciphertext, 0) <> %s) LIMIT %s"
+                "get_byte(citations_ciphertext, 0) <> %s) OR (application_ciphertext IS NOT NULL AND "
+                "get_byte(application_ciphertext, 0) <> %s) LIMIT %s"
             ),
-            (ring.current_id, ring.current_id, ring.current_id, ring.current_id, BATCH_SIZE),
+            (
+                ring.current_id,
+                ring.current_id,
+                ring.current_id,
+                ring.current_id,
+                ring.current_id,
+                BATCH_SIZE,
+            ),
         ).fetchall()
         if not rows:
             return total
@@ -130,13 +138,19 @@ def reseal_turns(connection, ring):
                 row["citations_ciphertext"],
                 field_aad(row["conversation_id"], row["turn_id"], "citations"),
             )
+            application = reseal(
+                ring,
+                row["application_ciphertext"],
+                field_aad(row["conversation_id"], row["turn_id"], "application"),
+            )
 
             connection.execute(
                 (
                     "UPDATE conversation_turns SET question_ciphertext = %s, answer_ciphertext = "
-                    "%s, context_ciphertext = %s, citations_ciphertext = %s WHERE turn_id = %s"
+                    "%s, context_ciphertext = %s, citations_ciphertext = %s, "
+                    "application_ciphertext = %s WHERE turn_id = %s"
                 ),
-                (question, answer, context, citations, row["turn_id"]),
+                (question, answer, context, citations, application, row["turn_id"]),
             )
 
         total += len(rows)
@@ -207,11 +221,12 @@ def count_old(connection, current_id):
             "SELECT (SELECT count(*) FROM conversation_turns WHERE get_byte(question_ciphertext, "
             "0) <> %s OR (answer_ciphertext IS NOT NULL AND get_byte(answer_ciphertext, 0) <> "
             "%s) OR (context_ciphertext IS NOT NULL AND get_byte(context_ciphertext, 0) <> %s) "
-            "OR (citations_ciphertext IS NOT NULL AND get_byte(citations_ciphertext, 0) <> %s)) "
+            "OR (citations_ciphertext IS NOT NULL AND get_byte(citations_ciphertext, 0) <> %s) "
+            "OR (application_ciphertext IS NOT NULL AND get_byte(application_ciphertext, 0) <> %s)) "
             "+ (SELECT count(*) FROM conversations WHERE title_ciphertext IS NOT NULL AND "
             "get_byte(title_ciphertext, 0) <> %s) AS left"
         ),
-        (current_id, current_id, current_id, current_id, current_id),
+        (current_id, current_id, current_id, current_id, current_id, current_id),
     ).fetchone()
 
     return row["left"]

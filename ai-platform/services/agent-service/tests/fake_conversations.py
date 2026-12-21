@@ -97,6 +97,7 @@ class FakeConversationStore:
                 turn_id=target.turn_id,
                 replayed_answer=target.answer,
                 replayed_citations=target.citation_bundle,
+                replayed_application=target.application,
             )
 
         else:
@@ -116,7 +117,14 @@ class FakeConversationStore:
         return started
 
     def complete_turn(
-        self, conversation_id, turn_id, answer, context=None, attempt=1, citation_bundle=None
+        self,
+        conversation_id,
+        turn_id,
+        answer,
+        context=None,
+        attempt=1,
+        citation_bundle=None,
+        application=None,
     ):
 
         self.maybe_fail("complete_turn")
@@ -134,6 +142,7 @@ class FakeConversationStore:
             status=COMPLETED,
             answer=answer,
             context=context or None,
+            application=application or None,
             answered_at=self.now,
             updated_at=self.now,
         )
@@ -155,6 +164,16 @@ class FakeConversationStore:
                 context = row.get("context")
 
         return context
+
+    def latest_application(self, conversation_id):
+
+        self.maybe_fail("latest_application")
+        application = None
+        for row in self.turn_rows:
+            if row["conversation_id"] == conversation_id and row["status"] == COMPLETED:
+                application = row.get("application")
+
+        return application
 
     def recent_turns(self, conversation_id, limit, after_turn_id=None):
 
@@ -320,6 +339,7 @@ class FakeConversationStore:
             answer=row["answer"],
             answer_age_seconds=age,
             citation_bundle=row.get("citation_bundle"),
+            application=row.get("application") if row["answer"] is not None else None,
         )
 
         return found
@@ -375,6 +395,7 @@ class FakeConversationStore:
                         created_at=row["created_at"],
                         answered_at=row["answered_at"],
                         citation_bundle=row.get("citation_bundle"),
+                        application=row.get("application"),
                     )
                 )
 

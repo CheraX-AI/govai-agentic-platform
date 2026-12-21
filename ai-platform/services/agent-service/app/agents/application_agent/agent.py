@@ -3,7 +3,23 @@
 import logging
 
 from app.agents.application_agent.answers import check_value, read_answer
-from app.agents.application_agent.choices import is_cancel, is_upload_done, read_choice, read_consent
+from app.agents.application_agent.choices import (
+    fields_named,
+    is_cancel,
+    is_upload_done,
+    only_names,
+    read_choice,
+    read_consent,
+    read_review,
+)
+from app.agents.application_agent.flows import (
+    changed_flow,
+    draft_card_of,
+    labels_of,
+    new_flow,
+    review_flow,
+    stage_flow,
+)
 from app.agents.application_agent.mapping import (
     draft_values,
     map_form,
@@ -17,15 +33,25 @@ from app.agents.application_agent.prompts import ModelReplyError
 from app.agents.application_agent.replies import (
     CANCELLED_REPLY,
     CHOICE_AGAIN_REPLY,
+    CHOICE_OPTIONS,
     CONSENT_AGAIN_REPLY,
+    CONSENT_OPTIONS,
     NO_SUCH_SERVICE_REPLY,
+    REVIEW_OPTIONS,
+    UPLOAD_OPTIONS,
     UPLOAD_SAVED_REPLY,
+    WHICH_DETAIL_REPLY,
     ask_fields_reply,
     choice_reply,
+    confirmed_reply,
     consent_needed_reply,
     consent_reply,
+    detail_options,
     draft_ready_reply,
     draft_saved_reply,
+    locked_detail_reply,
+    new_value_reply,
+    review_again_reply,
     profile_review_reply,
     retry_fields_reply,
     upload_pending_reply,
@@ -111,7 +137,7 @@ class ApplicationAgent:
         return turn
 
     def continue_flow(self, message, flow, tools, deadline, request_id):
-        """Run the turn for the flow's stage: consent, choice, upload or fields."""
+        """Run the turn for the flow's stage: consent, choice, upload, fields or review."""
 
         # A cancel word ends the application at any stage; nothing was submitted
         if is_cancel(message):
@@ -122,7 +148,7 @@ class ApplicationAgent:
         if flow.stage == "consent":
             consent = read_consent(message)
             if consent is None:
-                turn = self.finish(request_id, "consent", CONSENT_AGAIN_REPLY, flow=flow)
+                turn = self.finish(request_id, "consent", CONSENT_AGAIN_REPLY, flow=flow, options=CONSENT_OPTIONS)
                 return turn
 
             updated = changed_flow(flow, consent=consent, manual=not consent)
@@ -133,7 +159,7 @@ class ApplicationAgent:
         if flow.stage == "choice":
             choice = read_choice(message)
             if choice is None:
-                turn = self.finish(request_id, "choice", CHOICE_AGAIN_REPLY, flow=flow)
+                turn = self.finish(request_id, "choice", CHOICE_AGAIN_REPLY, flow=flow, options=CHOICE_OPTIONS)
                 return turn
             if choice == "upload":
                 turn = self.upload_steps(flow, tools, deadline, request_id)
@@ -149,6 +175,11 @@ class ApplicationAgent:
             if read_choice(message) == "type":
                 updated = changed_flow(flow, manual=True)
             turn = self.fill_form(flow.form_id, None, updated, tools, deadline, request_id)
+            return turn
+
+        # Review: the citizen confirms the filled draft, changes a detail, or is asked again
+        if flow.stage == "review":
+            turn = self.review(message, flow, tools, deadline, request_id)
             return turn
 
         # The web app's upload notice is not an answer; the pending fields are asked again
@@ -167,7 +198,7 @@ class ApplicationAgent:
         # The form gives the title for the question and the version for the flow
         form = call_tool(deadline, "application_form", tools.get_application_form, (form_id,), request_id)
         new = ApplicationFlow(form_id=form.form_id, form_version=form.version, stage="consent")
-        turn = self.finish(request_id, "consent", consent_reply(form.title), form=form, flow=new)
+        turn = self.finish(request_id, "consent", consent_reply(form.title), form=form, flow=new, options=CONSENT_OPTIONS)
 
         return turn
 
@@ -185,12 +216,15 @@ class ApplicationAgent:
             return turn
 
         new = stage_flow(form, flow, "upload")
-        turn = self.finish(request_id, "upload_wait", upload_steps_reply(form.title, missing), form=form, flow=new)
+        turn = self.finish(request_id, "upload_wait", upload_steps_reply(form.title, missing), form=form, flow=new, options=UPLOAD_OPTIONS)
 
         return turn
 
-    def fill_form(self, form_id, message, flow, tools, deadline, request_id):
-        """Fill the form from allowed saved details, read the pending answer, save the draft, and ask for what is missing."""
+    def fill_form(self, form_id, message, flow, tools, deadline, request_id, edits=None):
+        """Fill the form from allowed saved details, read the pending answer, save the draft, and ask for what is missing.
+
+        edits are new values the citizen gave in the review stage; they replace the saved ones.
+        """
 
         # The current form and what it requires
         form = call_tool(deadline, "application_form", tools.get_application_form, (form_id,), request_id)
@@ -218,11 +252,11 @@ class ApplicationAgent:
         if mapping.missing_profile:
             if not flow.consent:
                 new = changed_flow(stage_flow(form, flow, "consent"), consent=None, manual=False)
-                turn = self.finish(request_id, "consent", consent_needed_reply(form.title), form=form, flow=new)
+                turn = self.finish(request_id, "consent", consent_needed_reply(form.title), form=form, flow=new, options=CONSENT_OPTIONS)
                 return turn
             if missing:
                 new = stage_flow(form, flow, "upload")
-                turn = self.finish(request_id, "upload_wait", upload_steps_reply(form.title, missing), form=form, flow=new)
+                turn = self.finish(request_id, "upload_wait", upload_steps_reply(form.title, missing), form=form, flow=new, options=UPLOAD_OPTIONS)
                 return turn
 
             turn = self.finish(request_id, "profile_review", profile_review_reply(form.title), form=form)
@@ -233,11 +267,11 @@ class ApplicationAgent:
         if offer and missing and mapping.missing_input:
             if flow.stage == "upload":
                 new = stage_flow(form, flow, "upload")
-                turn = self.finish(request_id, "upload_wait", upload_pending_reply(missing), form=form, flow=new)
+                turn = self.finish(request_id, "upload_wait", upload_pending_reply(missing), form=form, flow=new, options=UPLOAD_OPTIONS)
                 return turn
 
             new = stage_flow(form, flow, "choice")
-            turn = self.finish(request_id, "choice", choice_reply(missing), form=form, flow=new)
+            turn = self.finish(request_id, "choice", choice_reply(missing), form=form, flow=new, options=CHOICE_OPTIONS)
             return turn
 
         # Values the citizen typed in earlier turns come back from the draft
@@ -254,6 +288,10 @@ class ApplicationAgent:
                     raise
                 logger.info("application draft missing", extra={"request_id": request_id, "form_id": form.form_id})
                 draft_id = None
+
+        # Changes from the review stage win over the saved values
+        if edits:
+            input_values.update(edits)
 
         # Read the answer to the pending question
         if flow.stage == "fields" and message is not None:
@@ -287,6 +325,12 @@ class ApplicationAgent:
         )
         # core reuses the citizen's draft for this form when no draft_id is sent, so a retried turn adds no second draft
         result = call_tool(deadline, "application_save", tools.save_application_draft, (draft,), request_id)
+
+        # That reused draft keeps its earlier typed values, so they count as answered and are not asked again
+        if not draft_id:
+            for name, value in self.kept_input(result.draft_id, form, mapping, tools, deadline, request_id).items():
+                input_values.setdefault(name, value)
+            unanswered = unanswered_fields(mapping, input_values)
 
         # The citizen can fix only what the citizen typed; any other error needs a profile review
         retry_names = []
@@ -323,16 +367,108 @@ class ApplicationAgent:
             turn = self.finish(request_id, "asked", reply, form=form, flow=new, draft_id=result.draft_id)
             return turn
 
-        # Nothing is left to ask, so the flow ends
+        # Nothing is left to ask: the citizen checks the filled draft and confirms it or changes a detail
         if result.status in READY_STATUSES:
-            turn = self.finish(request_id, "draft_ready", draft_ready_reply(form.title), form=form, draft_id=result.draft_id)
+            new = review_flow(form, result.draft_id, flow)
+            reply = draft_ready_reply(form.title)
+            turn = self.finish(request_id, "draft_ready", reply, form=form, flow=new, draft_id=result.draft_id, options=REVIEW_OPTIONS, card=True)
             return turn
 
-        turn = self.finish(request_id, "draft_saved", draft_saved_reply(form.title), form=form, draft_id=result.draft_id)
+        turn = self.finish(request_id, "draft_saved", draft_saved_reply(form.title), form=form, draft_id=result.draft_id, card=True)
+
+        return turn
+
+    def review(self, message, flow, tools, deadline, request_id):
+        """Confirm the filled draft, change details the citizen typed, or ask again."""
+
+        # A clear confirmation needs no form or model call
+        decision = read_review(message)
+        if decision == "confirm":
+            turn = self.confirm(flow, tools, deadline, request_id)
+            return turn
+
+        # The form, and the details the citizen may change here: the ones asked in chat
+        form = call_tool(deadline, "application_form", tools.get_application_form, (flow.form_id,), request_id)
+        profile = CitizenProfile()
+        if flow.consent:
+            profile = call_tool(deadline, "application_profile", tools.get_citizen_profile, (), request_id)
+        editable = map_form(form, profile).missing_input
+        editable_names = []
+        for field in editable:
+            editable_names.append(field.name)
+
+        # Details the message names by label; confirmed document details can only change in the Wallet
+        chosen = []
+        locked = []
+        for field in fields_named(message, form.fields):
+            if field.name in editable_names:
+                chosen.append(field)
+            else:
+                locked.append(field)
+
+        # A named detail with its new value is saved at once; without a value it is asked for
+        if chosen:
+            answers = {}
+            if not only_names(message, form.fields):
+                answers = self.read_pending(message, chosen, deadline, request_id)
+            if answers:
+                turn = self.fill_form(flow.form_id, None, flow, tools, deadline, request_id, edits=answers)
+                return turn
+
+            new = new_flow(form, flow.draft_id, chosen, flow)
+            turn = self.finish(request_id, "edit_value", new_value_reply(labels_of(chosen)), form=form, flow=new)
+            return turn
+
+        if locked:
+            reply = locked_detail_reply(labels_of(locked))
+            turn = self.finish(request_id, "locked_detail", reply, form=form, flow=flow, options=REVIEW_OPTIONS)
+            return turn
+
+        # An edit without a detail: offer the details that can change
+        if decision == "edit":
+            options = detail_options(labels_of(editable))
+            turn = self.finish(request_id, "which_detail", WHICH_DETAIL_REPLY, form=form, flow=flow, options=options)
+            return turn
+
+        # Anything else, e.g. "show me again": the draft is shown again with the same choices
+        reply = review_again_reply(form.title)
+        turn = self.finish(request_id, "review", reply, form=form, flow=flow, draft_id=flow.draft_id, options=REVIEW_OPTIONS, card=True)
+
+        return turn
+
+    def confirm(self, flow, tools, deadline, request_id):
+        """Record the citizen's confirmation of the ready draft; nothing is submitted."""
+
+        form = call_tool(deadline, "application_form", tools.get_application_form, (flow.form_id,), request_id)
+        try:
+            result = call_tool(deadline, "application_review", tools.review_application_draft, (flow.draft_id,), request_id)
+
+        except ToolRejectedError:
+            # The draft changed or is no longer complete; the citizen sees its current state again
+            logger.info("application review refused", extra={"request_id": request_id, "form_id": form.form_id})
+            turn = self.fill_form(flow.form_id, None, flow, tools, deadline, request_id)
+            return turn
+
+        turn = self.finish(request_id, "confirmed", confirmed_reply(form.title), form=form, draft_id=result.draft_id, card=True)
 
         return turn
 
     # Helper methods
+
+    def kept_input(self, draft_id, form, mapping, tools, deadline, request_id):
+        """The typed values core kept in a draft it reused for this form; none when the draft is gone."""
+
+        try:
+            draft = call_tool(deadline, "application_draft", tools.get_application_draft, (draft_id,), request_id)
+
+        except ToolRejectedError as error:
+            if getattr(error, "code", None) != "draft_not_found":
+                raise
+            return {}
+
+        values = saved_input(draft, form, mapping, check_value)
+
+        return values
 
     def choose_service(self, message, services, deadline, request_id):
 
@@ -386,9 +522,11 @@ class ApplicationAgent:
 
         return service
 
-    def finish(self, request_id, outcome, reply, form=None, flow=None, draft_id=None):
+    def finish(self, request_id, outcome, reply, form=None, flow=None, draft_id=None, options=(), card=False):
 
-        turn = ApplicationTurn(reply=reply, outcome=outcome, flow=flow, draft_id=draft_id)
+        # The card carries the draft ID, form title and labels only; the web app loads the values
+        draft_card = draft_card_of(form, draft_id) if card else None
+        turn = ApplicationTurn(reply=reply, outcome=outcome, flow=flow, draft_id=draft_id, options=list(options), card=draft_card)
 
         # Fixed values and counts only; never the message, values, labels, titles or the reply
         logger.info(
@@ -449,57 +587,3 @@ def find_service(services, service_id):
             return service
 
     raise ToolUnavailableError("Chosen service is not listed")
-
-
-def new_flow(form, draft_id, fields, flow):
-
-    # The fields stage keeps the citizen's consent and choice
-    names = []
-    for field in fields:
-        names.append(field.name)
-
-    new = ApplicationFlow(
-        form_id=form.form_id,
-        form_version=form.version,
-        draft_id=draft_id,
-        stage="fields",
-        consent=flow.consent,
-        manual=flow.manual,
-        pending_fields=names,
-    )
-
-    return new
-
-
-def stage_flow(form, flow, stage):
-
-    # A waiting stage has no pending fields; the current form version and the draft are kept
-    new = ApplicationFlow(
-        form_id=form.form_id,
-        form_version=form.version,
-        draft_id=flow.draft_id,
-        stage=stage,
-        consent=flow.consent,
-        manual=flow.manual,
-    )
-
-    return new
-
-
-def changed_flow(flow, **changes):
-
-    # Validate again, so a change can never break the stage rules
-    data = flow.model_dump()
-    data.update(changes)
-    new = ApplicationFlow.model_validate(data)
-
-    return new
-
-
-def labels_of(fields):
-
-    labels = []
-    for field in fields:
-        labels.append(field.label)
-
-    return labels

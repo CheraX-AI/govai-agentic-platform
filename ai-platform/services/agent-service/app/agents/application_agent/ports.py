@@ -48,3 +48,7 @@ class ApplicationTools(Protocol):
     def get_application_draft(self, draft_id, request_id=None, time_left=None):
         """Get the saved ApplicationDraft. Raises ToolUnavailableError or ToolRejectedError."""
         ...
+
+    def review_application_draft(self, draft_id, request_id=None, time_left=None):
+        """Record the citizen's confirmation of a ready draft and return the DraftResult. Raises ToolUnavailableError or ToolRejectedError."""
+        ...

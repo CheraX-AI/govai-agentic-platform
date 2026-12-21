@@ -100,10 +100,12 @@ class FakeTools:
         self.saved.append(draft)
 
         # Canned results in turn, then an incomplete draft
+        result = DraftResult(draft_id="d1", status="incomplete")
         if self.save_results:
-            return self.save_results.pop(0)
+            result = self.save_results.pop(0)
+        self.keep_draft(draft, result)
 
-        return DraftResult(draft_id="d1", status="incomplete")
+        return result
 
     def get_application_draft(self, draft_id, request_id=None, time_left=None):
 
@@ -114,7 +116,31 @@ class FakeTools:
 
         return self.drafts[draft_id]
 
+    def review_application_draft(self, draft_id, request_id=None, time_left=None):
+
+        self.record("review_application_draft", (draft_id,), request_id, time_left)
+
+        return DraftResult(draft_id=draft_id, status="reviewed")
+
     # Test controls
+
+    def keep_draft(self, draft, result):
+        """Store the saved draft like core: one found by its form keeps the typed values the save does not send."""
+
+        values = dict(draft.field_values)
+        earlier = self.drafts.get(result.draft_id)
+        if not draft.draft_id and earlier is not None and earlier.form_id == draft.form_id:
+            for name, value in earlier.field_values.items():
+                if name not in values and value.source == "citizen_input":
+                    values[name] = value
+
+        self.drafts[result.draft_id] = ApplicationDraft(
+            draft_id=result.draft_id,
+            form_id=draft.form_id,
+            form_version=draft.form_version,
+            status=result.status,
+            field_values=values,
+        )
 
     def called(self, name):
         """The recorded calls of one method."""

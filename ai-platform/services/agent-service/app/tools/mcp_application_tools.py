@@ -37,6 +37,7 @@ TOOL_NAMES = (
     "get_citizen_documents",
     "save_application_draft",
     "get_application_draft",
+    "review_application_draft",
 )
 TICKET_HEADER = "X-GovAI-Citizen-Ticket"
 REQUEST_ID_HEADER = "X-Request-ID"
@@ -272,6 +273,14 @@ class McpApplicationTools:
         draft = to_draft(data)
 
         return draft
+
+    def review_application_draft(self, draft_id, request_id=None, time_left=None):
+
+        # Core moves only a ready draft to reviewed; nothing is submitted
+        data = self.factory.call(self.ticket, "review_application_draft", {"draft_id": draft_id}, request_id, time_left)
+        result = to_draft_result(data)
+
+        return result
 
 
 # Helper functions

@@ -46,6 +46,10 @@ class LastTurn(BaseModel):
     answer_age_seconds: float | None = None
     citation_bundle: CitationBundle | None = None
 
+    # The Application Agent's part of the answer (see app/conversations/application.py)
+
+    application: dict | None = None
+
 
 class StartedTurn(BaseModel):
     """The outcome of starting a turn: a pending turn to answer, a stored answer, or busy."""
@@ -58,6 +62,7 @@ class StartedTurn(BaseModel):
     created: bool = False
     replayed_answer: str | None = None
     replayed_citations: CitationBundle | None = None
+    replayed_application: dict | None = None
 
     # Raised each time a failed turn is reopened; only this attempt may save or fail the turn
 
@@ -83,6 +88,10 @@ class Turn(BaseModel):
     created_at: datetime
     answered_at: datetime | None = None
     citation_bundle: CitationBundle | None = None
+
+    # The Application Agent's part, so history shows the draft card and choices again
+
+    application: dict | None = None
 
 
 class ConversationSummary(BaseModel):

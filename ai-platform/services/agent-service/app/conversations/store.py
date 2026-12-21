@@ -37,7 +37,7 @@ UNAVAILABLE_MESSAGE = (
 
 TURN_COLUMNS = (
     "seq, turn_id::text AS turn_id, question_ciphertext, answer_ciphertext, "
-    "citations_ciphertext, created_at, answered_at"
+    "citations_ciphertext, application_ciphertext, created_at, answered_at"
 )
 
 
@@ -121,8 +121,9 @@ class ConversationStore:
         context=None,
         attempt=1,
         citation_bundle=None,
+        application=None,
     ):
-        """Save the answer and the conversation context after it.
+        """Save the answer, the conversation context after it and the Application Agent's part.
 
         Only the attempt that is still pending may save, so a stale run never
         overwrites a newer one. Raises MemoryUnavailableError otherwise.
@@ -150,19 +151,27 @@ class ConversationStore:
                 field_aad(conversation_id, turn_id, "context"),
             )
 
+        sealed_application = None
+        if application:
+            sealed_application = self.ring.seal_text(
+                json.dumps(application, ensure_ascii=False),
+                field_aad(conversation_id, turn_id, "application"),
+            )
+
         try:
             with self.pool.connection() as connection, connection.transaction():
                 updated = connection.execute(
                     (
                         "UPDATE conversation_turns SET status = 'completed', answer_ciphertext = "
-                        "%s, context_ciphertext = %s, citations_ciphertext = %s, answered_at = "
-                        "clock_timestamp() WHERE turn_id = %s AND conversation_id = %s AND "
-                        "status = 'pending' AND attempt = %s"
+                        "%s, context_ciphertext = %s, citations_ciphertext = %s, "
+                        "application_ciphertext = %s, answered_at = clock_timestamp() WHERE "
+                        "turn_id = %s AND conversation_id = %s AND status = 'pending' AND attempt = %s"
                     ),
                     (
                         sealed,
                         sealed_context,
                         sealed_citations,
+                        sealed_application,
                         turn_id,
                         conversation_id,
                         attempt,
@@ -243,6 +252,25 @@ class ConversationStore:
         context = json.loads(text)
 
         return context
+
+    def latest_application(self, conversation_id):
+        """The Application Agent's part of the newest completed turn, as a dict; None when there is
+        none or it is unreadable.
+        """
+
+        rows = self.fetch(
+            "SELECT turn_id::text AS turn_id, application_ciphertext FROM conversation_turns "
+            "WHERE conversation_id = %s AND status = 'completed' ORDER BY seq DESC LIMIT 1",
+            (conversation_id,),
+        )
+        if not rows:
+            return None
+
+        application = self.open_application(
+            rows[0]["application_ciphertext"], conversation_id, rows[0]["turn_id"]
+        )
+
+        return application
 
     def turns(self, subject, conversation_id, before, limit):
         """A page of answered turns, oldest first, and the seq to pass as before for the next
@@ -407,7 +435,8 @@ class ConversationStore:
         row = connection.execute(
             (
                 "SELECT turn_id::text AS turn_id, status, question_ciphertext, "
-                "answer_ciphertext, citations_ciphertext, extract(epoch FROM clock_timestamp() - "
+                "answer_ciphertext, citations_ciphertext, application_ciphertext, "
+                "extract(epoch FROM clock_timestamp() - "
                 "answered_at)::float AS answer_age_seconds FROM conversation_turns WHERE "
                 "conversation_id = %s AND (%s::uuid IS NULL OR client_message_id = %s::uuid) "
                 "ORDER BY seq DESC LIMIT 1"
@@ -437,6 +466,11 @@ class ConversationStore:
             answer_age_seconds=row["answer_age_seconds"],
             citation_bundle=self.open_citations(
                 row.get("citations_ciphertext"), conversation_id, turn_id, answer
+            )
+            if answer is not None
+            else None,
+            application=self.open_application(
+                row.get("application_ciphertext"), conversation_id, turn_id
             )
             if answer is not None
             else None,
@@ -541,6 +575,7 @@ class ConversationStore:
                 turn_id=target.turn_id,
                 replayed_answer=target.answer,
                 replayed_citations=target.citation_bundle,
+                replayed_application=target.application,
             )
 
         else:
@@ -613,6 +648,9 @@ class ConversationStore:
                             row["turn_id"],
                             answer,
                         ),
+                        application=self.open_application(
+                            row.get("application_ciphertext"), conversation_id, row["turn_id"]
+                        ),
                         created_at=row["created_at"],
                         answered_at=row["answered_at"],
                     )
@@ -640,6 +678,24 @@ class ConversationStore:
         except (MemoryDataError, ValueError, TypeError, UnicodeError):
             logger.warning("saved citation metadata unreadable, left out")
             return None
+
+    def open_application(self, sealed, conversation_id, turn_id):
+
+        # Only the card, choices or flow are lost when unreadable; the answer is still shown
+
+        text = self.open_or_none(sealed, field_aad(conversation_id, turn_id, "application"))
+        if text is None:
+            return None
+
+        try:
+            application = json.loads(text)
+        except ValueError:
+            logger.warning("saved application part unreadable, left out")
+            return None
+
+        application = application if isinstance(application, dict) else None
+
+        return application
 
     def open_or_none(self, sealed, aad):
 
@@ -705,6 +761,6 @@ def check_tables(pool):
         # Columns added by newer versions of memory_tables.sql; without them setup must be run again
 
         connection.execute(
-            "SELECT context_ciphertext, citations_ciphertext, attempt, client_message_id "
-            "FROM conversation_turns LIMIT 1"
+            "SELECT context_ciphertext, citations_ciphertext, application_ciphertext, attempt, "
+            "client_message_id FROM conversation_turns LIMIT 1"
         )

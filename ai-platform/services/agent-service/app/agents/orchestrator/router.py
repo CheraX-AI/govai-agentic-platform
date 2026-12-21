@@ -33,6 +33,7 @@ STAGE_WAITING = {
     "consent": "yes or no to using saved details",
     "choice": "upload or type",
     "upload": "done after uploading and confirming a document",
+    "review": "confirm the filled application, a detail to change, or cancel",
 }
 
 

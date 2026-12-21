@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from app.agents.knowledge_agent.blocks_builder import build_blocks
+from app.conversations.application import record_layout
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,13 @@ MAX_URL_LENGTH = 2048
 MIN_CLARIFY_OPTIONS = 2
 MAX_CLARIFY_OPTIONS = 6
 MAX_FOLLOW_UPS = 4
+
+# An application draft card: a lowercase UUID and form field names, as core-service writes them
+DRAFT_ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+FIELD_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
+
+# The question above an Application Agent reply's choices; the reply text already asks it in full
+CHOICE_QUESTION = "Choose an option"
 
 # core-service rejects a reply over 64 KiB, measured as Go encodes it
 MAX_REPLY_BYTES = 64 * 1024
@@ -208,6 +216,21 @@ class NoticeBlock(StrictBlockModel):
     text: BlockText
 
 
+class DraftField(StrictBlockModel):
+
+    name: Annotated[StrictStr, Field(pattern=FIELD_NAME_PATTERN)]
+    label: BlockLabel
+
+
+class ApplicationDraftBlock(StrictBlockModel):
+    """A saved draft the web app shows as a card; it holds labels only, and the values are loaded by the draft ID."""
+
+    type: Literal["application_draft"]
+    draft_id: Annotated[StrictStr, Field(pattern=DRAFT_ID_PATTERN)]
+    title: BlockLabel
+    fields: list[DraftField] = Field(min_length=1, max_length=MAX_BLOCK_ITEMS)
+
+
 class FollowUpQuestionsBlock(StrictBlockModel):
 
     type: Literal["follow_up_questions"]
@@ -223,7 +246,8 @@ Block = Annotated[
     | FeesBlock
     | ClarificationBlock
     | NoticeBlock
-    | FollowUpQuestionsBlock,
+    | FollowUpQuestionsBlock
+    | ApplicationDraftBlock,
     Field(discriminator="type"),
 ]
 
@@ -249,6 +273,48 @@ def answer_blocks(answer, intent=None, failure=None):
         # The answer is still complete; only the layout is dropped. Never log the text
         logger.warning("answer blocks dropped", extra={"errors": len(error.errors())})
         return None
+
+    return blocks
+
+
+def application_blocks(answer, options=None, card=None):
+    """Blocks for an Application Agent reply: its text, the draft card and the choices; None when there is nothing to add or a block is invalid."""
+
+    # The web app shows the blocks in place of the answer, so the text comes first
+    candidates = [{"type": "text", "text": answer}]
+    if card:
+        candidates.append({"type": "application_draft", **card})
+    if options and len(options) >= MIN_CLARIFY_OPTIONS:
+        labels = []
+        for option in options[:MAX_CLARIFY_OPTIONS]:
+            labels.append({"label": option})
+        candidates.append({"type": "clarification", "question": CHOICE_QUESTION, "options": labels})
+
+    # Only the text: the plain answer is enough
+    if len(candidates) == 1:
+        return None
+
+    try:
+        blocks = BLOCKS_ADAPTER.validate_python(candidates)
+
+    except ValidationError as error:
+        # The answer is still complete; only the card and choices are dropped. Never log the text
+        logger.warning("application blocks dropped", extra={"errors": len(error.errors())})
+        return None
+
+    return blocks
+
+
+def saved_blocks(answer, application=None):
+    """Blocks for a saved answer: its saved choices and draft card when it has them, else built from its text."""
+
+    # The application part was saved with the answer; a turn without one is laid out from its text
+    options, card = record_layout(application)
+    if options or card:
+        blocks = application_blocks(answer, options, card)
+        return blocks
+
+    blocks = answer_blocks(answer)
 
     return blocks
 

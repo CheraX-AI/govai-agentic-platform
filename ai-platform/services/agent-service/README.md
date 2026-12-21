@@ -606,7 +606,7 @@ Remove-Item Env:AGENT_MEMORY_OWNER_DATABASE_URL
 `scripts/memory_tables.sql`; it is safe to run again. Run it again after upgrading
 `langgraph-checkpoint-postgres`: the runtime login cannot migrate, so the API does not start
 on an older checkpoint schema. Also run it again after upgrading agent-service when
-`memory_tables.sql` changed (for example the `context_ciphertext`, `attempt` and `client_message_id` columns): the API checks for them
+`memory_tables.sql` changed (for example the `context_ciphertext`, `application_ciphertext`, `attempt` and `client_message_id` columns): the API checks for them
 and does not start without them.
 
 ### Rotating the key

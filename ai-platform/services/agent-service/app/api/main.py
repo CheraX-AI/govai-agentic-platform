@@ -13,7 +13,7 @@ from app.agents.application_agent.agent import create_application_agent
 from app.agents.orchestrator.constants import CITIZEN_TICKET_KEY, FAILURE_UNAVAILABLE
 from app.agents.orchestrator.workflow import build_graph, create_agents
 from app.api.auth import read_citizen_ticket, require_citizen
-from app.api.blocks import answer_blocks
+from app.api.blocks import answer_blocks, application_blocks, saved_blocks
 from app.api.config import load_api_settings
 from app.api.conversations import router as conversations_router
 from app.api.extraction import build_extraction
@@ -29,6 +29,7 @@ from app.api.schemas import ChatRequest, ChatResponse, answer_sources, to_chat_r
 from app.api.streaming import STREAM_MEDIA, CancellableStreamingResponse, astream_answer
 from app.context.extractor import create_context_extractor
 from app.context.summarizer import create_summarizer
+from app.conversations.application import application_record
 from app.conversations.citations import make_citation_bundle, saved_sources
 from app.conversations.models import ConversationBusyError, ConversationNotFoundError
 from app.conversations.service import ConversationService
@@ -331,7 +332,9 @@ def answer_in_conversation(state, body, subject, metadata, deadline, ticket=None
 
     if started.replayed_answer is not None:
         answer = safe_saved_answer(started.replayed_answer, body.message)
-        blocks = answer_blocks(answer) if state.settings.structured_blocks else None
+        blocks = None
+        if state.settings.structured_blocks:
+            blocks = saved_blocks(answer, getattr(started, "replayed_application", None))
         reply = to_chat_response(
             answer,
             started.conversation_id,
@@ -373,15 +376,17 @@ def answer_in_conversation(state, body, subject, metadata, deadline, ticket=None
                 bundle = make_citation_bundle(reply.answer, knowledge.get("provenance"))
                 if reply.sources and bundle is None:
                     raise ValueError("Source references require saved provenance")
-                if bundle is None:
-                    conversations.complete(started, reply.answer, result.get("context"))
-                else:
-                    conversations.complete(
-                        started,
-                        reply.answer,
-                        result.get("context"),
-                        citation_bundle=bundle,
-                    )
+
+                # The application flow, choices and card go with the answer, for a restore and for history
+                extra = {}
+                if bundle is not None:
+                    extra["citation_bundle"] = bundle
+                application = application_record(
+                    result.get("application"), result.get("reply_options"), result.get("draft_card")
+                )
+                if application is not None:
+                    extra["application"] = application
+                conversations.complete(started, reply.answer, result.get("context"), **extra)
         except Exception as error:  # noqa: BLE001
             # Public boundary: return only the fixed service error.
 
@@ -409,6 +414,10 @@ def run_in_conversation(state, started, question, metadata, deadline, ticket=Non
         question_message(question, started.turn_id)
     ]
 
+    # The draft card and choices belong to one reply; the checkpoint must not carry them to the next
+    graph_input["reply_options"] = None
+    graph_input["draft_card"] = None
+
     # One thread per conversation; the checkpoint is saved once, when the run ends, tagged with its
     # turn and attempt
 
@@ -427,6 +436,20 @@ def run_in_conversation(state, started, question, metadata, deadline, ticket=Non
     return result
 
 
+def reply_blocks(result, text):
+
+    # An Application Agent turn brings its own card and choices; any other answer is laid out from its text
+    options = result.get("reply_options")
+    card = result.get("draft_card")
+    if options or card:
+        blocks = application_blocks(text, options, card)
+        return blocks
+
+    blocks = answer_blocks(text, result.get("intent"), result.get("failure"))
+
+    return blocks
+
+
 def build_reply(result, conversation_id, request_id, structured=False):
 
     # The RAG or the LLM failed: a status code, so core-service does not show it as an answer
@@ -440,11 +463,7 @@ def build_reply(result, conversation_id, request_id, structured=False):
         # are on
 
         text = checked_output(reply_text(result))
-        blocks = (
-            answer_blocks(text, result.get("intent"), result.get("failure"))
-            if structured and text
-            else None
-        )
+        blocks = reply_blocks(result, text) if structured and text else None
         reply = to_chat_response(
             text, conversation_id, blocks=blocks, sources=answer_sources(result, text)
         )

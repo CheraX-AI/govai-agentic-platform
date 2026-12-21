@@ -45,3 +45,7 @@ class AgentState(MessagesState):
 
     # The application in progress (an ApplicationFlow as a dict): IDs and pending field names, never values; kept between turns
     application: dict | None
+
+    # This turn's choices for the citizen and the draft card (IDs, title and labels, never values); the API resets both every turn
+    reply_options: list[str] | None
+    draft_card: dict | None

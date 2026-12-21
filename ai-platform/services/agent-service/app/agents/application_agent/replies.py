@@ -45,13 +45,52 @@ PROFILE_REVIEW_REPLY = (
 ASK_FIELDS_REPLY = "To prepare your {form} application, please tell me your {fields}."
 RETRY_FIELDS_REPLY = "I couldn't accept your {fields} for the {form} form. Please check and send {pronoun} again."
 DRAFT_READY_REPLY = (
-    "Your {form} application draft is ready. Please open it from your drafts in GovAI to review it. "
-    "Nothing has been submitted."
+    "Your {form} application is filled in. Please check the details below, then confirm it or tell me what to "
+    "change. Nothing has been submitted."
 )
 DRAFT_SAVED_REPLY = (
-    "I saved your {form} application draft. Please open it from your drafts in GovAI to complete and review it. "
+    "I saved your {form} application draft with the details below. Some optional details are still empty. "
     "Nothing has been submitted."
 )
+REVIEW_AGAIN_REPLY = (
+    "Please confirm your {form} application if the details are correct, or tell me which detail to change."
+)
+WHICH_DETAIL_REPLY = "Which detail would you like to change? Choose one below, or type its name."
+NEW_VALUE_REPLY = "Please tell me your new {fields}."
+LOCKED_DETAIL_REPLY = (
+    "Your {fields} {verb} from your confirmed documents or profile, so I can't change {pronoun} here. "
+    "Update {pronoun} in your Wallet or Profile, then ask me again."
+)
+CONFIRMED_REPLY = (
+    "Thank you. You confirmed your {form} application, and it is saved as reviewed. "
+    "Nothing has been submitted to the department."
+)
+
+# Shown when a turn fails; a failed turn is not kept, so the application stays at the step of the last answered turn
+START_FAILED_REPLY = (
+    "I couldn't start your application just now because the online application service is not responding. "
+    "Please try again in a few moments."
+)
+SERVICE_DOWN_REPLY = (
+    "I couldn't reach the online application service just now, so this step was not completed. "
+    "Your application is still where we left it. Please send your last message again in a moment."
+)
+SERVICE_REFUSED_REPLY = (
+    "The online application service did not accept this step, so it was not completed. "
+    "Your application is still where we left it. Please try again, or reply cancel to stop."
+)
+MODEL_DOWN_REPLY = (
+    "I couldn't read your message just now because the assistant is not responding. "
+    "Your application is still where we left it. Please send your last message again in a moment."
+)
+
+# Choices shown above the message box; each label must be read by choices.py as the matching answer
+CONSENT_OPTIONS = ("Yes", "No")
+CHOICE_OPTIONS = ("Upload document", "Type the details")
+UPLOAD_OPTIONS = ("I have uploaded it", "Type the details")
+REVIEW_OPTIONS = ("Confirm application", "Edit a detail", "Cancel application")
+MIN_DETAIL_OPTIONS = 2
+MAX_DETAIL_OPTIONS = 6
 MAX_LISTED_SERVICES = 6
 
 
@@ -131,6 +170,47 @@ def retry_fields_reply(form_title, labels):
     reply = RETRY_FIELDS_REPLY.format(form=form_title, fields=join_labels(labels), pronoun=pronoun)
 
     return reply
+
+
+def review_again_reply(form_title):
+
+    reply = REVIEW_AGAIN_REPLY.format(form=form_title)
+
+    return reply
+
+
+def new_value_reply(labels):
+
+    reply = NEW_VALUE_REPLY.format(fields=join_labels(labels))
+
+    return reply
+
+
+def locked_detail_reply(labels):
+
+    one = len(labels) == 1
+    reply = LOCKED_DETAIL_REPLY.format(fields=join_labels(labels), verb="comes" if one else "come", pronoun="it" if one else "them")
+
+    return reply
+
+
+def confirmed_reply(form_title):
+
+    reply = CONFIRMED_REPLY.format(form=form_title)
+
+    return reply
+
+
+def detail_options(labels):
+    """Up to six details the citizen may change, as choices; any other detail can still be typed by name."""
+
+    # One detail is not a choice
+    if len(labels) < MIN_DETAIL_OPTIONS:
+        return ()
+
+    options = tuple(labels[:MAX_DETAIL_OPTIONS])
+
+    return options
 
 
 def draft_ready_reply(form_title):

@@ -74,6 +74,8 @@ SAFETY_RESTRICTION_REPLY = (
 
 FAILURE_INVALID_QUESTION = "invalid_question"
 FAILURE_UNAVAILABLE = "unavailable"
+# An application step failed; the citizen sees what failed, and the turn is not kept
+FAILURE_APPLICATION = "application_failed"
 FAILURE_KNOWLEDGE_RETRIEVAL = "knowledge_retrieval_failed"
 FAILURE_INSUFFICIENT_KNOWLEDGE = "insufficient_knowledge"
 FAILURE_SAFETY_RESTRICTION = "safety_restriction"

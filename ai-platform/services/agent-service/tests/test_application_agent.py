@@ -202,6 +202,45 @@ def test_consent_yes_fills_from_the_profile_and_asks_for_the_email():
         assert value not in turn.reply
 
 
+def test_new_application_keeps_typed_values_of_the_earlier_draft():
+
+    # An earlier application of the same form left a typed email in the citizen's draft
+    earlier = make_draft({"email": (EMAIL, "citizen_input")})
+    tools = FakeTools(drafts={"d1": earlier}, save_results=[READY])
+
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
+
+    # core reused the draft and kept the email, so it is not asked again and the draft is shown for review
+    assert tools.saved[0].draft_id is None
+    assert "email" not in tools.saved[0].field_values
+    assert tools.drafts["d1"].field_values["email"].value == EMAIL
+    assert turn.outcome == "draft_ready"
+    assert turn.flow.stage == "review"
+    assert EMAIL not in turn.reply
+
+
+def test_new_application_without_an_earlier_draft_asks_as_before():
+
+    tools = FakeTools(save_results=[INCOMPLETE])
+
+    turn, _ = run(tools, message="yes", flow=consent_flow(), replies=())
+
+    # The draft read after the save holds no typed value, so the email is still asked
+    assert turn.outcome == "asked"
+    assert turn.flow.pending_fields == ["email"]
+    assert len(tools.called("get_application_draft")) == 1
+
+
+def test_named_draft_is_not_read_again_after_the_save():
+
+    tools = FakeTools(drafts={"d1": make_draft()}, save_results=[INCOMPLETE])
+
+    run(tools, message="nothing useful", flow=make_flow(), replies=('{}',))
+
+    # Only the read before the save; a named draft holds exactly what was sent
+    assert len(tools.called("get_application_draft")) == 1
+
+
 def test_consent_no_reads_nothing_and_asks_every_field():
 
     tools = FakeTools()
@@ -408,7 +447,9 @@ def test_typed_email_finishes_the_draft_without_a_model_call():
     turn, provider = run(tools, message=f"my email is {EMAIL}", flow=make_flow())
 
     assert turn.outcome == "draft_ready"
-    assert turn.flow is None
+    # The citizen now checks the draft; the flow waits in the review stage
+    assert turn.flow.stage == "review"
+    assert turn.flow.draft_id == "d1"
     assert provider.chat_model.received == []
     saved = tools.saved[0]
     assert saved.field_values["email"].value == EMAIL

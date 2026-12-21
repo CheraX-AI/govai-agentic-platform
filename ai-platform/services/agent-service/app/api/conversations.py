@@ -7,7 +7,7 @@ import logging
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 
 from app.api.auth import require_citizen
-from app.api.blocks import BLOCKS_VERSION, answer_blocks, go_json_size
+from app.api.blocks import BLOCKS_VERSION, go_json_size, saved_blocks
 from app.api.responses import json_response, not_found, read_request_id, unavailable
 from app.api.schemas import (
     CONVERSATION_ID_PATTERN,
@@ -103,14 +103,15 @@ def list_turns(
         return unavailable(request_id)
 
     items = []
+    applications = []
     for turn in turns:
-        fields = turn.model_dump(exclude={"turn_id", "citation_bundle"})
+        applications.append(turn.application)
+        fields = turn.model_dump(exclude={"turn_id", "citation_bundle", "application"})
         fields["answer"] = safe_saved_answer(turn.answer, turn.question)
         fields["sources"] = saved_sources(fields["answer"], turn.citation_bundle)
         items.append(TurnItem(**fields))
 
-    # Blocks are not stored: they are built again from each saved answer, the same way as for a new
-    # reply
+    # Blocks are built again from each saved answer and the choices and draft card saved with it
 
     plain = TurnsPage(turns=items, next_before=next_before).model_dump(
         mode="json", exclude=WITHOUT_BLOCKS
@@ -120,7 +121,7 @@ def list_turns(
             del item["sources"]
     content = plain
     if request.app.state.settings.structured_blocks:
-        content = page_with_blocks(items, next_before)
+        content = page_with_blocks(items, applications, next_before)
 
         # A page too large for core-service is sent without blocks; the answers are complete either
         # way
@@ -189,13 +190,14 @@ def delete_all_conversations(request: Request, subject: str = Depends(require_ci
 # Helper functions
 
 
-def page_with_blocks(items, next_before):
+def page_with_blocks(items, applications, next_before):
 
-    # Each turn gets the blocks its answer would get as a new reply (the intent is not stored)
+    # Each turn gets the blocks its answer would get as a new reply (the intent is not stored), with
+    # the Application Agent's card and choices when they were saved
 
     with_blocks = []
-    for item in items:
-        blocks = answer_blocks(item.answer)
+    for item, application in zip(items, applications, strict=True):
+        blocks = saved_blocks(item.answer, application)
         if blocks:
             item = item.model_copy(
                 update={"blocks_version": BLOCKS_VERSION, "blocks": blocks}
