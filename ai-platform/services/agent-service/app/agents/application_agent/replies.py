@@ -24,12 +24,18 @@ CHOICE_REPLY = (
 )
 CHOICE_AGAIN_REPLY = "Please reply upload to fill the form from your document, or type to enter the details here yourself."
 UPLOAD_STEPS_REPLY = (
-    "Please upload a photo of your {documents} in GovAI and confirm the details it reads. "
-    "Then tell me done, and I'll continue your {form} application."
+    "Please upload a photo of your {documents} with the attach button next to the message box, or add {pronoun} "
+    "in your Wallet and press Execute. Then check and confirm the details GovAI reads, and I'll continue your {form} "
+    "application. If you used the Wallet, tell me done when you have confirmed them."
 )
 UPLOAD_PENDING_REPLY = (
-    "I can't see confirmed details from your {documents} yet. When you have uploaded and confirmed them, "
-    "tell me done. Or reply type to enter the details here yourself."
+    "I can't see confirmed details from your {documents} yet. Upload {pronoun} with the attach button next to the "
+    "message box, or press Execute on {pronoun} in your Wallet, and confirm the details. Then tell me done. "
+    "Or reply type to enter the details here yourself."
+)
+UPLOAD_SAVED_REPLY = (
+    "Thank you. Your confirmed document details are saved in your GovAI profile. "
+    "Tell me which service you would like to apply for, or ask me a question."
 )
 CANCELLED_REPLY = "I've stopped this application. Nothing has been submitted."
 PROFILE_REVIEW_REPLY = (
@@ -91,14 +97,16 @@ def choice_reply(documents):
 
 def upload_steps_reply(form_title, documents):
 
-    reply = UPLOAD_STEPS_REPLY.format(form=form_title, documents=join_labels(document_names(documents)))
+    pronoun = "it" if len(documents) == 1 else "them"
+    reply = UPLOAD_STEPS_REPLY.format(form=form_title, documents=join_labels(document_names(documents)), pronoun=pronoun)
 
     return reply
 
 
 def upload_pending_reply(documents):
 
-    reply = UPLOAD_PENDING_REPLY.format(documents=join_labels(document_names(documents)))
+    pronoun = "it" if len(documents) == 1 else "them"
+    reply = UPLOAD_PENDING_REPLY.format(documents=join_labels(document_names(documents)), pronoun=pronoun)
 
     return reply
 

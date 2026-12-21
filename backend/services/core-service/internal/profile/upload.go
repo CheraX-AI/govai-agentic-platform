@@ -25,6 +25,7 @@ var idPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab]
 type UploadRequest struct {
 	DocumentType, Consent string
 	Front, Back           []byte
+	StoreOnly             bool // StoreOnly keeps the document stored until Execute
 }
 
 // Status is what a citizen may see about an extraction; it holds no document values.
@@ -53,7 +54,7 @@ func NewService(cfg Config, extractions ExtractionStore, profiles ProfileStore, 
 	return &Service{cfg: cfg, extractions: extractions, profiles: profiles, sealer: sealer, now: now, newID: newID}, nil
 }
 
-// Upload checks the request and images, seals the images and stores a pending extraction.
+// Upload checks the request and images, seals the images and stores a stored or pending extraction.
 func (s *Service) Upload(ctx context.Context, owner citizen.Owner, req UploadRequest) (Status, error) {
 	if !s.cfg.Enabled {
 		return Status{}, ErrDisabled
@@ -79,7 +80,7 @@ func (s *Service) Upload(ctx context.Context, owner citizen.Owner, req UploadReq
 	}
 	for _, item := range open {
 		if item.DocumentType == req.DocumentType &&
-			(item.Status == StatusPending || item.Status == StatusProcessing || item.Status == StatusCompleted) {
+			(item.Status == StatusStored || item.Status == StatusPending || item.Status == StatusProcessing || item.Status == StatusCompleted) {
 			return Status{}, ErrExtractionOpen
 		}
 	}
@@ -112,17 +113,22 @@ func (s *Service) Upload(ctx context.Context, owner citizen.Owner, req UploadReq
 		images = append(images, SealedImage{Side: item.side, Sealed: sealed})
 	}
 
+	status := StatusPending
+	if req.StoreOnly {
+		status = StatusStored
+	}
+
 	now := s.now()
 	expires := now.Add(s.cfg.Retention)
 	err = s.extractions.CreateExtraction(ctx, NewExtraction{
 		ID: id, DocumentType: req.DocumentType, ConsentVersion: s.cfg.ConsentVersion,
-		Owner: owner, ExpiresAt: expires, Images: images,
+		Owner: owner, Status: status, ExpiresAt: expires, Images: images,
 	})
 	if err != nil {
 		return Status{}, err
 	}
 
-	return Status{ID: id, DocumentType: req.DocumentType, Status: StatusPending, CreatedAt: now, ExpiresAt: expires}, nil
+	return Status{ID: id, DocumentType: req.DocumentType, Status: status, CreatedAt: now, ExpiresAt: expires}, nil
 }
 
 // List returns the owner's last extractions, newest first.
@@ -181,6 +187,26 @@ func (s *Service) Discard(ctx context.Context, owner citizen.Owner, id string) e
 
 	return s.extractions.Discard(ctx, owner, id)
 }
+
+// Execute moves a stored extraction to pending and gives it a fresh retention period.
+func (s *Service) Execute(ctx context.Context, owner citizen.Owner, id string) (Status, error) {
+	if !s.cfg.Enabled {
+		return Status{}, ErrDisabled
+	}
+
+	if !ValidID(id) {
+		return Status{}, ErrNotFound
+	}
+
+	if err := s.extractions.Execute(ctx, owner, id, s.now().Add(s.cfg.Retention)); err != nil {
+		return Status{}, err
+	}
+
+	return Status{ID: id, Status: StatusPending}, nil
+}
+
+// ConsentVersion is the version the web sends back with each upload.
+func (s *Service) ConsentVersion() string { return s.cfg.ConsentVersion }
 
 // ValidID reports whether id is a lowercase UUID v4 in text form.
 func ValidID(id string) bool { return idPattern.MatchString(id) }

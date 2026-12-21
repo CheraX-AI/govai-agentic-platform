@@ -5,6 +5,7 @@ import re
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from app.agents.application_agent.choices import is_upload_done
 from app.agents.orchestrator.constants import ROUTE_APPLICATION, ROUTE_KNOWLEDGE
 from app.agents.orchestrator.nodes import (
     application_stage_of,
@@ -49,6 +50,11 @@ class Router:
 
     def route(self, question, request_id=None, history=(), pending_fields=None, stage=None):
         """Choose a route, keeping the application stage and pending field names as context."""
+
+        # The web app's upload notice always goes to the Application Agent, without a model call
+        if is_upload_done(question) and ROUTE_APPLICATION in self.routes:
+            logger.info("message routed", extra={"request_id": request_id, "route": ROUTE_APPLICATION})
+            return ROUTE_APPLICATION
 
         messages = build_router_messages(question, history, self.routes, pending_fields, stage)
 

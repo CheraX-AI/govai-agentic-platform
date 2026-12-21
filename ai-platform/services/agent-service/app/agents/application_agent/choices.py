@@ -30,6 +30,8 @@ QUESTION_WORDS = ("why", "what", "how", "who", "where", "when")
 CONSENT_UNCERTAIN = ("later", "but", "only", "except", "unless", "if")
 UPLOAD_PHRASES = ("upload", "uploaded", "uploading", "photo", "picture", "scan", "attach")
 TYPE_PHRASES = ("type", "typing", "manual", "manually", "myself", "enter", "write", "by hand")
+# The web app sends this after the citizen confirms a chat upload; keep it equal to app/web UPLOAD_DONE_MESSAGE
+UPLOAD_DONE_MESSAGE = "I uploaded and confirmed my document."
 CANCEL_PHRASES = ("cancel", "stop", "quit", "abort", "exit", "never mind", "nevermind", "forget it")
 # Words that may surround a cancel command, e.g. "please cancel the application"
 CANCEL_FILLERS = ("please", "the", "this", "it", "my", "application", "now", "ok", "okay", "just", "i", "want", "to", "let", "lets", "s")
@@ -108,6 +110,14 @@ def is_cancel(message):
     cancel = " ".join(kept) in CANCEL_PHRASES
 
     return cancel
+
+
+def is_upload_done(message):
+    """True when the message is the web app's notice that a chat upload was confirmed."""
+
+    done = normalise(message) == normalise(UPLOAD_DONE_MESSAGE)
+
+    return done
 
 
 # Helper functions

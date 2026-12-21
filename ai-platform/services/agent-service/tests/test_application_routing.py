@@ -4,6 +4,7 @@ from application_fakes import FORM_ID, TICKET, FakeAgent, make_flow, make_provid
 from fake_checkpointer import FakeCheckpointer
 from langchain_core.messages import HumanMessage
 
+from app.agents.application_agent.choices import UPLOAD_DONE_MESSAGE
 from app.agents.application_agent.schemas import ApplicationTurn
 from app.agents.knowledge_agent.schemas import KnowledgeAnswer
 from app.agents.orchestrator.constants import (
@@ -136,7 +137,35 @@ def test_failing_router_continues_an_application_at_any_stage():
     assert router.route("yes", stage="choice") == ROUTE_APPLICATION
 
 
+def test_upload_notice_is_routed_to_the_application_without_a_model_call():
+
+    provider = make_provider(("knowledge",))
+    router = application_router(provider)
+
+    assert router.route(UPLOAD_DONE_MESSAGE, stage="fields", pending_fields=["email"]) == ROUTE_APPLICATION
+    assert router.route(UPLOAD_DONE_MESSAGE) == ROUTE_APPLICATION
+    assert provider.chat_model.received == []
+
+
+def test_upload_notice_without_the_application_route_is_routed_normally():
+
+    router = Router(make_provider(fail=True), ROUTE_DESCRIPTIONS)
+
+    assert router.route(UPLOAD_DONE_MESSAGE) == ROUTE_KNOWLEDGE
+
+
 # Intent
+
+def test_upload_notice_skips_the_intent_router():
+
+    intent_router = FakeIntentRouter()
+    state = {"messages": [HumanMessage(content=UPLOAD_DONE_MESSAGE)]}
+
+    update = IntentNode(intent_router)(state, {})
+
+    assert update == {"intent": INTENT_SERVICE_REQUEST}
+    assert intent_router.calls == []
+
 
 def test_pending_application_skips_the_intent_router():
 

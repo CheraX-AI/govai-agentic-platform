@@ -3,7 +3,7 @@
 import logging
 
 from app.agents.application_agent.answers import check_value, read_answer
-from app.agents.application_agent.choices import is_cancel, read_choice, read_consent
+from app.agents.application_agent.choices import is_cancel, is_upload_done, read_choice, read_consent
 from app.agents.application_agent.mapping import (
     draft_values,
     map_form,
@@ -19,6 +19,7 @@ from app.agents.application_agent.replies import (
     CHOICE_AGAIN_REPLY,
     CONSENT_AGAIN_REPLY,
     NO_SUCH_SERVICE_REPLY,
+    UPLOAD_SAVED_REPLY,
     ask_fields_reply,
     choice_reply,
     consent_needed_reply,
@@ -77,6 +78,11 @@ class ApplicationAgent:
         deadline = deadline or unlimited()
         if not deadline.allows(MIN_TURN_SECONDS):
             raise ToolUnavailableError("No time left for an application turn")
+
+        # The upload notice without an application in progress needs no tool or model call
+        if flow is None and is_upload_done(message):
+            turn = self.finish(request_id, "upload_saved", UPLOAD_SAVED_REPLY)
+            return turn
 
         # An application in progress continues at its stage
         if flow is not None:
@@ -143,6 +149,11 @@ class ApplicationAgent:
             if read_choice(message) == "type":
                 updated = changed_flow(flow, manual=True)
             turn = self.fill_form(flow.form_id, None, updated, tools, deadline, request_id)
+            return turn
+
+        # The web app's upload notice is not an answer; the pending fields are asked again
+        if flow.stage == "fields" and is_upload_done(message):
+            turn = self.fill_form(flow.form_id, None, flow, tools, deadline, request_id)
             return turn
 
         # Fields: the message answers the pending fields

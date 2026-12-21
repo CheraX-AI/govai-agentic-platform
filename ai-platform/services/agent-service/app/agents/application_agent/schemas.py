@@ -25,6 +25,7 @@ Outcome = Literal[
     "consent",
     "choice",
     "upload_wait",
+    "upload_saved",
     "cancelled",
     "profile_review",
     "asked",

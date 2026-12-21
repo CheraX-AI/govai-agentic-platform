@@ -35,9 +35,15 @@ paths:
                   type: string
                   format: binary
                   description: Optional, NIC only.
+                execute:
+                  type: string
+                  maxLength: 64
+                  enum: ["true", "false"]
+                  default: "true"
+                  description: With "false" the document is only stored until the execute route is called; absent means "true".
       responses:
         "202":
-          description: Accepted for extraction
+          description: Accepted for extraction, or stored when execute is "false"
           content:
             application/json:
               schema:
@@ -45,7 +51,7 @@ paths:
                 required: [extraction_id, status]
                 properties:
                   extraction_id: {type: string, format: uuid}
-                  status: {type: string, enum: [pending]}
+                  status: {type: string, enum: [pending, stored]}
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
@@ -119,6 +125,27 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+  /api/v1/documents/extractions/{id}/execute:
+    post:
+      summary: Start the extraction of a stored document; the retention period starts again
+      parameters:
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "202":
+          description: The document is pending and the runner will read it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [extraction_id, status]
+                properties:
+                  extraction_id: {type: string, format: uuid}
+                  status: {type: string, enum: [pending]}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
   /api/v1/documents/extractions/{id}/confirm:
     post:
       summary: Save the accepted and edited fields into the application profile
@@ -183,7 +210,7 @@ paths:
         "503": {$ref: "#/components/responses/Error"}
   /internal/v1/documents:
     get:
-      summary: The citizen's documents with their review status, no values (mcp-tool-service only)
+      summary: The citizen's documents with their review status, no values; stored documents are omitted (mcp-tool-service only)
       security: [{serviceToken: []}]
       parameters: [{$ref: "#/components/parameters/CitizenTicket"}]
       responses:
@@ -342,7 +369,7 @@ components:
       properties:
         extraction_id: {type: string, format: uuid}
         document_type: {type: string, enum: [nic, birth_certificate]}
-        status: {type: string, enum: [pending, processing, completed, failed, confirmed, discarded]}
+        status: {type: string, enum: [stored, pending, processing, completed, failed, confirmed, discarded]}
         failure_code: {type: string}
         attempts: {type: integer}
         created_at: {type: string, format: date-time}
@@ -415,6 +442,7 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/ExtractionStatus"}
+        consent_version: {type: string}
     Error:
       type: object
       required: [error, code]

@@ -23,7 +23,7 @@ const (
 // errPartTooLarge marks an image part over its limit.
 var errPartTooLarge = errors.New("image part too large")
 
-// upload reads the multipart form into memory only (never a temp file) and stores a pending extraction.
+// upload reads the multipart form into memory only (never a temp file) and stores a stored or pending extraction.
 func (h *Handler) upload(c *gin.Context) {
 	owner, ok := owner(c)
 	if !ok {
@@ -85,7 +85,7 @@ func (h *Handler) upload(c *gin.Context) {
 	c.JSON(202, gin.H{"extraction_id": status.ID, "status": status.Status})
 }
 
-// readParts reads the four allowed parts, each once, within its limit.
+// readParts reads the five allowed parts, each once, within its limit.
 func (h *Handler) readParts(reader *multipart.Reader) (profile.UploadRequest, error) {
 	var req profile.UploadRequest
 	seen := map[string]bool{}
@@ -101,7 +101,7 @@ func (h *Handler) readParts(reader *multipart.Reader) (profile.UploadRequest, er
 
 		name := part.FormName()
 		limit := h.maxImageBytes
-		if name == "document_type" || name == "consent" {
+		if name == "document_type" || name == "consent" || name == "execute" {
 			limit = maxTextPart
 		} else if name != "front" && name != "back" {
 			return profile.UploadRequest{}, profile.ErrInvalidDocument
@@ -129,6 +129,15 @@ func (h *Handler) readParts(reader *multipart.Reader) (profile.UploadRequest, er
 			req.DocumentType = string(data)
 		case "consent":
 			req.Consent = string(data)
+		case "execute":
+			switch string(data) {
+			case "true":
+				req.StoreOnly = false
+			case "false":
+				req.StoreOnly = true
+			default:
+				return profile.UploadRequest{}, profile.ErrInvalidDocument
+			}
 		case "front":
 			req.Front = data
 		case "back":
@@ -154,7 +163,7 @@ func (h *Handler) list(c *gin.Context) {
 		items = append(items, statusBody(status))
 	}
 
-	c.JSON(200, gin.H{listBodyKey: items})
+	c.JSON(200, gin.H{listBodyKey: items, "consent_version": h.service.ConsentVersion()})
 }
 
 func (h *Handler) status(c *gin.Context) {
@@ -202,4 +211,19 @@ func (h *Handler) discard(c *gin.Context) {
 	}
 
 	c.Status(204)
+}
+
+func (h *Handler) execute(c *gin.Context) {
+	owner, ok := owner(c)
+	if !ok {
+		return
+	}
+
+	status, err := h.service.Execute(c.Request.Context(), owner, c.Param("id"))
+	if err != nil {
+		fail(c, err)
+		return
+	}
+
+	c.JSON(202, gin.H{"extraction_id": status.ID, "status": status.Status})
 }

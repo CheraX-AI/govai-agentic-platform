@@ -18,6 +18,7 @@ from application_fakes import (
 )
 
 from app.agents.application_agent.agent import SAVE_RESERVE_SECONDS, ApplicationAgent
+from app.agents.application_agent.choices import UPLOAD_DONE_MESSAGE
 from app.agents.application_agent.ports import ToolRejectedError, ToolUnavailableError
 from app.agents.application_agent.replies import (
     CONSENT_AGAIN_REPLY,
@@ -313,6 +314,58 @@ def test_upload_done_without_document_says_not_yet():
 
     assert turn.outcome == "upload_wait"
     assert turn.reply.startswith("I can't see confirmed")
+
+
+def test_upload_notice_without_an_application_needs_no_call():
+
+    tools = FakeTools()
+
+    turn, _ = run(tools, message=UPLOAD_DONE_MESSAGE, flow=None, replies=())
+
+    assert turn.outcome == "upload_saved"
+    assert turn.flow is None
+    assert tools.calls == []
+
+
+def test_upload_done_notice_at_the_upload_stage_fills_the_form():
+
+    tools = FakeTools(save_results=[INCOMPLETE])
+
+    turn, _ = run(tools, message=UPLOAD_DONE_MESSAGE, flow=make_flow(stage="upload", draft_id=None), replies=())
+
+    assert turn.outcome == "asked"
+    assert turn.flow.pending_fields == ["email"]
+
+
+def test_upload_done_notice_at_the_choice_stage_fills_the_form():
+
+    tools = FakeTools(save_results=[INCOMPLETE])
+
+    turn, _ = run(tools, message=UPLOAD_DONE_MESSAGE, flow=make_flow(stage="choice", draft_id=None), replies=())
+
+    assert turn.outcome == "asked"
+    assert turn.flow.stage == "fields"
+
+
+def test_upload_done_notice_at_the_fields_stage_is_not_an_answer():
+
+    tools = FakeTools(save_results=[INCOMPLETE], drafts={"d1": make_draft()})
+
+    turn, _ = run(tools, message=UPLOAD_DONE_MESSAGE, flow=make_flow(stage="fields"), replies=())
+
+    assert turn.outcome == "asked"
+    assert turn.flow.pending_fields == ["email"]
+    assert turn.reply == ask_fields_reply(TITLE, ["email address"])
+
+
+def test_upload_pending_reply_points_to_the_attach_button_and_wallet():
+
+    tools = FakeTools(forms={FORM_ID: typed_form(2)}, documents=make_documents(status="pending"))
+
+    turn, _ = run(tools, message="done", flow=make_flow(stage="upload"), replies=())
+
+    assert "attach button" in turn.reply
+    assert "Wallet" in turn.reply
 
 
 def test_cancel_ends_the_flow():

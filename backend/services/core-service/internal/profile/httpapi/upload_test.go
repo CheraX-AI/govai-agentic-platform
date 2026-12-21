@@ -35,6 +35,7 @@ type fakeService struct {
 	confirmRequest profile.ConfirmRequest
 	started        chan struct{}
 	release        chan struct{}
+	listed         []profile.Status
 }
 
 func (f *fakeService) Upload(_ context.Context, owner citizen.Owner, req profile.UploadRequest) (profile.Status, error) {
@@ -53,11 +54,20 @@ func (f *fakeService) Upload(_ context.Context, owner citizen.Owner, req profile
 		return profile.Status{}, f.err
 	}
 
-	return profile.Status{ID: testID, Status: profile.StatusPending}, nil
+	status := profile.StatusPending
+	if req.StoreOnly {
+		status = profile.StatusStored
+	}
+
+	return profile.Status{ID: testID, Status: status}, nil
 }
 
 func (f *fakeService) List(_ context.Context, owner citizen.Owner) ([]profile.Status, error) {
 	f.owner = owner
+	if f.listed != nil {
+		return f.listed, f.err
+	}
+
 	return []profile.Status{{ID: testID, DocumentType: "nic", Status: "failed", FailureCode: "ocr_rejected", CreatedAt: time.Unix(0, 0)}}, f.err
 }
 
@@ -79,6 +89,17 @@ func (f *fakeService) Discard(_ context.Context, owner citizen.Owner, _ string) 
 	f.owner = owner
 	return f.err
 }
+
+func (f *fakeService) Execute(_ context.Context, owner citizen.Owner, id string) (profile.Status, error) {
+	f.owner = owner
+	if f.err != nil {
+		return profile.Status{}, f.err
+	}
+
+	return profile.Status{ID: id, Status: profile.StatusPending}, nil
+}
+
+func (f *fakeService) ConsentVersion() string { return "extraction-consent-v1" }
 
 func newRouter(service Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
@@ -142,11 +163,37 @@ func TestUploadAccepted(t *testing.T) {
 	}
 }
 
+func TestUploadExecutePart(t *testing.T) {
+	cases := []struct {
+		name      string
+		parts     []part
+		storeOnly bool
+		status    string
+	}{
+		{"absent", goodParts(), false, "pending"},
+		{"true", append(goodParts(), part{"execute", "true"}), false, "pending"},
+		{"false", append(goodParts(), part{"execute", "false"}), true, "stored"},
+	}
+
+	for _, tc := range cases {
+		service := &fakeService{}
+		body, contentType := form(t, tc.parts...)
+
+		response := do(newRouter(service), "POST", "/api/v1/documents/extractions", contentType, body)
+
+		if response.Code != 202 || !strings.Contains(response.Body.String(), `"`+tc.status+`"`) || service.request.StoreOnly != tc.storeOnly {
+			t.Errorf("%s: status = %d, body = %s, StoreOnly = %v", tc.name, response.Code, response.Body, service.request.StoreOnly)
+		}
+	}
+}
+
 func TestUploadRefusals(t *testing.T) {
 	cases := map[string][]part{
-		"unknown part":  append(goodParts(), part{"extra", "x"}),
-		"repeated part": append(goodParts(), part{"consent", "again"}),
-		"long text":     {{"document_type", strings.Repeat("n", 65)}, {"front", "x"}},
+		"bad execute":      append(goodParts(), part{"execute", "maybe"}),
+		"repeated execute": append(goodParts(), part{"execute", "true"}, part{"execute", "false"}),
+		"unknown part":     append(goodParts(), part{"extra", "x"}),
+		"repeated part":    append(goodParts(), part{"consent", "again"}),
+		"long text":        {{"document_type", strings.Repeat("n", 65)}, {"front", "x"}},
 	}
 
 	for name, parts := range cases {
@@ -266,6 +313,33 @@ func TestListAndStatus(t *testing.T) {
 	status := do(router, "GET", "/api/v1/documents/extractions/"+testID, "", nil)
 	if status.Code != 200 || strings.Contains(status.Body.String(), "failure_code") {
 		t.Errorf("status: %d %s", status.Code, status.Body)
+	}
+}
+
+func TestListHoldsConsentVersion(t *testing.T) {
+	response := do(newRouter(&fakeService{}), "GET", "/api/v1/documents/extractions", "", nil)
+
+	if response.Code != 200 || !strings.Contains(response.Body.String(), `"consent_version":"extraction-consent-v1"`) {
+		t.Errorf("list: %d %s", response.Code, response.Body)
+	}
+}
+
+func TestExecute(t *testing.T) {
+	path := "/api/v1/documents/extractions/" + testID + "/execute"
+
+	response := do(newRouter(&fakeService{}), "POST", path, "", nil)
+	if response.Code != 202 || !strings.Contains(response.Body.String(), `"status":"pending"`) || !strings.Contains(response.Body.String(), testID) {
+		t.Errorf("execute: %d %s", response.Code, response.Body)
+	}
+
+	response = do(newRouter(&fakeService{err: profile.ErrNotReady}), "POST", path, "", nil)
+	if response.Code != 409 || !strings.Contains(response.Body.String(), "extraction_not_ready") {
+		t.Errorf("not ready: %d %s", response.Code, response.Body)
+	}
+
+	response = do(newRouter(&fakeService{err: profile.ErrNotFound}), "POST", path, "", nil)
+	if response.Code != 404 {
+		t.Errorf("not found: %d", response.Code)
 	}
 }
 

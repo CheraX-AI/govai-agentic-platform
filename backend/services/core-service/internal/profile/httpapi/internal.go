@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile"
 )
 
 // MountInternal registers the profile and document-status routes mcp-tool-service calls with a citizen ticket.
@@ -62,6 +63,11 @@ func (h *Handler) internalDocuments(c *gin.Context) {
 
 	documents := make([]gin.H, 0, len(statuses))
 	for _, status := range statuses {
+		// Stored documents are not offered to the agent until the citizen executes them
+		if status.Status == profile.StatusStored {
+			continue
+		}
+
 		documents = append(documents, gin.H{
 			"document_id":   status.ID,
 			"document_type": status.DocumentType,

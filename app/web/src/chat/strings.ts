@@ -9,6 +9,8 @@ export const strings = {
   stop: 'Stop response',
   micUnavailable: 'Voice input unavailable',
   micTitle: 'Voice input is not available yet',
+  attach: 'Attach a document',
+  attachTitle: 'Upload your NIC or birth certificate',
   copy: 'Copy response',
   copyMessage: 'Copy message',
   copied: 'Response copied.',

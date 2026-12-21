@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agents.application_agent.choices import is_cancel, read_choice, read_consent
+from app.agents.application_agent.choices import UPLOAD_DONE_MESSAGE, is_cancel, is_upload_done, read_choice, read_consent
 
 
 @pytest.mark.parametrize(
@@ -117,3 +117,25 @@ def test_read_choice(message, expected):
 def test_is_cancel(message, expected):
 
     assert is_cancel(message) is expected
+
+
+def test_upload_done_message_reads_as_an_upload_choice():
+
+    assert read_choice(UPLOAD_DONE_MESSAGE) == "upload"
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (UPLOAD_DONE_MESSAGE, True),
+        ("i uploaded and confirmed my document", True),
+        ("I UPLOADED AND CONFIRMED MY DOCUMENT!", True),
+        ("done", False),
+        ("upload", False),
+        ("I uploaded my NIC", False),
+        ("", False),
+    ],
+)
+def test_is_upload_done(message, expected):
+
+    assert is_upload_done(message) is expected

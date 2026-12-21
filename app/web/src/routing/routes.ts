@@ -1,12 +1,12 @@
 export type ProtectedDestination =
-  | '/app/home' | '/app/recent' | '/app/chat' | '/app/profile'
+  | '/app/home' | '/app/recent' | '/app/wallet' | '/app/chat' | '/app/profile'
   | '/app/notifications' | '/app/notifications/settings'
 
 export function allowedReturn(value: string | null | undefined): ProtectedDestination {
 
   // Login return paths are an allowlist, not arbitrary URLs supplied by the address bar.
 
-  return value === '/app/recent' || value === '/app/chat' ||
+  return value === '/app/recent' || value === '/app/wallet' || value === '/app/chat' ||
     value === '/app/profile' || value === '/app/notifications' || value === '/app/notifications/settings'
     ? value : '/app/home'
 }
@@ -39,6 +39,7 @@ export function pageTitle(path: string) {
     '/app/chat': 'Chat',
     '/app/home': 'Home',
     '/app/recent': 'Recent chats',
+    '/app/wallet': 'Wallet',
     '/app/profile': 'Profile',
     '/app/notifications': 'Notifications',
     '/app/notifications/settings': 'Notification settings',

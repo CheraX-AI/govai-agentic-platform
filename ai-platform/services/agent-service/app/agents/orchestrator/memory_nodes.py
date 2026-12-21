@@ -4,6 +4,7 @@ import logging
 
 from langchain_core.messages import AIMessage, RemoveMessage
 
+from app.agents.application_agent.choices import is_upload_done
 from app.agents.orchestrator.constants import FAILURE_SAFETY_RESTRICTION
 from app.agents.orchestrator.nodes import (
     latest_question,
@@ -76,6 +77,10 @@ class IntentNode:
         # An application in progress goes to the router, so yes, no, done or a phone number stays with it
 
         if state.get("application"):
+            return {"intent": INTENT_SERVICE_REQUEST}
+
+        # The web app's upload notice skips the intent model; the router sends it to the Application Agent
+        if is_upload_done(latest_question(state["messages"])):
             return {"intent": INTENT_SERVICE_REQUEST}
 
         # An empty or too long message gets its advice from the Knowledge Agent

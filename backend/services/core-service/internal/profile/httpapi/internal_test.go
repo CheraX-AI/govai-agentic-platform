@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile"
 )
 
 // internalRouter mounts the internal routes behind a guard stub that records the scope each route asks for.
@@ -82,6 +83,23 @@ func TestInternalDocumentsHoldIDTypeAndStatusOnly(t *testing.T) {
 	document := body["documents"][0]
 	if document["document_id"] != testID || document["document_type"] != "nic" || document["review_status"] != "failed" || len(document) != 3 {
 		t.Fatalf("document = %v", document)
+	}
+}
+
+func TestInternalDocumentsOmitStoredDocuments(t *testing.T) {
+	var scopes []string
+	service := &fakeService{listed: []profile.Status{
+		{ID: testID, DocumentType: "nic", Status: profile.StatusStored},
+		{ID: "1b6f1f64-3c3e-4d7a-9a52-6a1c2f3d4e5f", DocumentType: "birth_certificate", Status: profile.StatusCompleted},
+	}}
+	response := internalGet(internalRouter(service, true, &scopes), "/internal/v1/documents")
+
+	var body map[string][]map[string]any
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil || len(body["documents"]) != 1 {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+	if body["documents"][0]["review_status"] != "completed" {
+		t.Fatalf("document = %v", body["documents"][0])
 	}
 }
 

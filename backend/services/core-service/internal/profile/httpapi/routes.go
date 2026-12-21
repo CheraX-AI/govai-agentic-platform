@@ -22,6 +22,8 @@ type Service interface {
 	Status(ctx context.Context, owner citizen.Owner, id string) (profile.Status, error)
 	Image(ctx context.Context, owner citizen.Owner, id, side string) ([]byte, error)
 	Discard(ctx context.Context, owner citizen.Owner, id string) error
+	Execute(ctx context.Context, owner citizen.Owner, id string) (profile.Status, error)
+	ConsentVersion() string
 	Review(ctx context.Context, owner citizen.Owner, id string) (profile.Review, error)
 	Confirm(ctx context.Context, owner citizen.Owner, id string, req profile.ConfirmRequest) (profile.ConfirmResult, error)
 	Profile(ctx context.Context, owner citizen.Owner) (profile.Profile, int64, error)
@@ -46,6 +48,7 @@ func (h *Handler) Mount(routes gin.IRoutes, protected ...gin.HandlerFunc) {
 	routes.GET("/api/v1/documents/extractions/:id", with(protected, h.status)...)
 	routes.GET("/api/v1/documents/extractions/:id/images/:side", with(protected, h.image)...)
 	routes.POST("/api/v1/documents/extractions/:id/discard", with(protected, h.discard)...)
+	routes.POST("/api/v1/documents/extractions/:id/execute", with(protected, h.execute)...)
 	routes.POST("/api/v1/documents/extractions/:id/confirm", with(protected, h.confirm)...)
 	routes.GET("/api/v1/profile/application", with(protected, h.profile)...)
 }

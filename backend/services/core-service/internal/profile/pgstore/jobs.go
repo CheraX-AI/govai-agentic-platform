@@ -138,13 +138,13 @@ func (s *Store) ExpireOpen(ctx context.Context, now time.Time) (int, error) {
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE core.document_extractions
  SET status = 'discarded', extracted_ciphertext = NULL, failure_code = NULL, claimed_at = NULL
- WHERE status IN ('pending', 'completed', 'failed') AND expires_at <= $1`, now)
+ WHERE status IN ('stored', 'pending', 'completed', 'failed') AND expires_at <= $1`, now)
 		if err != nil {
 			return profile.ErrUnavailable
 		}
 
 		if _, err := tx.Exec(ctx, `DELETE FROM core.document_images WHERE extraction_id IN
- (SELECT id FROM core.document_extractions WHERE status NOT IN ('pending', 'processing', 'completed'))`); err != nil {
+ (SELECT id FROM core.document_extractions WHERE status NOT IN ('stored', 'pending', 'processing', 'completed'))`); err != nil {
 			return profile.ErrUnavailable
 		}
 
