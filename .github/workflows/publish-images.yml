@@ -132,6 +132,11 @@ jobs:
             context: ./ai-platform
             dockerfile: ai-platform/services/agent-service/Dockerfile
 
+          - service: mcp
+            image: govai-mcp-tool-service
+            context: ./ai-platform/services/mcp-tool-service
+            dockerfile: ai-platform/services/mcp-tool-service/Dockerfile
+
           - service: knowledge
             image: govai-knowledge-service
             context: ./ai-platform
