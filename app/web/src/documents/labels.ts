@@ -1,5 +1,5 @@
-// English labels for Wallet documents, statuses, fields and the consent notice.
-import type { DocumentStatus, DocumentType } from '../services/documentApi'
+// English labels for Wallet documents, application drafts, statuses, fields and the consent notice.
+import type { DocumentStatus, DocumentType, DraftStatus } from '../services/documentApi'
 
 export const documentLabel: Record<DocumentType, string> = {
   nic: 'National Identity Card (NIC)',
@@ -55,3 +55,15 @@ export const CONSENT_TEXT = 'GovAI keeps this photo encrypted. It is read only w
 export const UPLOAD_DONE_MESSAGE = 'I uploaded and confirmed my document.'
 
 export const formatDate = (time: number) => new Date(time).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
+
+export const draftStatusLabel: Record<DraftStatus, string> = {
+  incomplete: 'Draft: details missing',
+  ready_for_review: 'Draft: ready for your review',
+  reviewed: 'Confirmed by you',
+}
+
+// A readable name for a form ID such as "tin-registration".
+export function formTitle(formId: string) {
+  const spaced = formId.replace(/[-_.:]+/g, ' ').trim()
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}

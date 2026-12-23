@@ -50,6 +50,9 @@ type fakeStore struct {
 	rows map[string]Sealed
 	by   map[string]string // owner subject + form -> id
 	own  map[string]string // id -> owner subject
+
+	lists   map[string][]Summary // owner subject -> summaries
+	listErr error
 }
 
 func newFakeStore() *fakeStore {
@@ -62,6 +65,10 @@ func (f *fakeStore) Get(_ context.Context, owner citizen.Owner, id string) (Seal
 	}
 
 	return f.rows[id], nil
+}
+
+func (f *fakeStore) List(_ context.Context, owner citizen.Owner) ([]Summary, error) {
+	return f.lists[owner.Subject], f.listErr
 }
 
 func (f *fakeStore) FindByForm(_ context.Context, owner citizen.Owner, formID string) (string, bool, error) {
@@ -373,6 +380,34 @@ func TestMarkReviewedReportsAConcurrentChange(t *testing.T) {
 	f.service.store = racingStore{f.store}
 	if _, err := f.service.MarkReviewed(ctx, owner("a"), saved.DraftID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("race: %v", err)
+	}
+}
+
+func TestListKeepsStoreOrder(t *testing.T) {
+	f := newFixture(t)
+	f.store.lists = map[string][]Summary{"a": {{ID: draftOther}, {ID: draftOne}}}
+
+	summaries, err := f.service.List(context.Background(), owner("a"))
+	if err != nil || len(summaries) != 2 || summaries[0].ID != draftOther || summaries[1].ID != draftOne {
+		t.Fatalf("summaries %+v err %v", summaries, err)
+	}
+}
+
+func TestListWithoutDraftsIsEmptyNotNil(t *testing.T) {
+	f := newFixture(t)
+
+	summaries, err := f.service.List(context.Background(), owner("a"))
+	if err != nil || summaries == nil || len(summaries) != 0 {
+		t.Fatalf("summaries %#v err %v", summaries, err)
+	}
+}
+
+func TestListReportsAStoreFailure(t *testing.T) {
+	f := newFixture(t)
+	f.store.listErr = ErrUnavailable
+
+	if _, err := f.service.List(context.Background(), owner("a")); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected ErrUnavailable, got %v", err)
 	}
 }
 

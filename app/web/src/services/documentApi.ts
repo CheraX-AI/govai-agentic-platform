@@ -19,6 +19,7 @@ export type Decision = { action: 'accept' | 'edit' | 'keep'; value?: string }
 export type ConfirmResult = { profileRevision: number; savedFields: string[] }
 export type DraftStatus = 'incomplete' | 'ready_for_review' | 'reviewed'
 export type ApplicationDraft = { status: DraftStatus; values: Record<string, string>; missing: string[] }
+export type DraftSummary = { id: string; formId: string; formVersion: string; status: DraftStatus; updatedAt: number }
 export type UploadInput = {
   documentType: DocumentType; consentVersion: string; front: Blob; back?: Blob; execute: boolean
 }
@@ -209,6 +210,25 @@ export function readDraft(value: unknown): ApplicationDraft {
   }
   if (!value.missing_fields.every(name => typeof name === 'string' && NAME.test(name))) throw invalidResponse()
   return { status: value.status as DraftStatus, values, missing: value.missing_fields as string[] }
+}
+
+const FORM_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/
+const MAX_DRAFTS = 50
+
+// The citizen's drafts, newest first; core sends no field values in the list.
+export function readDraftList(value: unknown): DraftSummary[] {
+  if (!record(value) || !Array.isArray(value.drafts) || value.drafts.length > MAX_DRAFTS) throw invalidResponse()
+  return value.drafts.map(item => {
+    if (!record(item) || !isDocumentId(item.draft_id) || typeof item.form_id !== 'string' || !FORM_ID.test(item.form_id) ||
+        !text(item.form_version, 40) || !DRAFT_STATUSES.includes(item.status as DraftStatus)) throw invalidResponse()
+    const updatedAt = time(item.updated_at)
+    if (!Number.isFinite(updatedAt)) throw invalidResponse()
+    return { id: item.draft_id, formId: item.form_id, formVersion: item.form_version, status: item.status as DraftStatus, updatedAt }
+  })
+}
+
+export async function listDrafts(signal: AbortSignal): Promise<DraftSummary[]> {
+  return readDraftList(await readJson(await action({ action: 'drafts' }, signal)))
 }
 
 export async function getDraft(id: string, signal: AbortSignal): Promise<ApplicationDraft> {

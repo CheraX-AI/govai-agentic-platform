@@ -4,7 +4,7 @@ import type { RecentChats } from './SidebarRecent'
 import { SidebarAccount } from './SidebarAccount'
 
 export type ApplicationPage =
-  | 'home' | 'recent' | 'wallet' | 'chat' | 'profile' | 'notifications' | 'notification-settings'
+  | 'home' | 'recent' | 'wallet' | 'artifacts' | 'chat' | 'profile' | 'notifications' | 'notification-settings'
 
 export function Sidebar({ page, onLogout, onNewChat, recent, preview = false }: {
   preview?: boolean
@@ -49,7 +49,7 @@ export function Sidebar({ page, onLogout, onNewChat, recent, preview = false }: 
         />
         <NavigationItem label="My requests" icon="requests" />
         <NavigationItem label="Services" icon="services" />
-        <NavigationItem label="Artifacts" icon="artifacts" />
+        <NavigationItem label="Artifacts" icon="artifacts" href="/app/artifacts" active={page === 'artifacts'} />
       </div>
       <div className="sidebar-utilities">
         <SidebarAccount onLogout={onLogout} preview={preview} />

@@ -1,6 +1,6 @@
 // Tests the strict Wallet parsers and the upload form parts.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readDraft, readReview, readWalletList, uploadDocument } from './documentApi'
+import { readDraft, readDraftList, readReview, readWalletList, uploadDocument } from './documentApi'
 
 const ID = '0b6f1f64-3c3e-4d7a-9a52-6a1c2f3d4e5f'
 const item = (over: Record<string, unknown> = {}) => ({
@@ -83,5 +83,27 @@ describe('readDraft', () => {
     expect(() => readDraft(draft({ field_values: { full_name: { value: 5, source: 'document' } } }))).toThrow()
     expect(() => readDraft(draft({ missing_fields: ['Bad Name'] }))).toThrow()
     expect(() => readDraft([])).toThrow()
+  })
+})
+
+describe('readDraftList', () => {
+  const ID = '0b6f1f64-3c3e-4d7a-9a52-6a1c2f3d4e5f'
+  const item = (over: Record<string, unknown> = {}) => ({
+    draft_id: ID, form_id: 'tin-registration', form_version: '1', status: 'reviewed', updated_at: '2026-12-24T01:00:00Z', ...over,
+  })
+
+  it('reads the drafts in order', () => {
+    expect(readDraftList({ drafts: [item()] })).toEqual([
+      { id: ID, formId: 'tin-registration', formVersion: '1', status: 'reviewed', updatedAt: Date.parse('2026-12-24T01:00:00Z') },
+    ])
+    expect(readDraftList({ drafts: [] })).toEqual([])
+  })
+
+  it('refuses anything outside the core contract', () => {
+    expect(() => readDraftList({})).toThrow()
+    expect(() => readDraftList({ drafts: [item({ draft_id: '../x' })] })).toThrow()
+    expect(() => readDraftList({ drafts: [item({ status: 'submitted' })] })).toThrow()
+    expect(() => readDraftList({ drafts: [item({ form_id: '<b>' })] })).toThrow()
+    expect(() => readDraftList({ drafts: [item({ updated_at: 'yesterday' })] })).toThrow()
   })
 })

@@ -283,7 +283,7 @@ func parseDocumentRequest(reader io.Reader) (chatgateway.DocumentRequest, error)
 
 	allowed := map[string]bool{"action": true}
 	switch q.Action {
-	case chatgateway.DocumentList:
+	case chatgateway.DocumentList, chatgateway.DocumentDrafts:
 	case chatgateway.DocumentGet, chatgateway.DocumentExecute, chatgateway.DocumentDiscard:
 		allowed["extraction_id"] = true
 	case chatgateway.DocumentImage:

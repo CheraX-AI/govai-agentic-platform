@@ -120,6 +120,7 @@ export default function AppRouter() {
     route.path === '/app/home' ||
     route.path === '/app/recent' ||
     route.path === '/app/wallet' ||
+    route.path === '/app/artifacts' ||
     route.path === '/app/chat' ||
     route.path === '/app/profile' ||
     route.path === '/app/notifications' ||

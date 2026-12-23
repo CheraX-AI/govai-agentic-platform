@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -198,5 +199,48 @@ func TestCitizenRouteNeedsAVerifiedCitizen(t *testing.T) {
 
 	if response := send(router, "GET", "/api/v1/drafts/"+draftOne, "", ""); response.Code != 401 {
 		t.Fatalf("%d", response.Code)
+	}
+}
+
+func TestCitizenListShowsOnlyTheirOwnDrafts(t *testing.T) {
+	f := newFixture(t)
+	updated := time.Date(2026, 1, 2, 8, 34, 5, 0, time.FixedZone("", 5*60*60+30*60))
+	f.store.lists = map[string][]Summary{
+		"a": {{ID: draftOne, FormID: testForm, FormVersion: "1.0", Status: StatusReady, UpdatedAt: updated}},
+		"b": {{ID: draftOther}},
+	}
+
+	response := send(citizenRouter(t, f, "a"), "GET", "/api/v1/drafts", "", "")
+	want := `{"drafts":[{"draft_id":"` + draftOne + `","form_id":"` + testForm + `","form_version":"1.0","status":"ready_for_review","updated_at":"2026-01-02T03:04:05Z"}]}`
+	if response.Code != 200 || response.Body.String() != want {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("the list must not be cached")
+	}
+}
+
+func TestCitizenListWithoutDraftsIsAnEmptyArray(t *testing.T) {
+	response := send(citizenRouter(t, newFixture(t), "a"), "GET", "/api/v1/drafts", "", "")
+	if response.Code != 200 || response.Body.String() != `{"drafts":[]}` {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+}
+
+func TestCitizenListNeedsAVerifiedCitizen(t *testing.T) {
+	response := send(citizenRouter(t, newFixture(t), ""), "GET", "/api/v1/drafts", "", "")
+	if response.Code != 401 {
+		t.Fatalf("%d", response.Code)
+	}
+}
+
+func TestCitizenListReportsAStorageFailure(t *testing.T) {
+	f := newFixture(t)
+	f.store.listErr = ErrUnavailable
+
+	response := send(citizenRouter(t, f, "a"), "GET", "/api/v1/drafts", "", "")
+	if response.Code != 503 || !bytes.Contains(response.Body.Bytes(), []byte("storage_unavailable")) {
+		t.Fatalf("%d %s", response.Code, response.Body)
 	}
 }

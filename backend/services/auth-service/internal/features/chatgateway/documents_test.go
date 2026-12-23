@@ -62,6 +62,7 @@ func TestDocumentActionsHitTheExactRoute(t *testing.T) {
 		{DocumentRequest{Action: DocumentExecute, ExtractionID: documentID}, "POST", documentsPath + "/" + documentID + "/execute", 202, "application/json", `{"status":"pending"}`},
 		{DocumentRequest{Action: DocumentDiscard, ExtractionID: documentID}, "POST", documentsPath + "/" + documentID + "/discard", 204, "", ""},
 		{DocumentRequest{Action: DocumentDraft, DraftID: documentID}, "GET", draftsPath + "/" + documentID, 200, "application/json", `{"status":"ready_for_review"}`},
+		{DocumentRequest{Action: DocumentDrafts}, "GET", draftsPath, 200, "application/json", `{"drafts":[]}`},
 	}
 
 	for _, tc := range cases {

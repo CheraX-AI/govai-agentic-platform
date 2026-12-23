@@ -6,6 +6,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -37,10 +38,12 @@ func (h *Handler) MountInternal(routes gin.IRoutes, guard func(scope string) gin
 	routes.POST("/internal/v1/drafts/:id/review", guard(citizen.ScopeDraftsWrite), h.review)
 }
 
-// Mount registers the citizen's read-only draft route behind the protected middleware.
+// Mount registers the citizen's read-only draft routes behind the protected middleware.
 func (h *Handler) Mount(routes gin.IRoutes, protected ...gin.HandlerFunc) {
 	chain := append(append([]gin.HandlerFunc(nil), protected...), h.citizenGet)
 	routes.GET("/api/v1/drafts/:id", chain...)
+	list := append(append([]gin.HandlerFunc(nil), protected...), h.citizenList)
+	routes.GET("/api/v1/drafts", list...)
 }
 
 func (h *Handler) save(c *gin.Context) {
@@ -123,6 +126,41 @@ func (h *Handler) citizenGet(c *gin.Context) {
 
 	c.Header("Cache-Control", "no-store")
 	h.writeDraft(c, owner)
+}
+
+// citizenList serves summaries of the logged-in citizen's own drafts.
+func (h *Handler) citizenList(c *gin.Context) {
+	identity, ok := authn.Current(c)
+	if !ok {
+		failWith(c, 401, "unauthorized", "Authentication required.")
+		return
+	}
+
+	owner, err := citizen.NewOwner(identity.Issuer, identity.Subject)
+	if err != nil {
+		failWith(c, 401, "unauthorized", "Authentication required.")
+		return
+	}
+
+	c.Header("Cache-Control", "no-store")
+	summaries, err := h.service.List(c.Request.Context(), owner)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+
+	drafts := make([]gin.H, 0, len(summaries))
+	for _, summary := range summaries {
+		drafts = append(drafts, gin.H{
+			"draft_id":     summary.ID,
+			"form_id":      summary.FormID,
+			"form_version": summary.FormVersion,
+			"status":       summary.Status,
+			"updated_at":   summary.UpdatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+
+	c.JSON(200, gin.H{"drafts": drafts})
 }
 
 func (h *Handler) review(c *gin.Context) {

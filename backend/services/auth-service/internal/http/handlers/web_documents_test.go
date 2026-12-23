@@ -154,6 +154,7 @@ func TestWebDocumentsActions(t *testing.T) {
 		"bad":      {200, "text/html", `<html>`, `{"action":"list"}`, 502, "GET", "/api/v1/documents/extractions", "application/json", "invalid_documents_response"},
 		"down":     {500, "application/json", `{}`, `{"action":"list"}`, 503, "GET", "/api/v1/documents/extractions", "application/json", "documents_unavailable"},
 		"draft":    {200, "application/json", `{"status":"ready_for_review"}`, `{"action":"draft","draft_id":"` + walletID + `"}`, 200, "GET", "/api/v1/drafts/" + walletID, "application/json", `"ready_for_review"`},
+		"drafts":   {200, "application/json", `{"drafts":[]}`, `{"action":"drafts"}`, 200, "GET", "/api/v1/drafts", "application/json", `"drafts"`},
 		"no draft": {404, "application/json", `{"error":"x","code":"draft_not_found"}`, `{"action":"draft","draft_id":"` + walletID + `"}`, 404, "GET", "/api/v1/drafts/" + walletID, "application/json", "draft_not_found"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -251,6 +252,7 @@ func TestWebDocumentsRejectsBeforeCore(t *testing.T) {
 		"long value":        {`{"action":"confirm",` + id + `,"profile_revision":1,"decisions":{"gender":{"action":"edit","value":"` + strings.Repeat("x", 301) + `"}}}`, nil, 400},
 		"value not string":  {`{"action":"confirm",` + id + `,"profile_revision":1,"decisions":{"gender":{"action":"edit","value":5}}}`, nil, 400},
 		"draft no id":       {`{"action":"draft"}`, nil, 400},
+		"drafts with id":    {`{"action":"drafts","draft_id":"` + walletID + `"}`, nil, 400},
 		"draft bad id":      {`{"action":"draft","draft_id":"../../profile"}`, nil, 400},
 		"draft wrong key":   {`{"action":"draft",` + id + `}`, nil, 400},
 	} {

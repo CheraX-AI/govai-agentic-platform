@@ -1,0 +1,13 @@
+/* Artifacts page: application drafts and documents, on top of the Wallet styles. */
+.artifacts-section { display: grid; gap: 10px; }
+.artifacts-section h2 { margin: 8px 0 0; font-size: 18px; }
+.artifacts-page .wallet-card h3 { margin: 0; font-size: 16px; }
+.artifacts-toggle { margin-top: 12px; }
+.artifacts-link { display: inline-block; margin-top: 10px; font-size: 14px; color: var(--brand); }
+.artifacts-details { margin-top: 12px; display: grid; gap: 8px; }
+.artifacts-fields { margin: 0; display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; gap: 6px 16px; font-size: 14px; }
+.artifacts-fields div { display: contents; }
+.artifacts-fields dt { color: var(--tertiary); }
+.artifacts-fields dd { margin: 0; overflow-wrap: anywhere; }
+.artifacts-status-reviewed { background: #e6f4ea; color: #1e6b34; }
+.artifacts-status-ready_for_review { background: #fff4e0; color: #7a4b00; }

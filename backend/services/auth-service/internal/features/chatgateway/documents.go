@@ -24,6 +24,8 @@ const (
 	DocumentConfirm = "confirm"
 	// DocumentDraft reads the citizen's own application draft for the chat's draft card.
 	DocumentDraft = "draft"
+	// DocumentDrafts lists the citizen's own application drafts for the Artifacts page; no values are returned.
+	DocumentDrafts = "drafts"
 )
 
 const (
@@ -117,7 +119,12 @@ func (c *Client) documentTarget(q DocumentRequest) (documentCall, bool) {
 		return documentCall{}, false
 	}
 
-	// A draft lives under its own core path; the ID is checked before it joins the path
+	// The draft list and each draft live under their own core path; an ID is checked before it joins the path
+	if q.Action == DocumentDrafts {
+		base.Path = draftsPath
+		return documentCall{method: http.MethodGet, target: base.String(), want: 200, media: "application/json", limit: maxDocumentJSON}, true
+	}
+
 	if q.Action == DocumentDraft {
 		if !ValidDocumentID(q.DraftID) {
 			return documentCall{}, false

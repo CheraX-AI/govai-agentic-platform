@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"regexp"
 	"sort"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -99,6 +100,12 @@ type Draft struct {
 	Missing                         []string
 }
 
+// Summary describes a draft in a list; it never holds field values.
+type Summary struct {
+	ID, FormID, FormVersion, Status string
+	UpdatedAt                       time.Time
+}
+
 // Sealed is a stored draft; Values holds the encrypted values and missing names.
 type Sealed struct {
 	ID, FormID, FormVersion, Status string
@@ -121,6 +128,8 @@ type Store interface {
 	Get(ctx context.Context, owner citizen.Owner, id string) (Sealed, error)
 	FindByForm(ctx context.Context, owner citizen.Owner, formID string) (string, bool, error)
 	Put(ctx context.Context, owner citizen.Owner, draft Sealed) error
+	// List returns the owner's newest drafts first
+	List(ctx context.Context, owner citizen.Owner) ([]Summary, error)
 	// SetStatus moves the owner's draft from one status to another; it reports false when the draft had another status
 	SetStatus(ctx context.Context, owner citizen.Owner, id, from, to string) (bool, error)
 }
@@ -273,6 +282,20 @@ func (s *Service) Get(ctx context.Context, owner citizen.Owner, id string) (Draf
 		Values:      content.Values,
 		Missing:     content.Missing,
 	}, nil
+}
+
+// List returns summaries of the owner's drafts; it opens no values.
+func (s *Service) List(ctx context.Context, owner citizen.Owner) ([]Summary, error) {
+	summaries, err := s.store.List(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+
+	if summaries == nil {
+		summaries = []Summary{}
+	}
+
+	return summaries, nil
 }
 
 // MarkReviewed records the citizen's confirmation of a ready draft; a reviewed draft stays reviewed.

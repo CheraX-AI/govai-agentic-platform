@@ -38,6 +38,36 @@ func (s *PgStore) Get(ctx context.Context, owner citizen.Owner, id string) (Seal
 	return draft, nil
 }
 
+// List reads summaries of the owner's 50 most recently updated drafts.
+func (s *PgStore) List(ctx context.Context, owner citizen.Owner) ([]Summary, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id::text, form_id, form_version, status, updated_at
+		   FROM core.application_drafts WHERE issuer = $1 AND subject = $2
+		  ORDER BY updated_at DESC, id LIMIT 50`,
+		owner.Issuer, owner.Subject,
+	)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer rows.Close()
+
+	summaries := []Summary{}
+	for rows.Next() {
+		var summary Summary
+		if err := rows.Scan(&summary.ID, &summary.FormID, &summary.FormVersion, &summary.Status, &summary.UpdatedAt); err != nil {
+			return nil, ErrUnavailable
+		}
+
+		summaries = append(summaries, summary)
+	}
+
+	if rows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+
+	return summaries, nil
+}
+
 // FindByForm returns the ID of the owner's draft for a form, when there is one.
 func (s *PgStore) FindByForm(ctx context.Context, owner citizen.Owner, formID string) (string, bool, error) {
 	var id string

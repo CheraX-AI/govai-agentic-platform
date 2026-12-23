@@ -13,6 +13,7 @@ import ChatPage from '../pages/ChatPage'
 import HomePage from '../pages/HomePage'
 import RecentPage from '../pages/RecentPage'
 import WalletPage from '../pages/WalletPage'
+import ArtifactsPage from '../pages/ArtifactsPage'
 import NotificationsPage from '../pages/NotificationsPage'
 import NotificationSettingsPage from '../pages/NotificationSettingsPage'
 import { isConversationId } from '../services/chatApi'
@@ -66,7 +67,7 @@ export default function ApplicationRoutes({ path, onLogout }: {
     reset()
     navigate('/app/home')
   }
-  const page = path === '/app/profile' ? 'profile' : path === '/app/wallet' ? 'wallet' : path === '/app/notifications/settings' ? 'notification-settings'
+  const page = path === '/app/profile' ? 'profile' : path === '/app/wallet' ? 'wallet' : path === '/app/artifacts' ? 'artifacts' : path === '/app/notifications/settings' ? 'notification-settings'
     : path === '/app/notifications' ? 'notifications'
       : path === '/app/chat' ? 'chat' : path === '/app/recent' ? 'recent' : 'home'
   // The sidebar's recent-chats list reads the shared saved-chat list.
@@ -96,6 +97,7 @@ export default function ApplicationRoutes({ path, onLogout }: {
               : page === 'notification-settings' ? <NotificationSettingsPage />
                 : page === 'chat' ? <ChatPage conversation={conversation} />
                   : page === 'wallet' ? <WalletPage />
+                  : page === 'artifacts' ? <ArtifactsPage />
                   : page === 'recent' ? <RecentPage list={list} onNewChat={newChat} />
                     : <HomePage conversation={conversation} onOpenChat={openChat} />}
           </ApplicationPageLayout>
