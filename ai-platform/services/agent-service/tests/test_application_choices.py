@@ -2,7 +2,13 @@
 
 import pytest
 
-from app.agents.application_agent.choices import UPLOAD_DONE_MESSAGE, is_cancel, is_upload_done, read_choice, read_consent
+from app.agents.application_agent.choices import (
+    UPLOAD_DONE_MESSAGE,
+    is_cancel,
+    is_upload_done,
+    read_choice,
+    read_consent,
+)
 
 
 @pytest.mark.parametrize(

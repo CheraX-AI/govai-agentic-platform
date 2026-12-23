@@ -66,6 +66,12 @@ describe('ArtifactsPage', () => {
     expect(await screen.findByText('Draft: details missing')).toBeTruthy()
   })
 
+  it('shows no applications while core has no draft routes', async () => {
+    show(service({ listDrafts: vi.fn(async () => { throw new DocumentError(404, 'documents_unavailable') }) }))
+    expect(await screen.findByText(/No applications yet/)).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'National Identity Card (NIC)' })).toBeTruthy()
+  })
+
   it('names forms from their IDs', () => {
     expect(formTitle('passport_renewal.v2')).toBe('Passport renewal v2')
   })

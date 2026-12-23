@@ -1,12 +1,26 @@
 """Tests for the Application Agent's review step: the draft card, choices, confirmation and changes; all data is synthetic."""
 
 import pytest
-from application_fakes import EMAIL, FORM_ID, TITLE, FakeTools, make_draft, make_flow, make_form, make_provider
+from application_fakes import (
+    EMAIL,
+    FORM_ID,
+    TITLE,
+    FakeTools,
+    make_draft,
+    make_flow,
+    make_form,
+    make_provider,
+)
 from pydantic import ValidationError
 
 from app.agents.application_agent.agent import ApplicationAgent
 from app.agents.application_agent.ports import ToolRejectedError
-from app.agents.application_agent.replies import CHOICE_OPTIONS, CONSENT_OPTIONS, REVIEW_OPTIONS, WHICH_DETAIL_REPLY
+from app.agents.application_agent.replies import (
+    CHOICE_OPTIONS,
+    CONSENT_OPTIONS,
+    REVIEW_OPTIONS,
+    WHICH_DETAIL_REPLY,
+)
 from app.agents.application_agent.schemas import ApplicationFlow, DraftResult, FormField
 
 READY = DraftResult(draft_id="d1", status="ready_for_review")
@@ -206,7 +220,12 @@ def test_the_consent_question_offers_yes_and_no():
 
 def test_every_offered_label_is_read_as_its_answer():
 
-    from app.agents.application_agent.choices import is_cancel, read_choice, read_consent, read_review
+    from app.agents.application_agent.choices import (
+        is_cancel,
+        read_choice,
+        read_consent,
+        read_review,
+    )
 
     assert read_consent(CONSENT_OPTIONS[0]) is True and read_consent(CONSENT_OPTIONS[1]) is False
     assert read_choice(CHOICE_OPTIONS[0]) == "upload" and read_choice(CHOICE_OPTIONS[1]) == "type"

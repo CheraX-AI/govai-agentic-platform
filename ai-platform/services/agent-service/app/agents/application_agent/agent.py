@@ -51,9 +51,9 @@ from app.agents.application_agent.replies import (
     draft_saved_reply,
     locked_detail_reply,
     new_value_reply,
-    review_again_reply,
     profile_review_reply,
     retry_fields_reply,
+    review_again_reply,
     upload_pending_reply,
     upload_steps_reply,
     which_service_reply,
@@ -335,9 +335,9 @@ class ApplicationAgent:
         # The citizen can fix only what the citizen typed; any other error needs a profile review
         retry_names = []
         other_errors = 0
-        for error in result.validation_errors:
-            if error.field in input_values:
-                retry_names.append(error.field)
+        for problem in result.validation_errors:
+            if problem.field in input_values:
+                retry_names.append(problem.field)
             else:
                 other_errors += 1
 

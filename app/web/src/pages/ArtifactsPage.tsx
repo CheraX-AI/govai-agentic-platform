@@ -38,7 +38,12 @@ export default function ArtifactsPage({ service = defaultService }: { service?: 
     const controller = new AbortController()
     service.listDrafts(controller.signal)
       .then(items => setDrafts({ status: 'ready', items }))
-      .catch(caught => { if (!controller.signal.aborted) setDrafts({ status: 'error', message: failure(caught) }) })
+      .catch(caught => {
+        if (controller.signal.aborted) return
+        // core serves drafts only with agent access on; until then there are simply no applications
+        if (caught instanceof DocumentError && caught.status === 404) setDrafts({ status: 'ready', items: [] })
+        else setDrafts({ status: 'error', message: failure(caught) })
+      })
     service.listDocuments(controller.signal)
       .then(list => setDocuments({ status: 'ready', items: list.items.filter(item => item.status !== 'discarded') }))
       .catch(caught => { if (!controller.signal.aborted) setDocuments({ status: 'error', message: failure(caught) }) })
