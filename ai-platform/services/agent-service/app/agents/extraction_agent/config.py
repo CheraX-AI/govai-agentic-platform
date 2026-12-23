@@ -1,6 +1,7 @@
 """Extraction settings, read from .env; extraction is off unless EXTRACTION_ENABLED is true."""
 
 import os
+import re
 
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict
@@ -8,11 +9,17 @@ from pydantic import BaseModel, ConfigDict
 from app.agents.extraction_agent.schemas import DOCUMENT_TYPES
 from app.memory.config import ENV_FILE
 
-OCR_ENGINES = ("tesseract", "paddle")
+OCR_ENGINES = ("tesseract", "paddle", "vision")
+FALLBACK_ENGINES = ("tesseract", "paddle", "none")
 OCR_LAYOUTS = ("block", "document", "sparse")
 DEFAULT_DOCUMENT_TYPES = "nic"
 DEFAULT_OCR_ENGINE = "tesseract"
 DEFAULT_OCR_LAYOUT = "block"
+DEFAULT_FALLBACK_ENGINE = "tesseract"
+DEFAULT_VISION_MAX_TOKENS = 2000
+MIN_VISION_MAX_TOKENS, MAX_VISION_MAX_TOKENS = 256, 4096
+# An Azure deployment name; never a URL or a key
+DEPLOYMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 DEFAULT_DEADLINE_SECONDS = 45
 MIN_DEADLINE_SECONDS, MAX_DEADLINE_SECONDS = 10, 90
 DEFAULT_MAX_CONCURRENT = 2
@@ -30,7 +37,7 @@ class ExtractionConfigError(ValueError):
 # Models
 
 class ExtractionSettings(BaseModel):
-    """Which documents are read, which local OCR engine reads them, and the time and load limits."""
+    """Which documents are read, which OCR engine reads them, and the time and load limits."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -41,6 +48,10 @@ class ExtractionSettings(BaseModel):
     max_concurrent: int
     # Sends leftover OCR lines to the chat model; off keeps document text on this server
     model_alignment: bool
+    # Only for ocr_engine "vision": the deployment, its reply limit, and the local engine used when it fails
+    vision_model: str | None = None
+    vision_max_tokens: int = DEFAULT_VISION_MAX_TOKENS
+    ocr_fallback: str = "none"
 
 
 # Public functions
@@ -71,6 +82,7 @@ def load_extraction_settings(environ=None, env_file=ENV_FILE):
             )
         ),
         model_alignment=read_flag(environ, "EXTRACTION_MODEL_ALIGNMENT"),
+        **read_vision(environ),
     )
 
     return settings
@@ -95,6 +107,31 @@ def read_flag(environ, name):
         return False
 
     raise ExtractionConfigError(f"{name} must be true or false")
+
+
+def read_vision(environ):
+
+    # The vision settings are read only when the vision engine is chosen
+    if read_choice(environ, "EXTRACTION_OCR_ENGINE", OCR_ENGINES, DEFAULT_OCR_ENGINE) != "vision":
+        return {}
+
+    # The vision deployment; blank means the chat deployment, which must then read images
+    model = read(environ, "EXTRACTION_VISION_MODEL") or read(environ, "LLM_MODEL")
+    if not DEPLOYMENT_PATTERN.match(model):
+        raise ExtractionConfigError("EXTRACTION_VISION_MODEL or LLM_MODEL must name the vision deployment")
+
+    vision = {
+        "vision_model": model,
+        "vision_max_tokens": int(
+            read_number(
+                environ, "EXTRACTION_VISION_MAX_TOKENS", DEFAULT_VISION_MAX_TOKENS, MIN_VISION_MAX_TOKENS,
+                MAX_VISION_MAX_TOKENS, whole=True,
+            )
+        ),
+        "ocr_fallback": read_choice(environ, "EXTRACTION_OCR_FALLBACK", FALLBACK_ENGINES, DEFAULT_FALLBACK_ENGINE),
+    }
+
+    return vision
 
 
 def read_document_types(value):

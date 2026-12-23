@@ -957,13 +957,15 @@ core-service uploads a citizen's NIC (front and back) or birth certificate and c
 `POST /api/v1/extractions` with the service token. The route is internal and answers
 404 while `EXTRACTION_ENABLED` is off. Use synthetic images only until the data review.
 
-`document images -> local OCR (Tesseract or PaddleOCR) -> label mapping -> normalization -> NIC cross-checks -> candidate fields`
+`document images -> OCR engine (vision model, Tesseract or PaddleOCR) -> label mapping -> normalization -> NIC cross-checks -> candidate fields`
 
 | File | Responsibility |
 | --- | --- |
 | `app/api/extraction.py` | Route, request limits, error codes, `build_extraction` at startup |
 | `app/agents/extraction_agent/config.py` | `EXTRACTION_*` settings |
 | `app/tools/local_ocr.py` | `LocalOcrEngine`: the agent's OCR port on top of `app/extraction` |
+| `app/tools/vision_ocr.py` | `VisionOcrEngine`: reads the photos with an Azure OpenAI vision deployment; `FallbackOcrEngine` |
+| `app/llm/vision.py` | Image messages for the vision deployment, with the output safety check and no tracing |
 | `app/agents/extraction_agent/` | Label mapping, normalization, NIC checks, contract C1 result |
 
 Request (`application/json`, at most two images of 6 MiB each):
@@ -993,10 +995,18 @@ only leftover OCR lines are sent, masked by the provider, and a value the model 
 is kept only when it appears in the OCR text. Startup fails when the chosen engine's
 tools are missing: Pillow and `tesseract`, or `paddleocr` for `EXTRACTION_OCR_ENGINE=paddle`.
 
+With `EXTRACTION_OCR_ENGINE=vision` the photos are rotated upright, shrunk to 2048 px and
+sent to the vision deployment (`EXTRACTION_VISION_MODEL`, or `LLM_MODEL` when blank).
+This sends the document image to Azure, so turn it on only after the data review.
+The model returns field values as JSON; they go through the same normalization and
+NIC checks, with origin `model`. When the deployment fails or times out and at least
+4 seconds are left, `EXTRACTION_OCR_FALLBACK` (default `tesseract`) reads the photos
+instead; `none` turns the fallback off.
+
 Run the tests from this folder:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest tests/test_extraction_config.py tests/test_local_ocr.py tests/test_extraction_api.py -q
+.\.venv\Scripts\python.exe -m pytest tests/test_extraction_config.py tests/test_local_ocr.py tests/test_vision_ocr.py tests/test_extraction_api.py -q
 ```
 
 ## Private-document extraction proof of concept

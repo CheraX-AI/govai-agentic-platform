@@ -4,6 +4,7 @@ import importlib.util
 import io
 import math
 import shutil
+import struct
 
 from pydantic import ValidationError
 
@@ -144,7 +145,7 @@ def fit_pixels(data):
     except ExtractionError:
         raise
 
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, struct.error, Image.DecompressionBombError):
         raise ExtractionError("invalid_document") from None
 
     return shrunk

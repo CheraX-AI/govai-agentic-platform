@@ -84,3 +84,57 @@ def test_error_names_the_variable():
 
     with pytest.raises(ExtractionConfigError, match="EXTRACTION_MAX_CONCURRENT"):
         load(EXTRACTION_ENABLED="true", EXTRACTION_MAX_CONCURRENT="0")
+
+
+# Vision engine
+
+VISION = {"EXTRACTION_ENABLED": "true", "EXTRACTION_OCR_ENGINE": "vision", "LLM_MODEL": "chat-deployment-test"}
+
+
+def test_vision_defaults():
+
+    settings = load(**VISION)
+
+    assert settings.ocr_engine == "vision"
+    assert settings.vision_model == "chat-deployment-test"
+    assert settings.vision_max_tokens == 2000
+    assert settings.ocr_fallback == "tesseract"
+
+
+def test_vision_values_override_defaults():
+
+    values = {
+        "EXTRACTION_VISION_MODEL": "vision-deployment-test",
+        "EXTRACTION_VISION_MAX_TOKENS": "4096",
+        "EXTRACTION_OCR_FALLBACK": "none",
+    }
+
+    settings = load(**VISION, **values)
+
+    assert settings.vision_model == "vision-deployment-test"
+    assert settings.vision_max_tokens == 4096
+    assert settings.ocr_fallback == "none"
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"LLM_MODEL": " ", "EXTRACTION_VISION_MODEL": ""},
+        {"EXTRACTION_VISION_MODEL": "https://x"},
+        {"EXTRACTION_VISION_MAX_TOKENS": "100"},
+        {"EXTRACTION_VISION_MAX_TOKENS": "4097"},
+        {"EXTRACTION_OCR_FALLBACK": "cloud"},
+    ],
+)
+def test_invalid_vision_values_rejected(values):
+
+    with pytest.raises(ExtractionConfigError):
+        load(**{**VISION, **values})
+
+
+def test_vision_values_ignored_for_local_engines():
+
+    settings = load(EXTRACTION_ENABLED="true", LLM_MODEL="chat-deployment-test", EXTRACTION_OCR_FALLBACK="paddle")
+
+    assert settings.vision_model is None
+    assert settings.ocr_fallback == "none"

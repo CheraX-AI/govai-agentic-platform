@@ -14,7 +14,10 @@ from app.agents.extraction_agent.agent import (
     ExtractionInputError,
     create_extraction_agent,
 )
-from app.agents.extraction_agent.config import load_extraction_settings
+from app.agents.extraction_agent.config import (
+    ExtractionConfigError,
+    load_extraction_settings,
+)
 from app.agents.extraction_agent.ports import OcrRejectedError, OcrUnavailableError
 from app.agents.extraction_agent.schemas import (
     MAX_IMAGE_BYTES,
@@ -27,7 +30,9 @@ from app.api.auth import require_service_token
 from app.api.responses import json_response, read_request_id
 from app.deadline import BUDGET_HEADER, Deadline, budget_seconds
 from app.llm.provider import load_llm_provider
+from app.llm.vision import create_vision_provider
 from app.tools.local_ocr import LocalOcrEngine, check_local_ocr
+from app.tools.vision_ocr import FallbackOcrEngine, VisionOcrEngine, check_vision
 
 logger = logging.getLogger(__name__)
 
@@ -151,13 +156,15 @@ def build_extraction():
     if settings is None:
         return None
 
-    # Fail at startup, not per document, when the OCR tools are missing
-    check_local_ocr(settings.ocr_engine)
+    # The vision engine and model alignment both use the chat deployment's endpoint and key
+    provider = None
+    if settings.ocr_engine == "vision" or settings.model_alignment:
+        provider = load_llm_provider()
 
-    # The local engine reads the text; the chat model places leftover labels only when switched on
-    engine = LocalOcrEngine(settings.ocr_engine, settings.ocr_layout)
-    provider = load_llm_provider() if settings.model_alignment else None
-    agent = create_extraction_agent(engine, provider, second_engine=second_ocr_engine(settings))
+    # The OCR engine reads the text; the chat model places leftover labels only when switched on
+    engine, second_engine = build_ocr_engines(settings, provider)
+    alignment = provider if settings.model_alignment else None
+    agent = create_extraction_agent(engine, alignment, second_engine=second_engine)
     runtime = ExtractionRuntime(agent, settings)
 
     logger.info(
@@ -165,6 +172,7 @@ def build_extraction():
         extra={
             "document_types": list(settings.document_types),
             "ocr_engine": settings.ocr_engine,
+            "ocr_fallback": settings.ocr_fallback,
             "model_alignment": settings.model_alignment,
         },
     )
@@ -173,6 +181,35 @@ def build_extraction():
 
 
 # Helper functions
+
+def build_ocr_engines(settings, provider):
+    """The first OCR engine and the optional second reading; fails at startup when tools are missing."""
+
+    # A local engine, with a second Tesseract layout for the fields the first one missed
+    if settings.ocr_engine != "vision":
+        check_local_ocr(settings.ocr_engine)
+        engines = (LocalOcrEngine(settings.ocr_engine, settings.ocr_layout), second_ocr_engine(settings))
+        return engines
+
+    # The vision deployment reads both sides at once, so no second reading is needed
+    check_vision()
+    vision = VisionOcrEngine(create_vision_provider(provider, settings.vision_model, settings.vision_max_tokens))
+    if settings.ocr_fallback == "none":
+        return vision, None
+
+    # A local engine takes over when the vision deployment is down; without its tools there is no fallback
+    try:
+        check_local_ocr(settings.ocr_fallback)
+
+    except ExtractionConfigError:
+        logger.warning("ocr fallback unavailable", extra={"ocr_fallback": settings.ocr_fallback})
+        return vision, None
+
+    fallback = LocalOcrEngine(settings.ocr_fallback, settings.ocr_layout)
+    engines = (FallbackOcrEngine(vision, fallback), None)
+
+    return engines
+
 
 def second_ocr_engine(settings):
 

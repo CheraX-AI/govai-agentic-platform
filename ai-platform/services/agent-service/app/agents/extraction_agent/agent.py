@@ -35,9 +35,8 @@ CROSS_CHECK_CONFIDENCE = "low"
 # A NIC number found by its shape is never "high"; a value worked out from it is "low", so the citizen checks it
 SHAPE_CONFIDENCE = "medium"
 DERIVED_CONFIDENCE = "low"
-# Contract C1 has only "ocr_label" and "model"; values found by shape or worked out from the
-# NIC number come from the OCR text, and an issue code says how each was found
-TEXT_ORIGIN = "ocr_label"
+# Contract C1 has only "ocr_label" and "model"; a value a vision model read, or worked out from it, is "model"
+MODEL_ENGINES = ("azure_openai_vision",)
 NIC_DERIVED_FIELDS = ("date_of_birth", "gender")
 
 
@@ -78,7 +77,7 @@ class ExtractionAgent:
         issues = []
 
         # Normalize the label values, then find the NIC number by its shape
-        values = label_values(specs, match, had_text, today)
+        values = label_values(specs, match, had_text, today, origin_of(ocr))
         shape_values(document_type, ocr, values, issues, today)
 
         # Read the images again with another layout for the fields still empty
@@ -160,7 +159,7 @@ class ExtractionAgent:
 
         # Take label values for the missing fields only, then the NIC number by its shape
         match = map_labels(document_type, ocr)
-        values.update(label_values(missing, match, had_text, today))
+        values.update(label_values(missing, match, had_text, today, origin_of(ocr)))
         shape_values(document_type, ocr, values, issues, today)
 
     def align_leftovers(self, document_type, specs, ocr, match, values, had_text, issues, seconds_left, today):
@@ -259,7 +258,14 @@ def normalize_spec(spec, text, today):
     return normalized
 
 
-def label_values(specs, match, had_text, today):
+def origin_of(ocr):
+
+    origin = "model" if ocr.engine in MODEL_ENGINES else "ocr_label"
+
+    return origin
+
+
+def label_values(specs, match, had_text, today, origin="ocr_label"):
 
     # Normalize each value found by label
     values = {}
@@ -271,7 +277,7 @@ def label_values(specs, match, had_text, today):
         had_text.add(spec.name)
         normalized = normalize_spec(spec, raw.text, today)
         if normalized is not None:
-            values[spec.name] = (normalized, to_confidence(raw.confidence), "ocr_label", raw.side)
+            values[spec.name] = (normalized, to_confidence(raw.confidence), origin, raw.side)
 
     return values
 
@@ -291,7 +297,7 @@ def shape_values(document_type, ocr, values, issues, today):
     confidence = to_confidence(line.confidence)
     if confidence == "high":
         confidence = SHAPE_CONFIDENCE
-    values["nic_number"] = (normalize_value("nic", number, today), confidence, TEXT_ORIGIN, line.side)
+    values["nic_number"] = (normalize_value("nic", number, today), confidence, origin_of(ocr), line.side)
     issues.append("nic_number_found_by_shape")
 
 
@@ -302,7 +308,7 @@ def nic_values(values, had_text, issues, today):
     if entry is None:
         return
 
-    number, _, _, side = entry
+    number, _, origin, side = entry
     encoded = nic_birth_values(number, today)
 
     # Fill only fields the card text did not give; the citizen checks each one
@@ -314,7 +320,7 @@ def nic_values(values, had_text, issues, today):
         if name in had_text:
             issues.append(f"{name}_invalid")
 
-        values[name] = (encoded[name], DERIVED_CONFIDENCE, TEXT_ORIGIN, side)
+        values[name] = (encoded[name], DERIVED_CONFIDENCE, origin, side)
         issues.append(f"{name}_from_nic")
 
 

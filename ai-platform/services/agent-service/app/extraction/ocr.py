@@ -5,6 +5,7 @@ import io
 import math
 import re
 import shutil
+import struct
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
@@ -77,7 +78,7 @@ def load_image(data):
             return image.convert("RGB")
     except ExtractionError:
         raise
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, struct.error, Image.DecompressionBombError):
         raise ExtractionError("invalid_document") from None
 
 
