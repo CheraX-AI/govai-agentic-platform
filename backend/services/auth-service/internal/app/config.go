@@ -6,6 +6,7 @@ import "github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-servic
 
 type Config struct {
 	NotificationRecipient config.NotificationRecipient
+	CitizenDetails        config.CitizenDetails
 	NotificationEvents    config.NotificationEvents
 	Base                  config.Config
 	Database              config.Database
@@ -46,6 +47,10 @@ func LoadConfig(envFile string) (Config, error) {
 	}
 
 	if c.NotificationRecipient, err = config.LoadNotificationRecipient(); err != nil {
+		return Config{}, err
+	}
+
+	if c.CitizenDetails, err = config.LoadCitizenDetails(); err != nil {
 		return Config{}, err
 	}
 

@@ -7,6 +7,7 @@ clear reason when the settings are missing or the container is not running.
 """
 
 import pytest
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.storage.config import load_storage_settings
 from app.storage.exceptions import StorageConfigError
@@ -50,8 +51,8 @@ def store(test_settings):
     except store.client.exceptions.BucketAlreadyExists:
         pass
 
-    except Exception as error:
-        pytest.skip(f"SeaweedFS is not reachable; start it with 'docker compose up -d seaweedfs' ({error})")
+    except (BotoCoreError, ClientError):
+        pytest.skip("SeaweedFS is not reachable; start it with 'docker compose up -d seaweedfs'")
 
     yield store
 

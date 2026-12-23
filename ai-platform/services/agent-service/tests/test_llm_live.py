@@ -1,12 +1,12 @@
 """Tests against the real Azure OpenAI deployment, sending only synthetic text; skipped without the .env settings."""
 
 import pytest
+from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, TEST_API_KEY, real_settings
 from pydantic import SecretStr
 
 from app.agents.knowledge_agent.prompts import build_rag_messages
 from app.llm.exceptions import LLMAuthError
 from app.llm.provider import create_llm_provider, invoke_llm
-from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, TEST_API_KEY, real_settings
 
 
 def test_model_answers_from_the_document():

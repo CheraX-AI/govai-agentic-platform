@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract v0.0.0
+	github.com/CheraX-AI/govai-agentic-platform/backend/pkg/nic v0.0.0
 	github.com/aws/aws-sdk-go-v2 v1.48.0
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.116.0
@@ -71,5 +72,7 @@ require (
 replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn => ../../pkg/authn
 
 replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/chatcontract => ../../pkg/chatcontract
+
+replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/nic => ../../pkg/nic
 
 replace github.com/CheraX-AI/govai-agentic-platform/backend/pkg/notificationcontract => ../../pkg/notificationcontract

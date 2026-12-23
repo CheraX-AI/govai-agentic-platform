@@ -9,7 +9,14 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.api.blocks import MAX_BLOCKS, MAX_REPLY_BYTES, MAX_TEXT_LENGTH, BLOCKS_ADAPTER, go_json_size, https_host
+from app.api.blocks import (
+    BLOCKS_ADAPTER,
+    MAX_BLOCKS,
+    MAX_REPLY_BYTES,
+    MAX_TEXT_LENGTH,
+    go_json_size,
+    https_host,
+)
 from app.api.schemas import ChatResponse, TurnItem, to_chat_response
 
 # The repository root is four folders above this file (tests, agent-service, services, ai-platform)

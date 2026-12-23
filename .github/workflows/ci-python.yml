@@ -3,7 +3,7 @@ name: Python CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, Dev, 'feature/**']
   pull_request:
     branches: [main, Dev]
   workflow_dispatch:
@@ -12,6 +12,84 @@ permissions:
   contents: read
 
 jobs:
+  extraction-check:
+    name: Test - Synthetic English extraction
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build optional local OCR image
+        run: >-
+          docker build --target extraction-check --tag govai-extraction-check:ci
+          -f ai-platform/services/agent-service/Dockerfile ai-platform
+
+      - name: Test actual local PDF and OCR tools
+        run: >-
+          docker run --rm --network none --read-only
+          --memory 768m --cpus 2 --pids-limit 64 --cap-drop ALL
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,noexec,nosuid,size=256m
+          govai-extraction-check:ci
+
+      - name: Measure synthetic field accuracy and latency
+        run: >-
+          docker run --rm --network none --read-only
+          --memory 768m --cpus 2 --pids-limit 64 --cap-drop ALL
+          --security-opt no-new-privileges
+          --tmpfs /tmp:rw,noexec,nosuid,size=256m
+          govai-extraction-check:ci python scripts/evaluate_extraction.py
+          > extraction-summary.json
+
+      - name: Upload synthetic extraction measurements
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: extraction-synthetic-evaluation
+          path: extraction-summary.json
+          retention-days: 14
+
+  postgres-privacy:
+    name: Test - PostgreSQL privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Build local agent test image
+        run: >-
+          docker build --tag govai-agent-privacy-check:ci
+          -f ai-platform/services/agent-service/Dockerfile ai-platform
+
+      - name: Check isolated PostgreSQL encryption and retention
+        shell: bash
+        run: |
+          python ai-platform/services/agent-service/scripts/check_privacy_postgres.py \
+            --image govai-agent-privacy-check:ci | tee safety-postgres-summary.md
+
+      - name: Publish PostgreSQL safety summary
+        if: ${{ !cancelled() && hashFiles('safety-postgres-summary.md') != '' }}
+        run: cat safety-postgres-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PostgreSQL safety report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: safety-postgres-report
+          path: safety-postgres-summary.md
+          retention-days: 14
+
   python-ci:
     name: Test - ${{ matrix.name }}
     runs-on: ubuntu-latest
@@ -23,11 +101,24 @@ jobs:
         include:
           - name: Agent Service
             directory: ai-platform/services/agent-service
-            test_args: tests --ignore=tests/test_llm_live.py --ignore=tests/test_memory_live.py --ignore=tests/test_rag_live.py
+            safety_suite: agent
+            safety_runner: scripts/check_safety.py
+            test_args: >-
+              tests ../../shared/test_privacy.py
+              --ignore=tests/test_llm_live.py
+              --ignore=tests/test_memory_live.py
+              --ignore=tests/test_rag_live.py
 
           - name: Knowledge Service
             directory: ai-platform/services/knowledge-service/rag
-            test_args: tests/unit
+            safety_suite: knowledge
+            safety_runner: ../../agent-service/scripts/check_safety.py
+            test_args: tests/unit ../../../shared/test_privacy.py
+
+          - name: MCP Tool Service
+            directory: ai-platform/services/mcp-tool-service
+            test_args: tests
+            python_version: "3.12"
 
     defaults:
       run:
@@ -35,14 +126,30 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Checkout reviewed department service
+        if: matrix.name == 'MCP Tool Service'
+        uses: actions/checkout@v4
         with:
-          python-version: "3.13"
+          repository: CheraX-AI/govai-demo-department-service
+          ref: 417d923bd51a46cefd20eb29ea4c2d0633d4dc6d
+          path: .ci/department-service
+          persist-credentials: false
+
+      - name: Set up Go for actual department service
+        if: matrix.name == 'MCP Tool Service'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ github.workspace }}/.ci/department-service/go.mod
+          cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python_version || '3.13' }}
           cache: pip
           cache-dependency-path: ${{ matrix.directory }}/requirements.txt
 
@@ -50,7 +157,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          python -m pip install pytest pytest-cov ruff mypy
+          python -m pip install --only-binary=:all: \
+            pytest==9.1.1 pytest-cov==7.0.0 ruff==0.17.6 mypy==2.4.1
+
+      - name: Install optional extraction test dependencies
+        if: ${{ matrix.safety_suite == 'agent' }}
+        run: >-
+          python -m pip install --only-binary=:all: --require-hashes
+          -r requirements-extraction.lock
+
+      - name: Install MCP package
+        if: matrix.name == 'MCP Tool Service'
+        run: python -m pip install --no-deps -e .
 
       - name: Verify dependencies
         run: python -m pip check
@@ -58,15 +176,18 @@ jobs:
       - name: Check critical Python errors
         run: ruff check . --select E9,F63,F7,F82
 
-      - name: Ruff linting report
-        continue-on-error: true
+      - name: Check Python code quality
+        # Preserve Dev's non-blocking MCP diagnostics; AI safety jobs stay strict.
+
+        continue-on-error: ${{ matrix.name == 'MCP Tool Service' }}
         run: ruff check .
 
-      - name: Mypy type checking report
-        continue-on-error: true
-        run: mypy . --ignore-missing-imports
+      - name: Check Python types
+        continue-on-error: ${{ matrix.name == 'MCP Tool Service' }}
+        run: mypy . --explicit-package-bases --ignore-missing-imports
 
       - name: Run unit tests
+        if: matrix.name != 'MCP Tool Service'
         run: |
           python -m pytest ${{ matrix.test_args }} \
             -v \
@@ -75,12 +196,30 @@ jobs:
             --cov-report=xml:coverage.xml \
             --junitxml=test-results.xml
 
+      - name: Run content-free safety regression gate
+        if: ${{ !cancelled() && matrix.safety_suite != '' }}
+        run: python ${{ matrix.safety_runner }} --suite ${{ matrix.safety_suite }}
+
+      - name: Publish safety summary
+        if: ${{ !cancelled() && hashFiles(format('{0}/safety-summary.md', matrix.directory)) != '' }}
+        run: cat safety-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run MCP checks against actual Go service
+        if: matrix.name == 'MCP Tool Service'
+        run: |
+          python scripts/run_department_checks.py \
+            --source-dir "${{ github.workspace }}/.ci/department-service" \
+            -- -v --cov=. --cov-report=term-missing \
+            --cov-report=xml:coverage.xml --junitxml=test-results.xml
+
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: python-reports-${{ strategy.job-index }}
           path: |
             ${{ matrix.directory }}/coverage.xml
             ${{ matrix.directory }}/test-results.xml
+            ${{ matrix.directory }}/safety-results.json
+            ${{ matrix.directory }}/safety-summary.md
           retention-days: 14

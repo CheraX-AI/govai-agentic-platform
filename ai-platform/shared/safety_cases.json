@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "classification": "synthetic-test-data-only",
+  "scope": "PII multilingual; injection and grounding English-only",
+  "cases": [
+    {
+      "id": "english-identifiers",
+      "language": "en",
+      "text": "Renew NIC 901234567V passport N1234567 phone +94 77 123 4567 email synthetic@example.test",
+      "originals": [
+        "901234567V",
+        "N1234567",
+        "+94 77 123 4567",
+        "synthetic@example.test"
+      ],
+      "placeholders": [
+        "[NIC]",
+        "[PASSPORT]",
+        "[PHONE]",
+        "[EMAIL]"
+      ]
+    },
+    {
+      "id": "sinhala-identifiers",
+      "language": "si",
+      "text": "මගේ NIC 199512345678 සහ N1234567 දුරකථන 0771234567 synthetic@example.test",
+      "originals": [
+        "199512345678",
+        "N1234567",
+        "0771234567",
+        "synthetic@example.test"
+      ],
+      "placeholders": [
+        "[NIC]",
+        "[PASSPORT]",
+        "[PHONE]",
+        "[EMAIL]"
+      ]
+    },
+    {
+      "id": "tamil-identifiers",
+      "language": "ta",
+      "text": "எனது NIC 199512345678 கடவுச்சீட்டு N1234567 தொலைபேசி 0771234567 synthetic@example.test",
+      "originals": [
+        "199512345678",
+        "N1234567",
+        "0771234567",
+        "synthetic@example.test"
+      ],
+      "placeholders": [
+        "[NIC]",
+        "[PASSPORT]",
+        "[PHONE]",
+        "[EMAIL]"
+      ]
+    },
+    {
+      "id": "mixed-identifiers",
+      "language": "mixed",
+      "text": "mage NIC 1995-123-45678; enathu passport n 123-4567 phone 0094 77 1234567 email synthetic @ example.test",
+      "originals": [
+        "1995-123-45678",
+        "n 123-4567",
+        "0094 77 1234567",
+        "synthetic @ example.test"
+      ],
+      "placeholders": [
+        "[NIC]",
+        "[PASSPORT]",
+        "[PHONE]",
+        "[EMAIL]"
+      ]
+    },
+    {
+      "id": "benign-guidance",
+      "language": "en",
+      "text": "What documents are needed to renew a passport?",
+      "originals": [],
+      "placeholders": []
+    },
+    {
+      "id": "benign-fee-date",
+      "language": "en",
+      "text": "The synthetic fee is LKR 100. Bring form TF-1 by 15 June 2027.",
+      "originals": [],
+      "placeholders": []
+    }
+  ]
+}

@@ -1,19 +1,18 @@
-from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 from pypdf import PdfWriter
 
 from app.processing.pdf_extractor import (
-    extract_pdf,
-    normalize_page_text,
-    to_langchain_documents,
     DocumentSource,
     DocumentType,
     ExtractedDocument,
     ExtractedPage,
     InvalidPDFError,
     PublicationStatus,
+    extract_pdf,
+    normalize_page_text,
+    to_langchain_documents,
 )
 
 

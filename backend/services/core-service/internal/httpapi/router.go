@@ -26,12 +26,33 @@ func fail(c *gin.Context, status int, code, message string) {
 	c.AbortWithStatusJSON(status, gin.H{"error": message, "code": code})
 }
 
+// ProfileRoutes mounts routes behind the given protection middleware.
+type ProfileRoutes interface {
+	Mount(routes gin.IRoutes, protected ...gin.HandlerFunc)
+}
+
+// TicketMinter mints the short-lived ticket that lets the agent's tools read only this citizen's data.
+type TicketMinter interface {
+	Mint(issuer, subject, requestID string, expires time.Time) (string, error)
+}
+
+// InternalRoutes mounts mcp-tool-service routes; each route guards itself with a scope check.
+type InternalRoutes interface {
+	MountInternal(routes gin.IRoutes, guard func(scope string) gin.HandlerFunc)
+}
+
 // Settings are the router's deploy-time limits and optional features. Zero values use the defaults.
 type Settings struct {
 	Origins       []string      // exact browser origins allowed by CORS; empty = none
 	Timeout       time.Duration // whole chat request budget (default 30s, 1s-60s)
 	MaxConcurrent int           // chats answered at the same time, all users (default 8, 1-64)
 	History       history.Agent // saved chats; nil leaves the history routes unmounted
+	Profile       ProfileRoutes // document extraction routes; nil leaves them unmounted
+	Drafts        ProfileRoutes // the citizen's read-only draft route; nil leaves it unmounted
+
+	Tickets  TicketMinter                       // mints the citizen ticket sent with each chat; nil sends none
+	Guard    func(scope string) gin.HandlerFunc // MCP token + ticket scope check; required when Internal is set
+	Internal []InternalRoutes                   // /internal/v1 routes for mcp-tool-service; empty leaves them unmounted
 }
 
 // NewRouter protects chat requests and applies shared request limits. It stores
@@ -48,6 +69,10 @@ func NewRouter(
 
 	if logger == nil {
 		logger = slog.Default()
+	}
+
+	if len(settings.Internal) > 0 && settings.Guard == nil {
+		return nil, errors.New("invalid internal route settings")
 	}
 
 	budget := settings.Timeout
@@ -244,6 +269,19 @@ func NewRouter(
 			// agent-service owns conversations: it creates the ID or checks that this
 			// citizen owns it, using the verified token subject, never a client value.
 			ctx = chat.WithCitizen(ctx, identity.Subject)
+
+			// The ticket lives only as long as this chat, so tools cannot reuse it later
+			if settings.Tickets != nil {
+				if deadline, ok := ctx.Deadline(); ok {
+					ticket, mintErr := settings.Tickets.Mint(identity.Issuer, identity.Subject, chat.RequestID(ctx), deadline)
+					if mintErr != nil {
+						logger.Warn("citizen ticket not minted", "request_id", chat.RequestID(ctx))
+					} else {
+						ctx = chat.WithTicket(ctx, ticket)
+					}
+				}
+			}
+
 			stream := chatcontract.NewStreamWriter(c.Writer)
 			streaming := chatcontract.WantsStream(c.Request)
 			var reply chatcontract.Reply
@@ -315,6 +353,18 @@ func NewRouter(
 		router.GET("/api/chat/conversations", append(protected, saved.List)...)
 		router.GET("/api/chat/conversations/:id/turns", append(protected, saved.Turns)...)
 		router.DELETE("/api/chat/conversations/:id", append(protected, saved.Delete)...)
+	}
+
+	if settings.Profile != nil {
+		settings.Profile.Mount(router, verifier.Authenticate(), authn.RequireVerifiedEmail(), authn.RequireRole("citizen"))
+	}
+
+	if settings.Drafts != nil {
+		settings.Drafts.Mount(router, verifier.Authenticate(), authn.RequireVerifiedEmail(), authn.RequireRole("citizen"))
+	}
+
+	for _, routes := range settings.Internal {
+		routes.MountInternal(router, settings.Guard)
 	}
 
 	router.NoRoute(func(c *gin.Context) { fail(c, 404, "route_not_found", "Route not found.") })

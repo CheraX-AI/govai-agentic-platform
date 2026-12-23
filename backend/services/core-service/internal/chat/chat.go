@@ -22,6 +22,9 @@ var (
 // maxCitizenLength matches the agent's limit for a Keycloak subject.
 const maxCitizenLength = 255
 
+// maxTicketLength matches the limit the agent and mcp-tool-service enforce on a citizen ticket.
+const maxTicketLength = 4096
+
 type Agent interface {
 	Ask(context.Context, chatcontract.Question) (chatcontract.Reply, error)
 }
@@ -76,4 +79,32 @@ func citizenFrom(ctx context.Context) string {
 	}
 
 	return subject
+}
+
+type ticketKey struct{}
+
+// WithTicket carries the citizen ticket core minted for this chat; the HTTP adapter sends it as X-GovAI-Citizen-Ticket.
+func WithTicket(ctx context.Context, ticket string) context.Context {
+	return context.WithValue(ctx, ticketKey{}, ticket)
+}
+
+// RequestID returns the request ID set by WithRequestID, or "" when it is missing or unsafe.
+func RequestID(ctx context.Context) string {
+	return requestIDFrom(ctx)
+}
+
+func ticketFrom(ctx context.Context) string {
+	ticket, _ := ctx.Value(ticketKey{}).(string)
+	if len(ticket) == 0 || len(ticket) > maxTicketLength {
+		return ""
+	}
+
+	// Printable ASCII only, so the value is a safe header
+	for _, r := range ticket {
+		if r <= 32 || r >= 127 {
+			return ""
+		}
+	}
+
+	return ticket
 }

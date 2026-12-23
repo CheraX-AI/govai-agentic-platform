@@ -24,7 +24,11 @@ if str(RAG_ROOT) not in sys.path:
 from pydantic import ValidationError
 
 from app.embeddings.exceptions import format_validation_error
-from app.processing.pdf_extractor import DocumentSource, DocumentType, PDFExtractionError
+from app.processing.pdf_extractor import (
+    DocumentSource,
+    DocumentType,
+    PDFExtractionError,
+)
 from app.storage.config import load_storage_settings
 from app.storage.exceptions import StorageError
 from app.storage.object_storage import create_document_store

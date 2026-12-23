@@ -4,7 +4,7 @@ import { ComposerPrimitive, useAuiState } from '@assistant-ui/react'
 import { strings } from '../../chat/strings'
 import type { Conversation } from '../../chat/useConversation'
 
-export function AssistantComposer({ conversation }: { conversation: Conversation }) {
+export function AssistantComposer({ conversation, onAttach }: { conversation: Conversation; onAttach?: () => void }) {
   const composing = useRef(false)
   const running = useAuiState(state => state.thread.isRunning)
   const text = useAuiState(state => state.composer.text)
@@ -49,6 +49,16 @@ export function AssistantComposer({ conversation }: { conversation: Conversation
           }
         }}
       />
+      {onAttach && (
+        <>
+          <span className="chat-divider" aria-hidden="true" />
+          <button type="button" className="chat-attach" aria-label={strings.attach} title={strings.attachTitle} onClick={onAttach}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+            </svg>
+          </button>
+        </>
+      )}
       <span className="chat-divider" aria-hidden="true" />
       <button type="button" className="chat-mic" disabled aria-label={strings.micUnavailable} title={strings.micTitle}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -1,0 +1,15 @@
+[
+  {"input": "199013700000", "valid": true, "kind": "new", "month": 5, "day": 16, "female": false},
+  {"input": "199063700000", "valid": true, "kind": "new", "month": 5, "day": 16, "female": true},
+  {"input": "901370000V",   "valid": true, "kind": "old", "month": 5, "day": 16, "female": false},
+  {"input": "901370000v",   "valid": true, "kind": "old", "month": 5, "day": 16, "female": false},
+  {"input": "200006000000", "valid": true, "kind": "new", "month": 2, "day": 29, "female": false},
+  {"input": "199000000000", "valid": true, "kind": "new", "birth_error": true},
+  {"input": "199036700000", "valid": true, "kind": "new", "birth_error": true},
+  {"input": "199050000000", "valid": true, "kind": "new", "birth_error": true},
+  {"input": "199086700000", "valid": true, "kind": "new", "birth_error": true},
+  {"input": "1990 1370 0000", "valid": false},
+  {"input": "90137000V", "valid": false},
+  {"input": "901370000A", "valid": false},
+  {"input": "", "valid": false}
+]

@@ -1,19 +1,33 @@
 # agent-service
 
-LangGraph agents for GovAI. Clients talk only to the agents; the Knowledge Agent
-answers questions from the government documents in the knowledge service (RAG),
-which it reaches through the knowledge service's internal retrieval API.
+LangGraph agents for GovAI. Clients talk only to the agents. The Orchestrator
+(`app/agents/orchestrator`) validates each message, routes it to an agent, and keeps the
+conversation memory. The Knowledge Agent answers questions from the government
+documents in the knowledge service (RAG), through its internal retrieval API.
 
 ```text
 core-service (Go) ── POST /api/v1/chat ──► app/api (FastAPI)
 Client (Chainlit chat, LangGraph Studio)         │
-   └─► graph: intent node ◄──────────────────────┘
-         ├─ chat or unclear message ─► short reply or clarifying question (no RAG)
-         └─ service request ─► knowledge_agent node ─► KnowledgeAgent
+   └─► Orchestrator graph ◄──────────────────────┘
+         input_validation ─► input_safety ─► router
+           ├─ knowledge ─► [context_update] ─► KnowledgeAgent
+           └─ small_talk ─► SmallTalkResponder
+         then response_validation ─► [summarize] ─► [remember]
+         KnowledgeAgent
+         ├─ search query from the context step, else the follow-up rewritten to stand alone
          ├─ KnowledgeRagClient ── POST /api/v1/retrieve ──► knowledge-service (RAG)
          ├─ RAG prompt with the numbered chunks
-         └─ Azure OpenAI chat model ─► answer (sources are not shown)
+         └─ Masked Azure OpenAI call ─► validated answer
 ```
+
+All model paths use the same external-provider privacy boundary. The optional
+grounding mode retains server-built citations; the default legacy mode removes
+model-written document-number markers. Model text is buffered until validation
+before it is released through the streaming API.
+
+A new agent (e.g. Application or Booking) adds a route in `orchestrator/constants.py`,
+its description in `orchestrator/prompts.py`, and its node in `build_graph()`. It answers
+through `answer(question, request_id=None, history=())`, like the Knowledge Agent.
 
 ## Folder structure
 
@@ -25,11 +39,9 @@ agent-service/
 │   │   ├── conversations.py        # History routes: list, turns, delete one, delete all
 │   │   ├── schemas.py              # Chat and history models: the core-service contract
 │   │   ├── responses.py            # Fixed error responses and request IDs
-│   │   ├── auth.py                 # Service token check (constant time) and X-GovAI-Citizen
+│   │   ├── auth.py                 # Service token check (constant time), X-GovAI-Citizen, and the optional citizen ticket
 │   │   └── config.py               # AGENT_API_AUTH_MODE and AGENT_API_TOKEN read from .env
-│   ├── graph/
-│   │   ├── constants.py            # Node names, citizen replies, and failure codes
-│   │   └── workflow.py             # AgentState, IntentNode, ContextUpdateNode, KnowledgeAgentNode, SummarizeNode, RememberNode, build_graph(), create_graph()
+│   ├── background_loop.py          # An asyncio loop in a background thread (checkpointer and MCP tools)
 │   ├── intent/
 │   │   ├── models.py               # IntentDecision: chat, clarify or service_request, and the checks on its reply
 │   │   └── router.py               # IntentRouter: one small LLM call per message for the intent, and the reply for chat or clarify
@@ -47,20 +59,45 @@ agent-service/
 │   │   ├── checkpointer.py         # open_checkpointer(): LangGraph AsyncPostgresSaver (short-term memory)
 │   │   ├── encryption.py           # Key ring: AES-256-GCM with key IDs, for turns and checkpoints
 │   │   ├── errors.py               # MemoryUnavailableError, MemoryDataError
-│   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize
+│   │   └── window.py               # Which turns are kept: last N answered, no failures or repeats; the next batch to summarize; recent history for prompts
 │   ├── agents/
-│   │   └── knowledge_agent/
-│   │       ├── agent.py            # KnowledgeAgent: retrieve, prompt, LLM, remove [n] markers
+│   │   ├── orchestrator/           # The Orchestrator: validation, routing, memory
+│   │   │   ├── constants.py        # Node names, routes, citizen replies, and failure codes
+│   │   │   ├── state.py            # AgentState: the conversation state every node shares
+│   │   │   ├── nodes.py            # InputValidationNode, AgentNode (runs any agent), KnowledgeAgentNode, RememberNode
+│   │   │   ├── memory_nodes.py     # IntentNode, ContextUpdateNode, SummarizeNode
+│   │   │   ├── application_node.py # ApplicationAgentNode: one application turn with tools from the run's citizen ticket
+│   │   │   ├── router.py           # Router: picks the agent for each message (falls back to knowledge)
+│   │   │   ├── small_talk.py       # SmallTalkResponder: greetings, questions about GovAI, redirects
+│   │   │   ├── prompts.py          # Router and small-talk prompts
+│   │   │   └── workflow.py         # build_graph(), create_agents(), create_graph()
+│   │   ├── validation.py           # clean_question: question limits and citizen replies (shared)
+│   │   ├── knowledge_agent/
+│   │       ├── agent.py            # KnowledgeAgent: rewrite, retrieve, prompt, LLM, remove [n] markers
+│   │       ├── rewrite.py          # Rewrites a follow-up into a standalone search query
 │   │       ├── schemas.py          # KnowledgeSource, ServiceScope, KnowledgeAnswer
 │   │       ├── prompts.py          # Builds the chat messages from SYSTEM_PROMPT, the documents and the chat; LangSmith run config
-│   │       ├── system_prompt.py    # SYSTEM_PROMPT: the only instruction that shapes the chat reply
-│   │       └── validation.py       # clean_question: question limits and citizen replies
+│   │       └── answer_prompt.py    # SYSTEM_PROMPT for the answer step: grounded answers from the knowledge base only
+│   │   └── application_agent/      # Wired behind APPLICATION_AGENT_ENABLED (off by default)
+│   │       ├── agent.py            # ApplicationAgent: one turn from service choice to a saved draft
+│   │       ├── schemas.py          # Tool data, ApplicationFlow, ApplicationTurn
+│   │       ├── ports.py            # ApplicationTools port and tool errors
+│   │       ├── mapping.py          # Maps a form onto the confirmed profile, no model call
+│   │       ├── answers.py          # Reads the citizen's answer: code parsers first, then one small model call
+│   │       ├── selection.py        # Picks the service the citizen asks for
+│   │       ├── prompts.py          # Service and answer prompts, messages, JSON reply reader
+│   │       └── replies.py          # Fixed replies that never repeat a value
 │   ├── tools/
-│   │   └── knowledge_rag_client.py # KnowledgeRagClient for the knowledge-service retrieval API
+│   │   ├── knowledge_rag_client.py # KnowledgeRagClient for the knowledge-service retrieval API
+│   │   ├── citizen_ticket.py       # CitizenTicket: holds the ticket so it is never copied into logs or checkpoints
+│   │   ├── mcp_config.py           # MCP tool service settings (APPLICATION_AGENT_ENABLED, MCP_TOOL_*)
+│   │   ├── mcp_shapes.py           # MCP tool results into the agent's models, and drafts into tool arguments
+│   │   └── mcp_application_tools.py # McpToolsFactory and McpApplicationTools: the agent's tools over MCP
 │   └── llm/
 │       ├── config.py               # Azure OpenAI chat model settings read from .env
 │       ├── exceptions.py           # LLM errors and safe error summaries
-│       └── provider.py             # LLMProvider: create the Azure OpenAI client, invoke it, classify errors
+│       ├── provider.py             # LLMProvider: create the Azure OpenAI client, invoke it, classify errors
+│       └── tracing.py              # LangSmith run config for any agent's LLM call
 ├── scripts/
 │   ├── chat_ui.py                  # Chainlit chat with the agent graph
 │   ├── check_llm.py                # Sends one synthetic question to the configured model
@@ -219,13 +256,15 @@ Add these to `agent-service/.env` (all required, no defaults):
 
    Or run everything in Docker, see [Run with Docker](#run-with-docker).
 
-Every question is one LangSmith trace: the graph run, the `intent` call, the `knowledge_rag_retrieve`
-retriever step (the chunks used), and the `knowledge_agent_answer` Azure OpenAI call.
+Every question is one LangSmith trace: the graph run, the `router_route` call, then
+either `small_talk_answer`, or `knowledge_agent_rewrite` (follow-ups without a context query only),
+the `knowledge_rag_retrieve` retriever step (the chunks used), and the
+`knowledge_agent_answer` Azure OpenAI call.
 
 ### Use in code
 
 ```python
-from app.graph.workflow import create_graph
+from app.agents.orchestrator.workflow import create_graph
 from langchain_core.messages import HumanMessage
 
 graph = create_graph()
@@ -234,7 +273,8 @@ result = graph.invoke(
     {"run_name": "govai_chat", "metadata": {"request_id": request_id}},
 )
 reply = result["messages"][-1].content          # the answer text
-answer = result["knowledge_answer"]            # answer, scope, prompt_version (None on failure)
+answer = result["knowledge_answer"]            # answer, scope, prompt_version (None on failure or small talk)
+route = result["route"]                         # "knowledge" or "small_talk" (None when the message was invalid)
 ```
 
 ### Errors
@@ -243,14 +283,16 @@ The graph never shows internal errors. The details are logged with the request I
 
 | Situation | Reply |
 | --- | --- |
-| A greeting, thanks or small talk (e.g. "Hi", "Ayubowan", "ස්තූතියි", "நன்றி") | The intent node's short reply in the same language; no documents and no answer call |
-| A request too vague to tell what the citizen wants, e.g. "I need help" | The intent node asks one clarifying question; no documents |
+| Greeting, thanks, a question about GovAI, or an unrelated request | The router sends it to small talk: a short reply, no documents |
 | Documents found | The answer, without naming the documents |
-| A government service the documents do not cover | The model says GovAI has no official information on it yet and points to the relevant authority; it never answers from its own knowledge |
-| Not about government services | The model declines and redirects to government services, following `SYSTEM_PROMPT` |
+| A government service the documents do not cover | The Knowledge Agent says GovAI has no official information on it yet and points to the relevant authority; it never answers from its own knowledge |
+| No matching documents | The Knowledge Agent says it could not find the information, following `SYSTEM_PROMPT` |
+| Router fails or replies with an unknown route | The message goes to the Knowledge Agent |
+| Query rewrite fails | The citizen's own words are searched |
+| Small-talk model call fails | The same "temporarily unavailable" message as below |
 | Knowledge service down or timed out (`KnowledgeServiceUnavailableError`) | "The GovAI assistant is temporarily unavailable. Please try again in a few moments." |
 | Azure OpenAI failed (`LLMError` subclasses) | The same message |
-| Empty or too long question | A reply that says how to ask (the knowledge service is not called) |
+| Empty or too long question | A reply that says how to ask (no router, agent or knowledge service call) |
 | A message under 3 characters, e.g. "hi" or "ok" | Not searched; the model answers it without documents |
 | Missing setting | `create_graph()` stops with a message naming the variable |
 
@@ -450,18 +492,18 @@ Both stores are tables in the PostgreSQL database `govai_agent`.
   bounded and no turn is lost: later turns summarize them, one batch per turn. The Knowledge Agent
   gets the summary in its system message, as data. A new topic keeps the summary.
 - **Future work.** Summarizing asynchronously, after the reply, so the citizen never waits for it.
-- **Intent.** Every message first goes to the intent node: one small LLM call with the same
+- **Intent (optional).** When `build_graph()` gets an `intent_router`, every valid message first goes to the intent node, before the router (the API does not pass one: the router and small talk answer chat): one small LLM call with the same
   `LLM_MODEL`, its own client (150 output tokens, a 3-second timeout, no retry) and a compact
   prompt (version `intent-v1`). It gets the context's service and intent, the previous question
   and the last 300 characters of the previous reply (emails and long digit runs removed), and the
   newest message. `chat` (greetings, thanks, "who are you") gets a short natural reply and
   `clarify` (it cannot tell what the citizen wants) gets one clarifying question; both skip the
   context call, the search and the answer call, and are saved as answered turns, with the context
-  left as it was. `service_request`, including follow-ups, goes to the workflow below unchanged.
+  left as it was. `service_request`, including follow-ups, goes on to the router unchanged.
   The node never states service facts: a reply over 400 characters or holding a number or a link
   is rejected, and the message goes to the workflow instead, whose answers come from the documents.
   A failed or invalid call, less than 12 seconds left, or an empty or too long message also goes
-  to the workflow. Logs and traces get only the intent label. Without memory the node still runs.
+  to the router. Logs and traces get only the intent label. Without memory the node still runs.
 - **Conversation context.** Before each answer a small LLM call (only the previous context, the
   citizen's previous question (at most 200 characters, emails and long digit runs removed) and the
   newest message, never the chat) updates the active service, the intent and up to 6 task details;
@@ -514,6 +556,32 @@ Both stores are tables in the PostgreSQL database `govai_agent`.
 | `AGENT_MEMORY_IN_FLIGHT_SECONDS` | 40-600, default 45: a pending question older than this was abandoned; always longer than any request deadline |
 | `AGENT_MEMORY_REPLAY_SECONDS` | 0-3600, default 600 |
 | `AGENT_MEMORY_SUMMARY_MAX_TOKENS` | 100-700, default 300: longest summary of the turns older than the window |
+| `AGENT_MEMORY_POOL_MIN_SIZE` | 1-20, default 1: connections each of the two pools keeps open |
+| `AGENT_MEMORY_POOL_MAX_SIZE` | 1-50, default 4: most connections each pool opens; not below the minimum |
+| `AGENT_MEMORY_POOL_TIMEOUT_SECONDS` | 1-30, default 5: seconds to wait for a free connection |
+| `APPLICATION_AGENT_ENABLED` | `true` or `false`, default `false`: see "Application Agent and MCP" |
+| `MCP_TOOL_URL` | Required when enabled: `https://...`, or `http://` for loopback or a host in `MCP_TOOL_INTERNAL_HOSTS`; no credentials or query |
+| `MCP_TOOL_TOKEN` | Secret, required when enabled: bearer token of the MCP tool service, 32-8192 printable characters |
+| `MCP_TOOL_TIMEOUT_SECONDS` | Above 0 and at most 30, default 10: one tool call |
+| `MCP_TOOL_INTERNAL_HOSTS` | Lowercase host names allowed over plain http, comma separated |
+
+Pool sizing: `replicas x uvicorn workers x 2 pools x AGENT_MEMORY_POOL_MAX_SIZE` must not exceed
+the share of PostgreSQL `max_connections` that the `govai_agent` login may use.
+
+### Application Agent and MCP
+
+The Application Agent prepares an application draft from the citizen's confirmed profile and
+documents. It is off by default (`APPLICATION_AGENT_ENABLED=false`). When it is on:
+
+- It needs memory (`AGENT_MEMORY_DATABASE_URL`): an application spans turns. With memory off, startup
+  logs a warning and the agent stays off.
+- Its tools run on the MCP tool service (`MCP_TOOL_URL`), one MCP session per call, with the bearer
+  token `MCP_TOOL_TOKEN`.
+- core-service sends the citizen ticket in `X-GovAI-Citizen-Ticket`. The agent passes it on to the
+  MCP tool service and never decodes, stores or logs it; it is kept in a `CitizenTicket` object so
+  LangGraph does not copy it into checkpoint or trace metadata.
+- Keep it off until the citizen tools exist on the MCP tool service (plan Phase F) and the
+  department form fields carry a label and source (plan C5); until then every form read is rejected.
 
 ### One-time setup
 
@@ -538,7 +606,7 @@ Remove-Item Env:AGENT_MEMORY_OWNER_DATABASE_URL
 `scripts/memory_tables.sql`; it is safe to run again. Run it again after upgrading
 `langgraph-checkpoint-postgres`: the runtime login cannot migrate, so the API does not start
 on an older checkpoint schema. Also run it again after upgrading agent-service when
-`memory_tables.sql` changed (for example the `context_ciphertext`, `attempt` and `client_message_id` columns): the API checks for them
+`memory_tables.sql` changed (for example the `context_ciphertext`, `application_ciphertext`, `attempt` and `client_message_id` columns): the API checks for them
 and does not start without them.
 
 ### Rotating the key
@@ -609,20 +677,23 @@ Then open http://127.0.0.1:8502 for the chat, or LangGraph Studio at
 
 ## Prompt templates
 
-The Knowledge Agent prompts are in `app/agents/knowledge_agent/prompts.py`.
+Each agent keeps its own prompts. The Orchestrator's router and small-talk prompts
+(GovAI persona, greetings, off-topic redirects) are in `app/agents/orchestrator/prompts.py`.
+The Knowledge Agent prompts are in `app/agents/knowledge_agent/`:
 
 | Name | Purpose |
 | --- | --- |
-| `PROMPT_VERSION` | `v8`; change it whenever a prompt's wording changes |
-| `SYSTEM_PROMPT` | The agent's whole behaviour, in `system_prompt.py` |
+| `PROMPT_VERSION` | `v11`, in `prompts.py`; change it whenever the answer prompt's wording changes |
+| `SYSTEM_PROMPT` | Grounding rules only, in `answer_prompt.py`: knowledge base as sole source, history only to resolve references, no sources named. The Knowledge Agent always answers at temperature 0.1 (`KNOWLEDGE_TEMPERATURE` in `agent.py`), whatever `LLM_TEMPERATURE` says |
+| `REWRITE_PROMPT` | Turns a follow-up into a standalone search query, in `rewrite.py` (`REWRITE_PROMPT_VERSION`) |
 | `AVAILABLE_DOCUMENTS_SCOPE` | The default scope: every published document in the knowledge service |
 | `build_rag_messages(question, sources, history)` | System message (`SYSTEM_PROMPT` + knowledge base), the earlier chat, then the question |
 | `format_context(sources)` | Numbers the documents and wraps their text in `<document>` tags |
 | `build_trace_config(service_scope)` | LangSmith run name, tags, and metadata for a Knowledge Agent call |
 
-`clean_question(question)` is in `validation.py`: it normalises whitespace and checks the question is not empty and at most 1000 characters, raising `InvalidQuestionError` with a reply for the citizen. `build_rag_messages` calls it too.
+`clean_question(question)` is in `app/agents/validation.py`: it normalises whitespace and checks the question is not empty and at most 1000 characters, raising `InvalidQuestionError` with a reply for the citizen. `build_rag_messages` calls it too.
 
-`SYSTEM_PROMPT` is the only instruction that shapes the chat reply: edit `system_prompt.py` to change how the agent behaves.
+`SYSTEM_PROMPT` shapes the Knowledge Agent's answer: edit `answer_prompt.py` to change how it answers.
 
 The question and document text are inserted as values, so braces or instructions
 inside them are never treated as template code. A `<document>` tag inside a chunk is
@@ -647,6 +718,12 @@ agent = KnowledgeAgent(provider=provider, rag_client=rag_client, service_scope=s
 ```
 
 ## LangSmith tracing
+
+**Citizen API behavior:** GA-219 disables LangSmith tracing in the request context,
+including explicit parent tracing, and forces content-free diagnostics. The
+development instructions below apply only to standalone synthetic-data tools.
+They must not be used with citizen records. See `ai-platform/README.md` for the
+storage map, retention command and deployment validation limits.
 
 LangChain and LangGraph send traces to LangSmith on their own when the `LANGSMITH_*`
 variables are set; there is no tracing code in this service.
@@ -687,12 +764,147 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
 
 ### Data rules
 
-- Traces leave the server for LangSmith's cloud. Keep tracing off, or inputs and
-  outputs hidden, for real citizen questions unless this has been approved.
+- Traces leave the server for LangSmith's cloud. Use these standalone development
+  tools only with synthetic questions; hiding inputs/outputs alone is not an
+  approval to process citizen data through them.
 - Set the hide variables to `false` only when testing with synthetic questions.
 - Tests never send traces: `tests/conftest.py` turns tracing off for every test run.
 
+## Privacy boundary for the planned extraction workflow
+
+The current provider remains Azure OpenAI. This branch masks external chat and
+embedding payloads; it does not yet provide a local OCR or application-filling
+model adapter. No runtime setting enables original personal values for AI calls.
+The Dev orchestrator has been integrated in this working branch. Its router,
+small-talk and follow-up rewrite paths share the masked provider and sanitized
+history boundary. This does not establish a merge or deployment on Dev.
+
+### Prepared behavior and regression coverage
+
+`tests/test_pii_boundary.py` intercepts actual outgoing SDK request bodies. Tests
+cover non-streaming, synchronous streaming and asynchronous streaming. The router, small-talk and rewrite calls are tested against actual serialized
+SDK requests using multilingual synthetic fixtures. A prompt
+or metadata claim such as `provider_location=local`, `masking_enabled=false` or
+`allow_personal_data=true` cannot bypass the external-provider masking boundary.
+These names are adversarial test inputs, not supported configuration settings.
+The original source messages and fields remain unchanged by outbound masking.
+Images continue to be rejected before any provider request, in all three modes,
+until a separate document-processing boundary is implemented.
+
+Run from `ai-platform/services/agent-service`:
+
+```powershell
+python -m pytest tests/test_pii_boundary.py tests/test_data_privacy.py -q
+```
+
+### Integration contract pending local-server details
+
+The agreed initial document scope is English. Start Member 3's extraction work
+with local Tesseract and PDF text extraction; an LLM fallback depends on measured
+results. Original documents and candidate fields belong in that authorized
+workflow, not in ordinary chat, vector-search collections or model diagnostics.
+
+| Boundary | Planned handling |
+| --- | --- |
+| Private upload | Validate type, size and ownership; retain original files privately. |
+| Local extraction | Read original input inside the approved worker; return validated candidates and source references. |
+| Citizen review | Only the authenticated owner can correct and confirm candidate values. |
+| Draft filling | Read only permitted, confirmed profile fields through backend-authorized tools; save a draft for review. |
+| External AI | Continue masking unnecessary personal values; never fall back from an original-data local request to an external model. |
+| Storage and telemetry | Keep encryption, owner isolation, redacted errors/logs and restricted tracing independent of model location. |
+
+There is no reversible placeholder map. A later authorized operation obtains
+original values from the private document or protected confirmed profile; it must
+not try to reconstruct them from masked chat or checkpoint history. A private IP,
+a hostname containing `local`, a request header or an LLM-produced flag does not
+establish permission by itself.
+
+Before enabling an original-data local model call, agree the model server and API,
+approved endpoint, task-specific input/output contract, authenticated owner/tool
+context, logging/trace behavior and network restrictions. Verify the actual
+outgoing payload with synthetic data, including retries, redirects, error paths
+and refusal to fall back externally. No endpoint or local-model protocol is
+guessed here, and no external-provider privacy check is relaxed by this preparation.
+
 ## Tests
+
+`scripts/profile_grounding.py` measures bounded synthetic validation workloads and
+the existing extractive reference. Its regression checks are in
+`tests/test_grounding_profile.py`; measured costs and limits are documented in the
+AI platform README. This does not benchmark the university deployment.
+
+GA-222's draft English paraphrase examples live in `tests/grounding_english.json`.
+Run `python -m scripts.evaluate_grounding` for an offline baseline and
+`python -m pytest tests/test_grounding_evaluation.py` for its regression checks.
+See `ai-platform/README.md` for result interpretation and candidate input format.
+This evaluates the existing extractive validator; it does not enable paraphrases.
+`tests/grounding_english_holdout.json` provides separate synthetic cases, and
+`scripts/benchmark_grounding.py` measures locally supplied experimental NLI models.
+See the AI platform README for the failed candidate results and corpus limitations.
+`app/agents/knowledge_agent/grounding_facts.py` adds critical-fact checks to that
+offline experiment only, tested in `tests/test_grounding_facts.py` and against
+`tests/grounding_english_critical.json`. The runtime still accepts whole passages.
+
+### GA-223 safety regression gate
+
+Run these commands from the indicated service directory. They use synthetic
+fixtures and stubbed provider transports, with no paid model requests or VM access.
+
+| Directory | Command | Coverage |
+| --- | --- | --- |
+| `ai-platform/services/agent-service` | `python scripts/check_safety.py --suite agent` | Outgoing chat payloads, input injection, malicious RAG passages, output/streaming safety, disabled unverified actions, relevance fallback, citations, encrypted history and telemetry |
+| `ai-platform/services/knowledge-service/rag` | `python ../../agent-service/scripts/check_safety.py --suite knowledge` | Outgoing query/document embeddings, retrieval metadata, provider errors and shared masking |
+| `ai-platform/services/agent-service` | `python scripts/check_privacy_postgres.py --image govai-ci-agent-check:local` | Actual encrypted PostgreSQL storage, owner isolation, retention and key rotation in a disposable local database |
+
+The database command needs local Docker and the locally built image. Build it from
+the repository root using
+`docker build -t govai-ci-agent-check:local -f ai-platform/services/agent-service/Dockerfile ai-platform`.
+Its database uses an isolated internal network, temporary storage and a test-only
+cluster marker. It never accepts an existing database URL and cleans up its own
+generated resources. CI builds the equivalent `govai-agent-privacy-check:ci` image.
+
+The versioned `ai-platform/shared/safety_cases.json` contains synthetic English,
+Sinhala, Tamil and mixed-language PII examples, plus harmless fees, dates and
+guidance. Both actual chat SDK payloads and actual embedding SDK payloads consume
+these cases through mock HTTP transports. Other fixtures stay with the existing
+tests so they remain close to the code they protect:
+
+| Agent tests | Required safety behavior |
+| --- | --- |
+| `test_input_safety.py`, `test_output_safety.py` | Reject recognizable attacks, treat retrieved instructions as untrusted, preserve benign quoted questions and validate before streaming |
+| `test_relevance.py` | Empty, weak or invalid evidence returns the fallback without answer generation |
+| `test_grounding.py`, `test_citation_persistence.py` | Reject fabricated/mismatched evidence, preserve server-built citations and keep persisted provenance encrypted |
+| `test_pii_boundary.py`, `test_data_privacy.py` | Mask real outgoing request bodies; redact logs, retry errors and stored/checkpoint representations |
+| `test_data_privacy_postgres.py` | Verify encryption and ownership against an actual disposable PostgreSQL database |
+| `test_safety_reporting.py` | Fail on missing/skipped groups, collection errors or test errors without printing private failure details |
+
+`.github/workflows/ci-python.yml` runs on feature-branch pushes and pull requests to
+Dev/main. It retains the full offline regression suite and adds these mandatory
+safety gates. Every gate group must collect tests and pass; skips do not count as
+safety acceptance. The separate PostgreSQL job must pass all its tests as well.
+Slower model-dependent evaluation remains manual and is not a prerequisite for
+these deterministic tests. Existing GA-221/GA-222 evaluation tools are described
+above; they do not replace reviewed corpus calibration or deployment acceptance.
+
+The agent/knowledge gates produce ignored local `safety-results.json` and
+`safety-summary.md` files. CI uploads them and publishes the Markdown summary in
+the Actions run. PostgreSQL prints the same summary format with `--console-only`
+because its source mount is read-only; CI saves it as `safety-postgres-summary.md`.
+Reports contain group counts and hashed failing test IDs, without test parameter
+values, captured logs or tracebacks. For local diagnosis, rerun the named test file
+with pytest using synthetic fixtures only. Ordinary unit-test diagnostics are
+separate from these reduced-content safety reports; never add real citizen data
+or credentials to any fixture.
+
+These regressions cover known cases, not every possible attack or identifier.
+English injection/grounding tests follow the current sprint scope; broader
+Sinhala/Tamil attack and grounding evaluation remains Sprint 3. PII tests already
+cover all three languages and mixed-language input. There is no Redis client or
+Redis cache implementation in these services, so Redis contents/TTL are not
+verified by this gate. Retrieval cutoff calibration, approved-source review,
+semantic paraphrase evaluation and live acceptance remain separate work. False
+positives and false negatives found during review must become synthetic regression
+fixtures before adjusting a policy. No deployed settings are changed by this gate.
 
 ```powershell
 pytest
@@ -738,3 +950,371 @@ Live tests are skipped when their settings or services are missing; `pytest -rs`
 | LLM tests | `pytest tests/test_llm_config.py tests/test_llm_provider.py tests/test_llm_live.py` |
 | Prompt tests | `pytest tests/test_knowledge_prompts.py` |
 | Show skipped tests and why | `pytest -rs` |
+
+## Document extraction API
+
+core-service uploads a citizen's NIC (front and back) or birth certificate and calls
+`POST /api/v1/extractions` with the service token. The route is internal and answers
+404 while `EXTRACTION_ENABLED` is off. Use synthetic images only until the data review.
+
+`document images -> OCR engine (vision model, Tesseract or PaddleOCR) -> label mapping -> normalization -> NIC cross-checks -> candidate fields`
+
+| File | Responsibility |
+| --- | --- |
+| `app/api/extraction.py` | Route, request limits, error codes, `build_extraction` at startup |
+| `app/agents/extraction_agent/config.py` | `EXTRACTION_*` settings |
+| `app/tools/local_ocr.py` | `LocalOcrEngine`: the agent's OCR port on top of `app/extraction` |
+| `app/tools/vision_ocr.py` | `VisionOcrEngine`: reads the photos with an Azure OpenAI vision deployment; `FallbackOcrEngine` |
+| `app/llm/vision.py` | Image messages for the vision deployment, with the output safety check and no tracing |
+| `app/agents/extraction_agent/` | Label mapping, normalization, NIC checks, contract C1 result |
+
+Request (`application/json`, at most two images of 6 MiB each):
+
+```json
+{"document_type": "nic", "images": [{"side": "front", "media_type": "image/jpeg", "data": "<base64>"}]}
+```
+
+The reply is contract C1 (`version`, `document_type`, `nic_format`, `fields`, `issues`).
+Every value is a candidate: the citizen reviews it in core-service before it is saved.
+
+| Status | `code` | Meaning for core-service |
+| --- | --- | --- |
+| 400 | `invalid_request`, `document_type_disabled` | Do not retry |
+| 404 | `not_found` | Extraction is off |
+| 413 | `image_too_large` | Do not retry |
+| 422 | `ocr_rejected` | The image could not be read; ask for a new photo |
+| 503 | `extraction_busy`, `extraction_unavailable` | Retry later |
+
+Images above the OCR pixel limit (12 MP) are shrunk in memory first. Each image gets
+the time left of `EXTRACTION_DEADLINE_SECONDS`, never more than the tool's own limit.
+OCR runs off the event loop, and at most `EXTRACTION_MAX_CONCURRENT` documents are
+read at once. Nothing is written to logs except the request ID, codes and counts.
+
+The chat model is not used unless `EXTRACTION_MODEL_ALIGNMENT=true`. When it is on,
+only leftover OCR lines are sent, masked by the provider, and a value the model gives
+is kept only when it appears in the OCR text. Startup fails when the chosen engine's
+tools are missing: Pillow and `tesseract`, or `paddleocr` for `EXTRACTION_OCR_ENGINE=paddle`.
+
+With `EXTRACTION_OCR_ENGINE=vision` the photos are rotated upright, shrunk to 2048 px and
+sent to the vision deployment (`EXTRACTION_VISION_MODEL`, or `LLM_MODEL` when blank).
+This sends the document image to Azure, so turn it on only after the data review.
+The model returns field values as JSON; they go through the same normalization and
+NIC checks, with origin `model`. When the deployment fails or times out and at least
+4 seconds are left, `EXTRACTION_OCR_FALLBACK` (default `tesseract`) reads the photos
+instead; `none` turns the fallback off.
+
+Run the tests from this folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_extraction_config.py tests/test_local_ocr.py tests/test_vision_ocr.py tests/test_extraction_api.py -q
+```
+
+## Private-document extraction proof of concept
+
+Member 3's optional extraction module runs locally without an LLM or network call.
+It is separate from the public knowledge/RAG ingestion pipeline. The current flow is:
+
+`private PDF/image bytes -> native text or page rendering -> local Tesseract -> candidate fields -> citizen review`
+
+The internal extraction API (see "Document extraction API" below) uses this module's
+image OCR through `app/tools/local_ocr.py`. The default application image installs
+English Tesseract for it, but not Poppler or Tamil. The optional
+`extraction-check` Docker target installs Poppler, English/Tamil Tesseract and the
+hash-verified dependencies in `requirements-extraction.lock` for the local prototype.
+The `.txt` file lists direct dependencies; the `.lock` file pins their complete
+dependency tree. CI and Docker install the lock with `--require-hashes` and wheels
+only. The default chat image does not use these optional locks.
+
+Regenerate the locks from this service directory using `uv` (generated with
+version 0.13.15). These commands target Linux and Python 3.13, matching CI and Docker:
+
+```powershell
+uv pip compile requirements-extraction.txt --generate-hashes `
+  --python-version 3.13 --python-platform x86_64-manylinux_2_28 `
+  --only-binary :all: --no-header --no-annotate `
+  --output-file requirements-extraction.lock
+
+uv pip compile requirements-extraction.txt requirements-paddle.txt `
+  --constraint requirements-extraction.lock --generate-hashes `
+  --python-version 3.13 --python-platform x86_64-manylinux_2_28 `
+  --only-binary :all: --no-header --no-annotate `
+  --output-file requirements-paddle.lock
+```
+
+Review package and hash changes, rebuild both optional OCR targets and rerun their
+tests after regeneration. Keep shared dependencies consistent between the locks;
+NumPy stays at the tested version compatible with PaddleOCR.
+
+| File | Responsibility |
+| --- | --- |
+| `app/extraction/pipeline.py` | Validate input and choose native extraction or OCR per page |
+| `app/extraction/ocr.py` | Local tools, image normalization, timeouts and OCR line boxes |
+| `app/extraction/paddle.py`, `paddle_worker.py` | Optional CPU comparison engine and bounded private inference process |
+| `app/extraction/fields.py` | Parse explicit English labels and flag missing/invalid/conflicting fields |
+| `app/extraction/models.py` | Private result representations and unconfirmed candidate values |
+| `tests/extraction_fixtures.py` | Versioned synthetic documents; no real citizen records |
+| `tests/test_extraction.py`, `tests/test_extraction_tools.py` | Contract/privacy checks and actual local tool checks |
+| `scripts/evaluate_extraction.py` | Synthetic field-match, timing and memory measurements without field values |
+
+Supported inputs are PDF, PNG and JPEG. PDF pages with usable native text keep that
+text; scanned pages are rendered individually for OCR. Image normalization handles
+EXIF orientation, transparency, grayscale, contrast and capped upscaling of small
+nonblank images. An arbitrary rotated scan
+without orientation metadata is not automatically corrected. Native text quality
+currently uses a simple character-count/replacement-character heuristic, which does
+not establish the completeness or trustworthiness of a hidden text layer.
+
+The provisional English parser recognizes labelled name, old/new NIC, date of birth
+and address fields. It validates formats, never infers a date from a NIC and never
+silently corrects characters. Real NIC layouts, alternative labels, unsupported
+scripts and unlabelled fields need reviewed samples before expanding these rules.
+OCR confidence is a diagnostic score, not a calibrated field-accuracy guarantee.
+
+All returned fields have `confirmed=false`, and every result requires review.
+`COMPLETED` means the extraction pass finished; it does not mean all fields exist or
+that the document is authentic. Conflicting values are withheld. Page and line
+references are preserved, with bounding boxes on OCR lines. Boxes refer to the
+normalized image or rendered page, not necessarily the original upload coordinates.
+Original document ID, front/back association and citizen ownership must be supplied
+by the future authenticated core-service job contract.
+
+Provisional technical limits are 10 MiB per document, ten PDF pages, 12 million image
+pixels, 100,000 native characters per page, an 8 MiB returned tool-output cap and a
+20-second timeout per tool invocation. These are not product acceptance thresholds.
+Tool output uses temporary files, with a bounded read into Python. A container
+temporary-filesystem limit is still required to bound child-process output on disk.
+The timeout is per invocation, not a complete-document deadline.
+
+Temporary files use generated names and are removed after success or failure.
+Tool diagnostics are discarded; reported failures use fixed codes. Ordinary result
+string representations hide document contents. `candidate_payload()` deliberately
+contains private text and must stay inside the authorized worker/core boundary;
+never put it in logs, public RAG, analytics or an external provider request.
+
+Run from the repository root with local Docker:
+
+```powershell
+docker build --target extraction-check --tag govai-extraction-check:local `
+  --file ai-platform/services/agent-service/Dockerfile ai-platform
+
+docker run --rm --network none --read-only --memory 768m --cpus 2 `
+  --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges `
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m govai-extraction-check:local
+
+docker run --rm --network none --read-only --memory 768m --cpus 2 `
+  --pids-limit 64 --cap-drop ALL --security-opt no-new-privileges `
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m govai-extraction-check:local `
+  python scripts/evaluate_extraction.py
+```
+
+These commands create no database, use no credentials, publish no ports and mount
+no host data. The test image runs as a non-root user with two OCR threads. On a host
+without native tools, ordinary pytest skips the actual-tool tests; the dedicated
+image requires the tools and fails if they are missing. CI includes that separate
+test job and uploads the synthetic measurement report.
+
+Initial fixture-version-1 evaluation on local Docker Desktop with two CPUs and a
+768 MiB limit matched 31 of 39 expected fields (79.5%). Clear/native/scanned/mixed,
+compressed and the tested blurred inputs matched their expected fields. Rotated
+and very small inputs matched none. Blank/unrelated inputs produced no fields.
+Median extraction time was approximately 0.13 seconds per document; the scanned
+fixture took approximately 0.69 seconds. These measurements cover twelve small,
+synthetic labelled cases, not real NIC accuracy or production latency. Linux memory
+high-water marks in the report are cumulative process/largest-child measurements,
+not simultaneous total or per-document memory. Tool versions are reported because
+native packages and the base image can change between builds.
+
+The evaluator reports mismatches even when execution succeeds; it has no agreed
+accuracy pass threshold. A zero exit code only means all cases ran. Representative
+reviewed samples, expected values, mandatory fields and team accuracy/latency targets
+are still needed for a Tesseract feasibility decision. Private storage integration,
+owner authorization, durable job states/retries, confirmation UI and application
+filling are not implemented by this prototype. No vision-model fallback or local
+LLM access to original data has been enabled.
+
+### Local browser upload and full-text review
+
+The optional review app is `app/extraction/review.py`; its HTML, CSS and JavaScript
+stay beside it. It uses the existing FastAPI approach, with no extra frontend
+framework, CDN, provider key, GovAI session or database. The ordinary chat app is
+unchanged. `include_fields=False` bypasses the provisional NIC field parser and
+returns every recognized line for review. No birth-certificate table schema is
+assumed. Printed words may still be missed or reordered; handwriting, photographs,
+stamps, complex tables and document authenticity are not reliably interpreted.
+
+From the repository root, build and run the manual review image:
+
+```powershell
+docker build --target extraction-review --tag govai-extraction-review:local `
+  --file ai-platform/services/agent-service/Dockerfile ai-platform
+
+# Create this dedicated local browser-test network once.
+
+docker network create govai-ocr-review-local
+
+docker run --detach --rm --name govai-ocr-review-local `
+  --network govai-ocr-review-local --publish 127.0.0.1:8095:8095 `
+  --read-only --memory 768m --cpus 2 --pids-limit 64 --cap-drop ALL `
+  --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=256m `
+  govai-extraction-review:local
+```
+
+Open `http://127.0.0.1:8095`. Choose a PDF/PNG/JPEG, then select **Extract all text**.
+Results show complete recognized text per page, native/OCR method, warnings and
+elapsed processing time. Images also have a local preview. Copying requires a
+button click. **Clear document and results** removes the selected document,
+transcription and output from the page. Clearing an active request does not stop an
+already running OCR subprocess; it finishes under its existing resource limits.
+
+Use synthetic test documents first. Under **Check against expected text**, paste a
+manually checked transcription to compare whitespace-normalized text. An exact
+match on one sample is not an accuracy certificate. Test representative layouts,
+rotations, image quality and repeated uploads, and record mistakes and latency
+against team targets before deciding whether the approach is reliable enough.
+
+The local server streams uploads with a size cap, accepts one extraction at a time,
+checks Host/origin and a custom header, disables API documentation/access logs,
+uses no-store responses and displays extracted text as text rather than HTML.
+No original filename is sent to the server. Neither browser storage nor a database
+is used; results are private in-memory data, and tool temporary files are removed.
+The browser-review network permits normal container networking; it is not an
+outbound firewall. The app makes no external AI requests. Automated OCR tests use
+`--network none` separately. The review port is published only on host loopback.
+User-requested clipboard copies are outside the page's clear operation. Do not
+publish this unauthenticated local review tool through a VM ingress or public port.
+Production owner checks, job records and retention belong to the later integration.
+
+To run all extraction tests, including the upload boundary and actual OCR, use the
+same limited `docker run` command above without `--detach`, `--name`, `--network`
+and `--publish`; add `--network none`, then append
+`python -m pytest tests -q --tb=short -p no:cacheprovider` after the image name.
+Stop only this tool when finished with `docker stop govai-ocr-review-local`.
+
+### Optional card framing before OCR
+
+For PNG/JPEG card photos, select **Find and straighten card**. The local OpenCV
+helper in `app/extraction/card.py` searches a bounded, reduced-resolution image
+for one plausible card-shaped quadrilateral and proposes a perspective-corrected
+preview. It never replaces the original automatically. Compare every edge with
+the original, then explicitly select **Use this crop** and extract again. Leave
+the checkbox unchecked to compare the original with the same engine/language.
+
+If the boundary is missing or ambiguous, use **Adjust crop manually** and enter
+left/top/right/bottom percentages of the original. Manual cropping removes
+background without perspective correction. Cropping applies only to image
+uploads; PDFs retain their existing page routing. OCR boxes refer to the processed
+image, not coordinates in the original photo. No crop, coordinates or image is
+saved to a database, browser storage or logs. Both preview and extraction share
+the same upload caps, same-origin guard, no-store policy and single-job lock.
+
+Geometry limits are uncalibrated heuristics. Multiple cards, fingers, blurred
+borders and rounded corners may require manual cropping. Cropping cannot recover
+hidden text or prove identity, authenticity or field accuracy. Measure names,
+dates and identifiers against reviewed transcriptions; recognized character
+counts and OCR scores alone do not establish improvement. No LLM is involved.
+
+### Experimental Tamil and layout comparison
+
+The review page supports explicit English (`eng`), Tamil (`tam`) and mixed
+Tamil/English (`tam+eng`) full-text OCR. Tamil is an experimental manual-test option;
+English remains the only candidate-field parser. Sinhala is not enabled. Select the
+document's language before extracting; uploading Tamil through English OCR does not
+test Tamil recognition. Tamil native PDF text is retained when full-text review is
+selected. A deterministic printed-Tamil PNG fixture uses the installed Noto font
+and known text, separately from any generated handwriting example.
+
+Text-layout choices are the original single-block mode (PSM 6), automatic page
+layout (PSM 3) and scattered text (PSM 11). They are fixed allowlists, not arbitrary
+Tesseract arguments. Recognition uses LSTM (`--oem 1`) with a 300-DPI hint. Compare
+these modes against reviewed expected text; higher OCR confidence does not prove
+that names, dates or handwritten values are correct. No mode is chosen from
+confidence automatically, and no language model guesses corrections.
+
+Small nonblank images are enlarged by at most two times, within the existing pixel
+cap, without aggressive filtering that could erase Tamil vowel marks. This may
+help small printed text, but it does not turn Tesseract into a handwriting model.
+Tamil/English handwritten documents still need separate measured acceptance.
+
+### Optional PaddleOCR comparison
+
+Choose **OCR engine -> PaddleOCR** to compare the same upload with Tesseract. Both
+engines share input limits, native PDF extraction, page rendering, normalization
+and the review-only result. Native PDF text does not invoke either recognizer and
+keeps its native-text label. PaddleOCR detects text regions automatically; the
+Tesseract layout dropdown is disabled while PaddleOCR is selected. There is no
+automatic engine fallback, language-model correction or automatic profile write.
+
+The optional `requirements-paddle.txt` pins PaddleOCR 3.8.0 and CPU PaddlePaddle
+3.3.1. `requirements-paddle.lock` also pins and hashes their indirect dependencies
+and the shared extraction dependencies. They are installed only in the
+`paddle-review` image, not the default chat
+image or ordinary extraction-check target. `scripts/prepare_paddle_models.py`
+downloads the official PP-OCRv5 mobile detector, English recognizer and Tamil
+recognizer at build time. Archive sizes are capped, SHA-256 pins checked, and
+extraction uses Python's data filter. The image includes a model manifest with
+source URLs, sizes and hashes. These pins identify the reviewed download; they do
+not establish accuracy on citizen documents. Dependencies are cached before
+changing application source so normal code edits do not download the runtime again.
+
+Build from the repository root:
+
+```powershell
+docker build --target paddle-review --tag govai-extraction-paddle:local `
+  --file ai-platform/services/agent-service/Dockerfile ai-platform
+
+docker run --rm --publish 127.0.0.1:8096:8095 `
+  --read-only --memory 2g --cpus 2 --pids-limit 128 --cap-drop ALL `
+  --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,size=256m `
+  govai-extraction-paddle:local
+```
+
+Open `http://127.0.0.1:8096`; this avoids an existing tool using port 8095. Downloading
+the CPU runtime, dependencies and models requires several hundred megabytes and
+internet access during the build. Inference uses only explicit local model paths;
+it does not use an external API or provider key. Offline inference acceptance is
+run with networking disabled:
+
+```powershell
+docker run --rm --network none --read-only --memory 2g --cpus 2 `
+  --pids-limit 128 --cap-drop ALL --security-opt no-new-privileges `
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m govai-extraction-paddle:local `
+  python -m pytest tests -q --tb=short -p no:cacheprovider
+```
+
+`GOVAI_PADDLE_REQUIRED=1` in that image makes real English/Tamil inference mandatory;
+missing models or packages fail the tests. Ordinary host/CI tests skip these native
+model cases without certifying them. Adapter and privacy regressions run without
+Paddle installed. A dedicated mandatory Paddle CI build is not added by this local
+prototype; the standard extraction job continues to test Tesseract and shared code.
+
+`PaddleLocalOCR` starts one CPU worker per image/page with a 90-second timeout.
+This includes model initialization and can be much slower than Tesseract's
+20-second-per-tool path. The child sees a generated temporary PNG path, fixed
+language selection and fixed model directories. Python diagnostics are discarded,
+and the parent discards child stderr and accepts only bounded, validated JSON text,
+boxes and diagnostic scores. No result image or model-generated JSON file is saved.
+Temporary input is removed after success or failure. Blank pages skip inference.
+
+English uses `en_PP-OCRv5_mobile_rec`; both Tamil choices use the same
+`ta_PP-OCRv5_mobile_rec` recognizer. Mixed-script handwriting quality needs its own
+evaluation. Confidence values are not calibrated or comparable accuracy scores
+across engines. Handwriting, crossed-out values and complicated tables remain
+unverified until compared against independently reviewed transcriptions.
+
+An exploratory local comparison on two CPUs with a 2 GiB container limit measured:
+
+| Synthetic sample | Tesseract character error rate | PaddleOCR character error rate |
+| --- | --- | --- |
+| Printed English | 0% | 0% |
+| Printed Tamil | 5.3% | 0% |
+| Generated English handwriting | 55.2% | 15.6% |
+| Generated Tamil handwriting | 48.6% | 27.7% |
+
+This is case-sensitive Unicode-code-point edit distance after NFC and whitespace
+normalization, not a field-accuracy score or production acceptance. The handwriting
+references contain intended final values; generated letter shapes and crossed-out
+words require independent review. Each case has only one synthetic image. Paddle
+took approximately 5.6–8.8 seconds including fresh worker/model startup, versus
+0.2–1.0 seconds for Tesseract. The largest inference child high-water measurement
+was approximately 1.03 GiB, so the previous 768 MiB Tesseract container limit is not
+suitable for this comparison image. Persistent-model optimization is not enabled.

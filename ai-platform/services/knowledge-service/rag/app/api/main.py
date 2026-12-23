@@ -23,7 +23,9 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from govai_observability import CitizenPrivacyMiddleware, configure_privacy
 from pydantic import BaseModel
 
 from app.retrieval.exceptions import (
@@ -71,6 +73,8 @@ class RetrieveRequest(BaseModel):
 def create_app(retriever=None):
     """Create the API. Tests pass a fake retriever; otherwise one is built from rag/.env."""
 
+    configure_privacy()
+
     @asynccontextmanager
     async def lifespan(app):
 
@@ -80,6 +84,8 @@ def create_app(retriever=None):
 
     app = FastAPI(title="GovAI Knowledge Service (internal)", lifespan=lifespan)
     app.add_exception_handler(RetrievalError, handle_retrieval_error)
+    app.add_exception_handler(RequestValidationError, handle_invalid_request)
+    app.add_middleware(CitizenPrivacyMiddleware)
 
     @app.get(HEALTH_PATH)
     def health():
@@ -126,9 +132,19 @@ def handle_retrieval_error(request, error):
         extra={"request_id": read_request_id(request), "error_type": type(error).__name__},
     )
 
-    response = JSONResponse(status_code=status_code, content={"detail": str(error)})
+    detail = (
+        "Invalid retrieval request."
+        if status_code == 422
+        else "Knowledge service unavailable."
+    )
+    response = JSONResponse(status_code=status_code, content={"detail": detail})
 
     return response
+
+
+def handle_invalid_request(request, error):
+    # Framework validation details include the rejected input; never echo them.
+    return JSONResponse(status_code=422, content={"detail": "Invalid retrieval request."})
 
 
 def read_request_id(request):

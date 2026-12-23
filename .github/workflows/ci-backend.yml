@@ -27,6 +27,12 @@ jobs:
           - name: Chat Contract
             module: backend/pkg/chatcontract
 
+          - name: NIC Package
+            module: backend/pkg/nic
+
+          - name: Field Crypto Package
+            module: backend/pkg/fieldcrypt
+
           - name: Auth Service
             module: backend/services/auth-service
 

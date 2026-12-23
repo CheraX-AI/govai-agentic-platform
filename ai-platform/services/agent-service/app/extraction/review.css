@@ -1,0 +1,418 @@
+:root{
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #20302e;
+  background: #f5f7f4;
+}
+
+/* Explicit language/layout choices avoid silently guessing a document's script. */
+
+.option-label {
+  display: block;
+  font-size: 12px;
+  color: #52625a;
+  margin: 15px 0 7px;
+}
+
+select {
+  width: 100%;
+  border: 1px solid #cbd8ce;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fff;
+  color: #20302e;
+  font: inherit;
+  font-size: 12px;
+}
+
+*{
+  box-sizing: border-box;
+}
+
+body{
+  margin: 0;
+}
+
+header{
+  height: 82px;
+  border-bottom: 1px solid #dde4df;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 max(5vw, 24px);
+  background: #fff;
+}
+
+.brand{
+  font-size: 29px;
+  font-weight: 800;
+  color: #a91032;
+  text-decoration: none;
+}
+
+.brand span{
+  color: #db8e08;
+}
+
+.badge{
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  color: #436357;
+  border: 1px solid #dce7df;
+  border-radius: 20px;
+  padding: 8px 12px;
+}
+
+main{
+  max-width: 1280px;
+  margin: auto;
+  padding: 48px 28px 24px;
+}
+
+.intro{
+  max-width: 760px;
+  margin-bottom: 34px;
+}
+
+.eyebrow{
+  color: #43715e;
+  letter-spacing: .13em;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+h1{
+  font-size: clamp(32px, 4vw, 48px);
+  line-height: 1.12;
+  letter-spacing: -.04em;
+  margin: 14px 0;
+}
+
+.intro > p:last-child{
+  color: #65716a;
+  line-height: 1.7;
+  max-width: 660px;
+  font-size: 15px;
+}
+
+.workspace{
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.card{
+  background: #fff;
+  border: 1px solid #dfe5e0;
+  border-radius: 16px;
+  padding: 25px;
+}
+
+h2{
+  font-size: 16px;
+  margin: 0 0 24px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.step{
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: #edf3ef;
+  color: #456653;
+  font-size: 12px;
+}
+
+.file-area{
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+  background: #fafcf9;
+  border: 1px dashed #acbfb0;
+  border-radius: 10px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.file-area:focus-within{
+  outline: 3px solid #b4d6c4;
+}
+
+.file-icon{
+  font-size: 30px;
+  color: #64806d;
+}
+
+.file-area strong{
+  font-size: 14px;
+}
+
+.file-area > span:last-of-type{
+  font-size: 11px;
+  color: #6a786e;
+}
+
+input[type=file]{
+  max-width: 100%;
+  font-size: 11px;
+}
+
+.muted{
+  color: #738077;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+#preview{
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  margin: 5px 0 15px;
+}
+
+button{
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+button:disabled{
+  opacity: .45;
+  cursor: default;
+}
+
+button:focus-visible, textarea:focus-visible{
+  outline: 3px solid #b4d6c4;
+  outline-offset: 2px;
+}
+
+.primary{
+  width: 100%;
+  padding: 14px 16px;
+  background: #254b39;
+  color: #fff;
+  border: none;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+
+.secondary{
+  background: #fff;
+  color: #52625a;
+  padding: 10px 12px;
+  border: 1px solid #dce4de;
+  margin-top: 10px;
+}
+
+#clear{
+  width: 100%;
+}
+
+#status{
+  font-size: 12px;
+  line-height: 1.5;
+  min-height: 18px;
+  color: #516458;
+}
+
+.privacy{
+  border-top: 1px solid #e7ece8;
+  margin-top: 22px;
+  padding-top: 20px;
+  font-size: 12px;
+}
+
+.privacy p{
+  color: #748077;
+  line-height: 1.6;
+  margin-bottom: 0;
+}
+
+.section-head{
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.text-button{
+  border: 0;
+  background: none;
+  color: #3d6a52;
+  padding: 4px;
+  font-size: 12px;
+}
+
+.output{
+  min-height: 500px;
+}
+
+.empty{
+  text-align: center;
+  color: #859086;
+  padding: 86px 12px;
+}
+
+.empty > span{
+  font-size: 42px;
+  color: #a6b6a9;
+}
+
+.empty h3{
+  font-size: 15px;
+  color: #53675a;
+  font-weight: 600;
+}
+
+.empty p{
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.summary{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 15px;
+}
+
+.summary span{
+  font-size: 11px;
+  border-radius: 5px;
+  background: #eef4ef;
+  padding: 7px 9px;
+}
+
+.notice, .warnings{
+  font-size: 12px;
+  line-height: 1.6;
+  color: #846329;
+}
+
+.notice{
+  background: #fbf7ed;
+  padding: 12px;
+  border-radius: 8px;
+}
+
+.warnings:empty{
+  display: none;
+}
+
+.page{
+  border: 1px solid #e0e7e1;
+  border-radius: 9px;
+  margin-top: 18px;
+  overflow: hidden;
+}
+
+.page h3{
+  margin: 0;
+  font-size: 12px;
+  color: #4d6656;
+  background: #f7faf7;
+  padding: 12px 15px;
+}
+
+.page pre{
+  margin: 0;
+  padding: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.comparison{
+  margin-top: 25px;
+  border-top: 1px solid #e1e7e2;
+  padding-top: 20px;
+  font-size: 13px;
+}
+
+.comparison summary{
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.comparison p{
+  font-size: 12px;
+  color: #68766d;
+  line-height: 1.6;
+}
+
+.comparison label{
+  display: block;
+  margin: 15px 0 8px;
+  font-size: 12px;
+}
+
+textarea{
+  width: 100%;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid #cbd8ce;
+  border-radius: 8px;
+  font: inherit;
+}
+
+footer{
+  color: #7a867d;
+  font-size: 11px;
+  line-height: 1.7;
+  margin: 24px 0;
+}
+
+[hidden]{
+  display: none !important;
+}
+
+.crop-edges{
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.crop-edges input{
+  width: 100%;
+  padding: 8px;
+}
+
+#crop-preview{
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  margin: 12px auto;
+}
+
+@media (max-width: 820px){
+  .workspace{
+    grid-template-columns: 1fr;
+  }
+
+  main{
+    padding: 30px 18px;
+  }
+
+  .card{
+    padding: 21px;
+  }
+
+  .empty{
+    padding: 45px 10px;
+  }
+
+}

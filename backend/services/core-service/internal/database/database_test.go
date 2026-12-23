@@ -32,6 +32,9 @@ var appliedChecksums = []string{
 	"43860f9d5e2ad7e885a9962d08a9c381fb30d8653384d970c81915302b14a95d", // 002_conversation_messages.sql
 	"e6ba1e65f99cd906881bbdbbff37a335e01165eed30579255fb26e2e3f880150", // 003_message_turns.sql
 	"619eee60d13cf0ac8d5df8b80d433b2cbebc90c652e9cb3389734a3e43d3fd87", // 004_drop_conversations.sql
+	"7f3e6ede6c4ebfbe921bdc072a16cf5e480d62e1b38a2d1e5d7a918d129cc231", // 005_document_extraction.sql
+	"596dda84d80255c41e22250e1de1b4e802a5423c3596e73713b7844aa2c4346c", // 006_application_drafts.sql
+	"9a5e510052a70a810183fd3b873b308552df1347234cafdfc02069ef9e67e890", // 007_wallet_documents.sql
 }
 
 func TestShippedMigrationsAreUnchanged(t *testing.T) {

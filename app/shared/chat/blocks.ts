@@ -19,9 +19,11 @@ export type FeesBlock = { type: 'fees'; title?: string; items: { label: string; 
 export type ClarificationBlock = { type: 'clarification'; question: string; options: { label: string }[] };
 export type NoticeBlock = { type: 'notice'; level: 'info' | 'important' | 'warning'; title?: string; text: string };
 export type FollowUpQuestionsBlock = { type: 'follow_up_questions'; items: string[] };
+// A saved application draft shown as a card; it holds field labels only, the values are loaded by draft_id.
+export type ApplicationDraftBlock = { type: 'application_draft'; draft_id: string; title: string; fields: { name: string; label: string }[] };
 
 export type Block = TextBlock | StepsBlock | DocumentChecklistBlock | OfficeDetailsBlock | DownloadBlock
-  | FeesBlock | ClarificationBlock | NoticeBlock | FollowUpQuestionsBlock;
+  | FeesBlock | ClarificationBlock | NoticeBlock | FollowUpQuestionsBlock | ApplicationDraftBlock;
 export type BlockType = Block['type'];
 
 type Fields = Record<string, unknown>;
@@ -35,6 +37,9 @@ const fail = (): never => { throw new Invalid(); };
 // Control characters (Unicode Cc); text may keep newlines and tabs, labels none.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/u;
 const TEXT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u;
+// Draft cards use core-service's lowercase draft UUIDs and form field names.
+const DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const FIELD_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 // The start of an HTML tag or comment.
 const HTML_TAG = /<[a-zA-Z/!?]/;
 // An unpaired UTF-16 surrogate, which is not valid Unicode text.
@@ -168,6 +173,18 @@ const validators: { [K in BlockType]: (block: unknown) => Extract<Block, { type:
   follow_up_questions: raw => {
     const block = fields(raw, ['type', 'items']);
     return { type: 'follow_up_questions', items: list(block.items, 1, 4).map(label) };
+  },
+  application_draft: raw => {
+    const block = fields(raw, ['type', 'draft_id', 'title', 'fields']);
+    if (typeof block.draft_id !== 'string' || !DRAFT_ID.test(block.draft_id)) fail();
+    return {
+      type: 'application_draft', draft_id: block.draft_id as string, title: label(block.title),
+      fields: list(block.fields).map(entry => {
+        const field = fields(entry, ['name', 'label']);
+        if (typeof field.name !== 'string' || !FIELD_NAME.test(field.name)) fail();
+        return { name: field.name as string, label: label(field.label) };
+      }),
+    };
   },
 };
 

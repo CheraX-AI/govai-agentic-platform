@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/auth-service/internal/features/chatgateway"
 )
 
 // RouterOptions supplies the handlers for enabled features. Health routes are always mounted.
@@ -84,6 +86,9 @@ func NewRouter(options RouterOptions) *gin.Engine {
 			limit = 2<<20 + 1
 			c.Header("Cache-Control", "no-store")
 			c.Header("Pragma", "no-cache")
+		}
+		if options.WebSessions != nil && options.WebSessions.documents != nil && c.Request.URL.Path == "/api/v1/web/documents/upload" {
+			limit = chatgateway.MaxDocumentUpload
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 		c.Next()
@@ -188,6 +193,10 @@ func NewRouter(options RouterOptions) *gin.Engine {
 		}
 		if web.conversations != nil {
 			router.POST("/api/v1/web/conversations", web.Conversations)
+		}
+		if web.documents != nil {
+			router.POST("/api/v1/web/documents", web.Documents)
+			router.POST("/api/v1/web/documents/upload", web.UploadDocument)
 		}
 
 		if web.profile != nil {

@@ -7,7 +7,7 @@ one axis, which makes the nearest chunk for a query predictable.
 
 import pytest
 
-from app.embeddings.models import EmbeddedChunk, DocumentEmbeddings
+from app.embeddings.models import DocumentEmbeddings, EmbeddedChunk
 from app.vector_store.exceptions import (
     ChunkNotFoundError,
     EmbeddingMismatchError,

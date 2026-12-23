@@ -1,0 +1,13 @@
+PRIVATE CITIZEN ACCESS REMAINS UNIMPLEMENTED
+
+The previous synthetic profile/consent harness and fake-account tests have been
+removed because this project now uses actual-service tests only.
+
+Only four department read tools are registered. No real private profile,
+citizen-document or application-draft APIs have been connected or tested.
+Member 4's department service has no citizen database or identity/consent API,
+so it cannot establish citizen ownership, privacy isolation or draft persistence.
+
+Those checks require the real core/auth endpoints and trusted delegation/consent
+contract. Do not claim the department test count covers them. No new identity
+mock or fabricated account is substituted for that missing integration.

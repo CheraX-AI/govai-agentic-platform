@@ -53,6 +53,7 @@ Remaining work:
   carries core's `conversation_id`. Malformed ID: 400 `invalid_conversation_id`;
   unknown or another citizen's: 404 `conversation_not_found`. auth-service never
   creates an ID or forwards a user ID.
+  Browsers use `/api/v1/web/documents` and `/api/v1/web/documents/upload` for the Wallet; both are forwarded to core-service's document routes with the session token.
 - Operational reconciliation, broader crash/unknown-commit tests, deployment TLS,
   secret/key rotation, backups and distributed abuse controls. Rate limits remain
   process-local; maintenance commands have no scheduler/alert delivery configured.

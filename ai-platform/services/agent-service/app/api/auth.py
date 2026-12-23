@@ -2,10 +2,15 @@
 
 import hmac
 import ipaddress
+import logging
 
 from fastapi import HTTPException, Request
 
 from app.api.config import AUTH_MODE_NONE
+from app.api.responses import read_request_id
+from app.tools.citizen_ticket import CitizenTicket
+
+logger = logging.getLogger(__name__)
 
 UNAUTHORIZED_DETAIL = "Missing or invalid service token."
 UNAUTHORIZED_CITIZEN_DETAIL = "Missing or invalid citizen."
@@ -13,6 +18,10 @@ UNAUTHORIZED_CITIZEN_DETAIL = "Missing or invalid citizen."
 # core-service sends the Keycloak subject of the token it verified
 CITIZEN_HEADER = "X-GovAI-Citizen"
 MAX_SUBJECT_LENGTH = 255
+
+# core-service sends the citizen ticket only for requests that may need the Application Agent
+CITIZEN_TICKET_HEADER = "X-GovAI-Citizen-Ticket"
+MAX_TICKET_LENGTH = 4096
 
 
 # Public functions
@@ -53,7 +62,40 @@ def require_citizen(request: Request):
     return subject
 
 
+def read_citizen_ticket(request):
+    """The citizen ticket as a CitizenTicket, or None when the header is missing or invalid.
+
+    It is not a dependency: only the Application Agent uses the ticket, so it is optional.
+    The value is never logged or decoded; core-service is the only verifier.
+    """
+
+    value = request.headers.get(CITIZEN_TICKET_HEADER, "")
+    if not value:
+        return None
+
+    # 1-4096 printable ASCII characters without spaces
+    if not valid_ticket(value):
+        logger.warning("citizen ticket invalid", extra={"request_id": read_request_id(request)})
+        return None
+
+    ticket = CitizenTicket(value)
+
+    return ticket
+
+
 # Helper functions
+
+def valid_ticket(value):
+
+    if not 1 <= len(value) <= MAX_TICKET_LENGTH:
+        return False
+
+    for character in value:
+        if not 33 <= ord(character) <= 126:
+            return False
+
+    return True
+
 
 def valid_subject(subject):
 
