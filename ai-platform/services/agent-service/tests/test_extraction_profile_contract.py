@@ -105,9 +105,17 @@ def test_confirmed_review_status_counts():
     assert unconfirmed_documents(required, [waiting]) == ["nic"]
 
 
-def test_extraction_candidates_never_reach_the_agent():
+@pytest.mark.parametrize("origin", ["ocr_label", "model"])
+def test_extraction_candidates_never_reach_the_agent(origin):
 
-    stored = {"fields": {"full_name": {"value": "Test Citizen Sample", "source": "document"}}}
+    stored = {"fields": {"full_name": {"value": "Test Citizen Sample", "source": origin}}}
 
     with pytest.raises(ToolRejectedError):
         to_profile(stored)
+
+
+def test_confirmed_document_values_reach_the_agent():
+
+    stored = {"fields": {"full_name": {"value": "Test Citizen Sample", "source": "document"}}}
+
+    assert to_profile(stored).fields["full_name"].source == "document"
