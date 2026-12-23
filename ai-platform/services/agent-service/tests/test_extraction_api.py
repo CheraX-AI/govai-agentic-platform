@@ -22,7 +22,12 @@ from app.agents.extraction_agent.config import ExtractionSettings
 from app.agents.extraction_agent.ports import OcrRejectedError, OcrUnavailableError
 from app.agents.extraction_agent.schemas import JPEG_MAGIC
 from app.api.config import AgentAPISettings
-from app.api.extraction import EXTRACTION_PATH, MAX_BODY_BYTES, ExtractionRuntime, second_ocr_engine
+from app.api.extraction import (
+    EXTRACTION_PATH,
+    MAX_BODY_BYTES,
+    ExtractionRuntime,
+    second_ocr_engine,
+)
 from app.api.main import create_app
 
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"
