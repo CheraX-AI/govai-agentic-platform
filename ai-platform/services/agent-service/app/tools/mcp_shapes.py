@@ -83,7 +83,7 @@ def to_required(data):
 
 def to_profile(data):
 
-    # TODO: shape from contract C2
+    # Shape frozen in core GET /internal/v1/profile and /documents (plan 2.2)
     try:
         fields = {}
         for name, item in data["fields"].items():
@@ -99,7 +99,7 @@ def to_profile(data):
 
 def to_documents(data):
 
-    # TODO: shape from contract C2
+    # Shape frozen in core GET /internal/v1/profile and /documents (plan 2.2)
     try:
         documents = []
         for item in data["documents"]:
@@ -115,7 +115,7 @@ def to_documents(data):
 
 def to_draft_result(data):
 
-    # TODO: shape from contract C4
+    # Shape frozen in core /internal/v1/drafts (plan 2.2)
     try:
         errors = []
         for item in data.get("validation_errors", []):
@@ -131,7 +131,7 @@ def to_draft_result(data):
 
 def to_draft(data):
 
-    # TODO: shape from contract C4
+    # Shape frozen in core /internal/v1/drafts (plan 2.2)
     try:
         values = {}
         for name, item in data["field_values"].items():
@@ -153,7 +153,7 @@ def to_draft(data):
 
 def draft_arguments(draft):
 
-    # TODO: shape from contract C4
+    # Shape frozen in core /internal/v1/drafts (plan 2.2)
     values = {}
     for name, item in draft.field_values.items():
         values[name] = {"value": item.value, "source": item.source}

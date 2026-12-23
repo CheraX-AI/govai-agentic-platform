@@ -11,6 +11,7 @@ from app.memory.window import history_transcript
 REWRITE_PROMPT_VERSION = "v1"
 
 # The query depends on the last few turns, so a short window keeps the call fast
+
 REWRITE_HISTORY_MESSAGES = 6
 REWRITE_HISTORY_CHARS = 500
 
@@ -37,6 +38,7 @@ output: |
 
 # Public functions
 
+
 def rewrite_query(provider, question, history, labels=None):
     """Return a standalone search query for the question; raises an LLMError when the model fails.
 
@@ -46,10 +48,14 @@ def rewrite_query(provider, question, history, labels=None):
     messages = build_rewrite_messages(question, history)
 
     # Ask the model, labelled for LangSmith
-    config = tracing.build_trace_config(AGENT_NAME, "rewrite", REWRITE_PROMPT_VERSION, labels)
+
+    config = tracing.build_trace_config(
+        AGENT_NAME, "rewrite", REWRITE_PROMPT_VERSION, labels
+    )
     reply = invoke_llm(provider, messages, config=config)
 
     # One line, no longer than a question the knowledge service accepts
+
     query = " ".join(reply.split()).strip("\"'")[:MAX_QUESTION_LENGTH]
 
     return query
@@ -59,7 +65,10 @@ def build_rewrite_messages(question, history):
     """The rewrite prompt, then one message holding the recent chat and the latest message."""
 
     # The chat goes in as a transcript, so the model rewrites it instead of replying to it
-    transcript = history_transcript(history, REWRITE_HISTORY_MESSAGES, REWRITE_HISTORY_CHARS)
+
+    transcript = history_transcript(
+        history, REWRITE_HISTORY_MESSAGES, REWRITE_HISTORY_CHARS
+    )
     text = f"Conversation so far:\n{transcript}\n\nLatest message:\n{question}"
 
     messages = [SystemMessage(content=REWRITE_PROMPT), HumanMessage(content=text)]

@@ -1,0 +1,45 @@
+{
+  "_comment": "An application draft card with labels only, then its choices.",
+  "valid": true,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "text",
+        "text": "Synthetic answer."
+      },
+      {
+        "type": "application_draft",
+        "draft_id": "123e4567-e89b-42d3-a456-426614174000",
+        "title": "Synthetic Registration",
+        "fields": [
+          {
+            "name": "full_name",
+            "label": "Full name"
+          },
+          {
+            "name": "mobile_number",
+            "label": "Mobile number"
+          }
+        ]
+      },
+      {
+        "type": "clarification",
+        "question": "Choose an option",
+        "options": [
+          {
+            "label": "Confirm application"
+          },
+          {
+            "label": "Edit a detail"
+          },
+          {
+            "label": "Cancel application"
+          }
+        ]
+      }
+    ]
+  }
+}

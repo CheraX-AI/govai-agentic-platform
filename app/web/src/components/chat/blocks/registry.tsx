@@ -1,6 +1,7 @@
 // Maps each block type to its component; unknown types render nothing.
 import type { ComponentType } from 'react'
 import type { Block, BlockType } from '../../../chat/types'
+import { ApplicationDraftBlock } from './ApplicationDraftBlock'
 import { ClarificationBlock } from './ClarificationBlock'
 import { DocumentChecklistBlock } from './DocumentChecklistBlock'
 import { DownloadBlock } from './DownloadBlock'
@@ -26,6 +27,7 @@ const registry: Registry = {
   clarification: ClarificationBlock,
   notice: NoticeBlock,
   follow_up_questions: FollowUpQuestionsBlock,
+  application_draft: ApplicationDraftBlock,
 }
 
 export function BlockView({ block, ...actions }: { block: Block } & BlockActions) {

@@ -6,7 +6,6 @@ from app.embeddings.config import REQUIRED_VARIABLES, load_settings
 from app.embeddings.exceptions import EmbeddingConfigError
 from tests.helpers import TEST_API_KEY, TEST_ENDPOINT, make_env, write_env_file
 
-
 # Helper functions
 
 def clear_embedding_variables(monkeypatch):

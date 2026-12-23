@@ -35,6 +35,10 @@ type fakeStore struct {
 	image   []byte
 	calls   int
 	listed  []Extraction
+
+	executeErr     error
+	executeExpires time.Time
+	executed       int
 }
 
 func (f *fakeStore) CreateExtraction(_ context.Context, e NewExtraction) error {
@@ -69,6 +73,14 @@ func (f *fakeStore) GetImage(context.Context, citizen.Owner, string, string) ([]
 func (f *fakeStore) Discard(context.Context, citizen.Owner, string) error {
 	f.calls++
 	return nil
+}
+
+func (f *fakeStore) Execute(_ context.Context, _ citizen.Owner, _ string, expires time.Time) error {
+	f.calls++
+	f.executed++
+	f.executeExpires = expires
+
+	return f.executeErr
 }
 
 func (f *fakeStore) GetProfile(context.Context, citizen.Owner) (SealedProfile, bool, error) {
@@ -206,6 +218,80 @@ func TestUploadOpenExtractionSkipsDecode(t *testing.T) {
 	}
 	if len(sealer.aads) != 0 || len(store.created) != 0 {
 		t.Error("nothing may be sealed or stored")
+	}
+}
+
+func TestUploadStoreOnlyStoresAStoredExtraction(t *testing.T) {
+	service, store, _ := testService(t, testConfig())
+	req := goodRequest(t)
+	req.StoreOnly = true
+
+	status, err := service.Upload(context.Background(), testOwner(t), req)
+	if err != nil || status.Status != StatusStored {
+		t.Fatalf("Upload() = %+v, %v", status, err)
+	}
+	if len(store.created) != 1 || store.created[0].Status != StatusStored {
+		t.Errorf("stored = %+v", store.created)
+	}
+}
+
+func TestUploadDefaultStaysPending(t *testing.T) {
+	service, store, _ := testService(t, testConfig())
+
+	status, err := service.Upload(context.Background(), testOwner(t), goodRequest(t))
+	if err != nil || status.Status != StatusPending || store.created[0].Status != StatusPending {
+		t.Fatalf("Upload() = %+v, %v, stored = %+v", status, err, store.created)
+	}
+}
+
+func TestUploadStoredExtractionIsOpen(t *testing.T) {
+	service, store, _ := testService(t, testConfig())
+	store.listed = []Extraction{{ID: "a", DocumentType: DocumentNIC, Status: StatusStored}}
+
+	if _, err := service.Upload(context.Background(), testOwner(t), goodRequest(t)); !errors.Is(err, ErrExtractionOpen) {
+		t.Errorf("err = %v, want ErrExtractionOpen", err)
+	}
+}
+
+func TestExecute(t *testing.T) {
+	id := "0b6f1f64-3c3e-4d7a-9a52-6a1c2f3d4e5f"
+	ctx, owner := context.Background(), testOwner(t)
+
+	service, store, _ := testService(t, testConfig())
+	status, err := service.Execute(ctx, owner, id)
+	if err != nil || status.ID != id || status.Status != StatusPending || store.executed != 1 {
+		t.Fatalf("Execute() = %+v, %v, calls = %d", status, err, store.executed)
+	}
+
+	if !store.executeExpires.Equal(testNow.Add(24 * time.Hour)) {
+		t.Errorf("Execute() expiry = %v, want now plus retention", store.executeExpires)
+	}
+
+	for _, want := range []error{ErrNotFound, ErrNotReady} {
+		store.executeErr = want
+		if _, err := service.Execute(ctx, owner, id); !errors.Is(err, want) {
+			t.Errorf("err = %v, want %v", err, want)
+		}
+	}
+
+	service, store, _ = testService(t, testConfig())
+	if _, err := service.Execute(ctx, owner, "not-an-id"); !errors.Is(err, ErrNotFound) || store.calls != 0 {
+		t.Errorf("bad id: err = %v, store calls = %d", err, store.calls)
+	}
+
+	off := testConfig()
+	off.Enabled = false
+	service, store, _ = testService(t, off)
+	if _, err := service.Execute(ctx, owner, id); !errors.Is(err, ErrDisabled) || store.calls != 0 {
+		t.Errorf("disabled: err = %v, store calls = %d", err, store.calls)
+	}
+}
+
+func TestConsentVersion(t *testing.T) {
+	service, _, _ := testService(t, testConfig())
+
+	if service.ConsentVersion() != "extraction-consent-v1" {
+		t.Errorf("ConsentVersion() = %q", service.ConsentVersion())
 	}
 }
 

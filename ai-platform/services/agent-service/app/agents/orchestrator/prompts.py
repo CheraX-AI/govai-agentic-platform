@@ -2,10 +2,11 @@
 
 from app.agents.orchestrator.constants import ROUTE_KNOWLEDGE, ROUTE_SMALL_TALK
 
-ROUTER_PROMPT_VERSION = "v2"
-SMALL_TALK_PROMPT_VERSION = "v1"
+ROUTER_PROMPT_VERSION = "v3"
+SMALL_TALK_PROMPT_VERSION = "v2"
 
 # What each route handles; a new agent adds its route here
+
 ROUTE_DESCRIPTIONS = {
     ROUTE_KNOWLEDGE: (
         "Questions or requests about Sri Lankan government services: procedures, "
@@ -20,15 +21,20 @@ ROUTE_DESCRIPTIONS = {
 
 # Added to the router only when the Application Agent is wired into the memory graph
 APPLICATION_ROUTE_DESCRIPTION = (
-    "Requests to start or continue an online application for a government service, such as "
-    '"I want to register for a TIN" or "fill in the form for me", and answers to a question an '
-    "application in progress is waiting for (see the waiting-for line). Questions about how to "
-    "apply, fees or required documents go to knowledge."
+    "Requests for GovAI to start or continue an online application for the citizen, such as "
+    '"I want to register for a TIN", "apply for a TIN for me" or "fill in the form for me". While an '
+    'application is in progress (see the "Application in progress" line), replies to it belong here: '
+    "yes or no, upload or type, done, cancel, and answers such as a name, number, date, address or email. "
+    'Questions about how to apply, fees or required documents, such as "how do I apply for a TIN?", go to knowledge.'
 )
 
 ROUTER_RULES = f"""
 rules: |
   Read the latest message together with the conversation so far.
+
+  If an "Application in progress" line is present, treat the latest
+  message as a reply to that application unless it clearly starts a new
+  topic.
 
   If a message mixes small talk with a question about government
   services, choose {ROUTE_KNOWLEDGE}.
@@ -51,8 +57,13 @@ capabilities: |
   procedures, requirements, and fees, using official government
   documents.
 
+  GovAI can also prepare a draft of an online application from the
+  citizen's details, for the citizen to review. The citizen starts by
+  naming the service, for example "apply for a TIN for me".
+
   GovAI cannot register users, submit applications, make payments,
-  or complete other actions for them.
+  or complete other actions for them. The citizen reviews and submits
+  any draft themselves.
 
 conversation_policy: |
   Reply naturally, politely, and briefly to greetings, thanks,
@@ -85,7 +96,8 @@ examples:
     assistant: |
       I'm GovAI, your friendly guide to Sri Lankan government
       services. I can help you understand procedures such as
-      TIN registration and passport applications.
+      TIN registration, and prepare application drafts for you
+      to review.
 
   - user: "Can you recommend a movie?"
     assistant: |
@@ -97,10 +109,12 @@ examples:
 
 # Public functions
 
+
 def build_router_prompt(routes):
     """The router system prompt, listing the given routes and what each handles."""
 
     # One line per route, in the order given
+
     lines = []
     for route, description in routes.items():
         lines.append(f"  - {route}: {description}")

@@ -13,7 +13,6 @@ from app.retrieval.exceptions import (
 )
 from app.retrieval.models import RetrievalResponse, RetrievedChunk
 
-
 # Fakes
 
 class FakeRetriever:
@@ -67,6 +66,22 @@ def make_client(retriever):
     client = TestClient(create_app(retriever=retriever))
 
     return client
+
+
+# Failure responses must not echo rejected input or upstream exception content.
+
+
+@pytest.mark.parametrize("invalid", [True, False])
+def test_failure_responses_do_not_echo_personal_input(invalid):
+    personal = "synthetic@example.test 199512345678"
+    retriever = FakeRetriever(error=InvalidQueryError(personal))
+    payload = {"question": {"private": personal}} if invalid else {"question": personal}
+    with make_client(retriever) as client:
+        response = client.post("/api/v1/retrieve", json=payload)
+    assert response.status_code == 422
+    assert personal not in response.text
+    assert "synthetic@example.test" not in response.text
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 # Requests
@@ -148,4 +163,9 @@ def test_retrieval_errors_become_status_codes(error, status_code):
         response = client.post("/api/v1/retrieve", json={"question": "Synthetic question?"})
 
     assert response.status_code == status_code
-    assert response.json() == {"detail": str(error)}
+    detail = (
+        "Invalid retrieval request."
+        if status_code == 422
+        else "Knowledge service unavailable."
+    )
+    assert response.json() == {"detail": detail}

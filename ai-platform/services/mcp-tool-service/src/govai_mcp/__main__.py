@@ -6,6 +6,7 @@ import sys
 
 import httpx2 as httpx
 
+from govai_mcp.adapters.core.http import HttpCoreAdapter
 from govai_mcp.adapters.department.http import HttpDepartmentAdapter, load_document_pins
 from govai_mcp.config import ConfigError, load_settings
 from govai_mcp.server import create_server
@@ -42,9 +43,23 @@ def main():
             synthetic=settings.synthetic,
         )
 
+        # Build the core-service adapter for the citizen tools, when configured
+        core = None
+        if settings.core_base_url:
+            core_ca = str(settings.core_ca_file) if settings.core_ca_file else None
+            core_tls = ssl.create_default_context(cafile=core_ca)
+            core = HttpCoreAdapter(
+                settings.core_base_url,
+                transport=httpx.AsyncHTTPTransport(verify=core_tls, retries=0),
+                token=settings.core_token.get_secret_value(),
+                timeout_seconds=settings.core_timeout_seconds,
+            )
+
         # Build the MCP server
         server = create_server(
-            adapter=adapter, tool_timeout_seconds=settings.tool_timeout_seconds
+            adapter=adapter,
+            tool_timeout_seconds=settings.tool_timeout_seconds,
+            core=core,
         )
 
     except (OSError, ValueError):

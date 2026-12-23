@@ -17,8 +17,17 @@ from app.embeddings.embedding_service import (
     embed_document,
     validate_chunks,
 )
-from app.processing.chunker import CHUNK_OVERLAP, CHUNK_SIZE, chunk_documents, to_chunk_records
-from app.processing.pdf_extractor import PDFExtractionError, extract_pdf, to_langchain_documents
+from app.processing.chunker import (
+    CHUNK_OVERLAP,
+    CHUNK_SIZE,
+    chunk_documents,
+    to_chunk_records,
+)
+from app.processing.pdf_extractor import (
+    PDFExtractionError,
+    extract_pdf,
+    to_langchain_documents,
+)
 
 logger = logging.getLogger(__name__)
 

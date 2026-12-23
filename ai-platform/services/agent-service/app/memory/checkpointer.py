@@ -7,6 +7,7 @@ from psycopg_pool import AsyncConnectionPool
 from app.background_loop import run_on, start_loop, stop_loop
 from app.memory.config import CONNECTION_OPTIONS
 from app.memory.errors import MemoryUnavailableError
+from app.memory.privacy import PrivatePostgresSaver
 
 # Upper bound for opening or closing the pool from the calling thread
 LOOP_TIMEOUT_SECONDS = 30
@@ -80,7 +81,7 @@ async def connect(settings, serde):
         await pool.close()
         raise MemoryUnavailableError(NOT_READY_MESSAGE)
 
-    checkpointer = AsyncPostgresSaver(pool, serde=serde)
+    checkpointer = PrivatePostgresSaver(pool, serde=serde)
 
     return checkpointer
 

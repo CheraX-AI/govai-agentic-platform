@@ -1,8 +1,8 @@
 """Tests for app/tools/mcp_shapes.py: MCP results into agent models, and drafts into arguments."""
 
 import pytest
-
 from application_fakes import make_draft
+
 from app.agents.application_agent.ports import ToolRejectedError
 from app.agents.application_agent.schemas import DraftInput, FieldValue
 from app.tools.mcp_shapes import (
@@ -99,6 +99,13 @@ def test_profile_converts():
 
     assert profile.fields["full_name"].value == "Test Citizen"
     assert profile.fields["full_name"].source == "profile"
+
+
+def test_document_source_profile_converts():
+
+    profile = to_profile({"fields": {"full_name": {"value": "Test Citizen", "source": "document"}}})
+
+    assert profile.fields["full_name"].source == "document"
 
 
 def test_documents_convert():

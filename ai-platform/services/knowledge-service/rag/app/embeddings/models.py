@@ -5,7 +5,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.embeddings.config import EmbeddingSettings
 
-
 # Models
 
 class Embedder(BaseModel):

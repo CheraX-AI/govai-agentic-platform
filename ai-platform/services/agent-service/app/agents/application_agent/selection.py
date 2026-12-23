@@ -11,7 +11,6 @@ from app.agents.application_agent.prompts import (
 from app.agents.application_agent.schemas import ServiceChoice
 from app.llm.provider import invoke_llm_in_time
 
-
 # Public functions
 
 def select_service(provider, message, services, seconds_left):

@@ -194,6 +194,106 @@ func TestOneOpenPerType(t *testing.T) {
 	create(t, ctx, store, a, profile.DocumentBirthCertificate)
 }
 
+func createStored(t *testing.T, ctx context.Context, store *Store, o citizen.Owner, documentType string) (string, error) {
+	t.Helper()
+
+	id := newID(t)
+	err := store.CreateExtraction(ctx, profile.NewExtraction{
+		ID: id, DocumentType: documentType, ConsentVersion: "extraction-consent-v1", Owner: o,
+		Status: profile.StatusStored, ExpiresAt: time.Now().Add(time.Hour),
+		Images: []profile.SealedImage{{Side: "front", Sealed: blob(40)}},
+	})
+
+	return id, err
+}
+
+func TestStoredDocumentWaitsForExecute(t *testing.T) {
+	ctx, _, store := testPools(t)
+	a := owner(t, "subject-a")
+	id, err := createStored(t, ctx, store, a, profile.DocumentNIC)
+	if err != nil {
+		t.Fatalf("CreateExtraction() = %v", err)
+	}
+
+	if _, ok, err := store.ClaimNext(ctx); err != nil || ok {
+		t.Fatalf("ClaimNext() on a stored document = %v, %v", ok, err)
+	}
+	if _, err := store.GetImage(ctx, a, id, "front"); err != nil {
+		t.Errorf("GetImage() while stored = %v", err)
+	}
+	if _, err := createStored(t, ctx, store, a, profile.DocumentNIC); !errors.Is(err, profile.ErrExtractionOpen) {
+		t.Errorf("second stored NIC = %v, want ErrExtractionOpen", err)
+	}
+	if err := store.Execute(ctx, owner(t, "subject-b"), id, time.Now().Add(time.Hour)); !errors.Is(err, profile.ErrNotFound) {
+		t.Errorf("Execute() by another owner = %v, want ErrNotFound", err)
+	}
+
+	if err := store.Execute(ctx, a, id, time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("Execute() = %v", err)
+	}
+	if err := store.Execute(ctx, a, id, time.Now().Add(time.Hour)); !errors.Is(err, profile.ErrNotReady) {
+		t.Errorf("Execute() on pending = %v, want ErrNotReady", err)
+	}
+	if job, ok, err := store.ClaimNext(ctx); err != nil || !ok || job.ID != id {
+		t.Errorf("ClaimNext() after Execute = %+v, %v, %v", job, ok, err)
+	}
+	if err := store.Execute(ctx, a, newID(t), time.Now().Add(time.Hour)); !errors.Is(err, profile.ErrNotFound) {
+		t.Errorf("Execute() on an unknown id = %v, want ErrNotFound", err)
+	}
+}
+
+func TestExecuteStartsANewExpiry(t *testing.T) {
+	ctx, pool, store := testPools(t)
+	a := owner(t, "subject-a")
+	id, err := createStored(t, ctx, store, a, profile.DocumentNIC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before, _ := store.GetExtraction(ctx, a, id)
+	if err := store.Execute(ctx, a, id, before.ExpiresAt.Add(24*time.Hour)); err != nil {
+		t.Fatalf("Execute() = %v", err)
+	}
+
+	after, _ := store.GetExtraction(ctx, a, id)
+	if !after.ExpiresAt.After(before.ExpiresAt) {
+		t.Errorf("expires_at %v is not later than %v", after.ExpiresAt, before.ExpiresAt)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE core.document_extractions SET expires_at = expires_at + interval '1 hour' WHERE id = $1", id); err == nil {
+		t.Error("moving expires_at on a pending row must be refused")
+	}
+}
+
+func TestStoredDocumentCanBeDiscarded(t *testing.T) {
+	ctx, pool, store := testPools(t)
+	a := owner(t, "subject-a")
+	id, err := createStored(t, ctx, store, a, profile.DocumentNIC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.Discard(ctx, a, id); err != nil || imageCount(t, ctx, pool, id) != 0 {
+		t.Errorf("Discard() = %v, images = %d", err, imageCount(t, ctx, pool, id))
+	}
+}
+
+func TestExpireOpenHandlesStoredDocuments(t *testing.T) {
+	ctx, pool, store := testPools(t)
+	a := owner(t, "subject-a")
+	id, err := createStored(t, ctx, store, a, profile.DocumentNIC)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n, err := store.ExpireOpen(ctx, time.Now()); err != nil || n != 0 || imageCount(t, ctx, pool, id) != 1 {
+		t.Fatalf("ExpireOpen() before expiry = %d, %v, images = %d", n, err, imageCount(t, ctx, pool, id))
+	}
+
+	if n, err := store.ExpireOpen(ctx, time.Now().Add(2*time.Hour)); err != nil || n != 1 || imageCount(t, ctx, pool, id) != 0 {
+		t.Errorf("ExpireOpen() after expiry = %d, %v, images = %d", n, err, imageCount(t, ctx, pool, id))
+	}
+}
+
 func TestClaimSkipsLocked(t *testing.T) {
 	ctx, _, store := testPools(t)
 	create(t, ctx, store, owner(t, "subject-a"), profile.DocumentNIC)

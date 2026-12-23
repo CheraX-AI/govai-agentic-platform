@@ -4,7 +4,12 @@ import pytest
 
 from app.agents.application_agent.mapping import map_form, unconfirmed_documents
 from app.agents.application_agent.ports import ToolRejectedError
-from app.agents.application_agent.schemas import ApplicationForm, DocumentStatus, FormField, RequiredDocument
+from app.agents.application_agent.schemas import (
+    ApplicationForm,
+    DocumentStatus,
+    FormField,
+    RequiredDocument,
+)
 from app.tools.mcp_shapes import to_documents, to_profile
 
 DOCUMENT_ID = "0b6f1f64-3c3e-4d7a-9a52-6a1c2f3d4e5f"

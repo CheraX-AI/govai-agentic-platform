@@ -1,14 +1,21 @@
 """Tests for ApplicationAgentNode with a fake Application Agent."""
 
 import pytest
+from application_fakes import TICKET, FakeAgent, make_flow
 from langchain_core.messages import HumanMessage
 
-from application_fakes import TICKET, FakeAgent, make_flow
 from app.agents.application_agent.ports import ToolRejectedError, ToolUnavailableError
+from app.agents.application_agent.replies import (
+    MODEL_DOWN_REPLY,
+    SERVICE_DOWN_REPLY,
+    SERVICE_REFUSED_REPLY,
+    START_FAILED_REPLY,
+)
 from app.agents.application_agent.schemas import ApplicationTurn
 from app.agents.orchestrator.application_node import ApplicationAgentNode
 from app.agents.orchestrator.constants import (
     ASSISTANT_UNAVAILABLE_REPLY,
+    FAILURE_APPLICATION,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
 )
@@ -98,7 +105,14 @@ def test_valid_flow_in_state_is_given_to_the_agent():
     assert agent.calls[0]["flow"] == make_flow()
 
 
-@pytest.mark.parametrize("data", [{**make_flow().model_dump(), "pending_fields": []}, {**make_flow().model_dump(), "extra": "x"}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        {**make_flow().model_dump(), "pending_fields": []},
+        {**make_flow().model_dump(), "extra": "x"},
+        {**make_flow().model_dump(), "stage": "consent"},
+    ],
+)
 def test_unreadable_flow_is_dropped(data):
 
     node, agent, _ = make_node()
@@ -121,16 +135,38 @@ def test_whitespace_message_gets_the_empty_question_reply():
 
 
 @pytest.mark.parametrize("error", [ToolUnavailableError("x"), ToolRejectedError("x"), LLMTimeoutError("x")])
-def test_agent_errors_answer_unavailable(error, caplog):
+def test_errors_before_an_application_say_it_did_not_start(error, caplog):
 
     node, _, _ = make_node(FakeAgent(error=error))
 
     update = node(STATE, CONFIG)
 
-    assert update["reply"].content == ASSISTANT_UNAVAILABLE_REPLY
-    assert update["failure"] == FAILURE_UNAVAILABLE
+    assert update["reply"].content == START_FAILED_REPLY
+    assert update["failure"] == FAILURE_APPLICATION
     assert "application" not in update
     assert TICKET not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("error", "reply"),
+    [
+        (ToolUnavailableError("x"), SERVICE_DOWN_REPLY),
+        (ToolRejectedError("x"), SERVICE_REFUSED_REPLY),
+        (LLMTimeoutError("x"), MODEL_DOWN_REPLY),
+    ],
+)
+def test_errors_in_an_application_say_what_failed_and_keep_it(error, reply):
+
+    node, _, _ = make_node(FakeAgent(error=error))
+    state = {**STATE, "application": make_flow().model_dump()}
+
+    update = node(state, CONFIG)
+
+    # The failed turn is not kept, so the flow of the last answered turn is not touched
+    assert update["reply"].content == reply
+    assert update["failure"] == FAILURE_APPLICATION
+    assert "application" not in update
+    assert "x" not in update["reply"].content.split()
 
 
 def test_unexpected_error_is_not_caught():
@@ -165,3 +201,27 @@ def test_turn_without_a_flow_clears_the_application():
     update = node(STATE, CONFIG)
 
     assert update["application"] is None
+
+
+def test_turn_options_and_card_go_to_the_state():
+
+    from app.agents.application_agent.schemas import CardField, DraftCard
+
+    card = DraftCard(draft_id="d1", title="Synthetic Registration", fields=[CardField(name="email", label="Email")])
+    turn = ApplicationTurn(reply="Please check the details.", outcome="draft_ready", draft_id="d1", options=["Confirm application", "Edit a detail"], card=card)
+    node, _, _ = make_node(FakeAgent(turn=turn))
+
+    update = node(STATE, CONFIG)
+
+    assert update["reply_options"] == ["Confirm application", "Edit a detail"]
+    assert update["draft_card"] == {"draft_id": "d1", "title": "Synthetic Registration", "fields": [{"name": "email", "label": "Email"}]}
+
+
+def test_turn_without_options_or_card_clears_them():
+
+    node, _, _ = make_node(FakeAgent(turn=make_turn(make_flow())))
+
+    update = node(STATE, CONFIG)
+
+    assert update["reply_options"] is None
+    assert update["draft_card"] is None

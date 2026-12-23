@@ -43,6 +43,10 @@ class ServiceSettings(BaseModel):
     http_port: int
     allowed_hosts: tuple[str, ...]
     tool_token: SecretStr | None
+    core_base_url: str | None = None
+    core_ca_file: Path | None = None
+    core_timeout_seconds: float = 3
+    core_token: SecretStr | None = None
 
 
 # Public functions
@@ -109,6 +113,19 @@ def load_settings(environ):
             )
         token = read_token(values.get("MCP_TOOL_TOKEN", ""))
 
+    # Read the core-service settings; blank leaves the citizen tools off
+    core_base_url = values.get("GOVAI_CORE_BASE_URL")
+    core_token = None
+    core_ca_file = None
+    core_timeout = 3
+    if core_base_url:
+        core_token = read_token(values.get("MCP_CORE_TOKEN", ""), "MCP_CORE_TOKEN")
+        core_timeout = read_number(
+            values, "GOVAI_CORE_TIMEOUT_SECONDS", float, "3", 0, 5, False
+        )
+        if values.get("GOVAI_CORE_CA_FILE"):
+            core_ca_file = Path(values["GOVAI_CORE_CA_FILE"])
+
     # Build the settings model and hide Pydantic's error text
     try:
         settings = ServiceSettings(
@@ -129,6 +146,10 @@ def load_settings(environ):
             http_port=port,
             allowed_hosts=allowed_hosts,
             tool_token=token,
+            core_base_url=core_base_url,
+            core_ca_file=core_ca_file,
+            core_timeout_seconds=core_timeout,
+            core_token=core_token,
         )
 
     except ValidationError:
@@ -146,7 +167,7 @@ def read_values(environ):
     # Keep only non-blank stripped values
     values = {}
     for name, value in environ.items():
-        if name.startswith(("GOVAI_", "MCP_TOOL_TOKEN")):
+        if name.startswith(("GOVAI_", "MCP_TOOL_TOKEN", "MCP_CORE_TOKEN")):
             text = str(value).strip()
             if text:
                 values[name] = text
@@ -197,11 +218,11 @@ def read_flag(values, name):
     return text == "true"
 
 
-def read_token(text):
+def read_token(text, name="MCP_TOOL_TOKEN"):
     """Check the bearer token length and characters without echoing it."""
 
     # Require 32-8192 printable ASCII characters
-    message = "MCP_TOOL_TOKEN must be 32-8192 printable ASCII characters."
+    message = f"{name} must be 32-8192 printable ASCII characters."
     if not 32 <= len(text) <= 8192:
         raise ConfigError(message)
     for character in text:

@@ -21,6 +21,7 @@ from app.agents.validation import (
 def test_unanswerable_questions_are_rejected_with_a_reply(question, reply):
 
     # The error message is the reply shown to the citizen
+
     with pytest.raises(InvalidQuestionError) as error:
         clean_question(question)
 

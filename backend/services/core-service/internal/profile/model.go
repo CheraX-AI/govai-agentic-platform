@@ -17,6 +17,7 @@ const (
 	DocumentNIC              = "nic"
 	DocumentBirthCertificate = "birth_certificate"
 
+	StatusStored     = "stored"
 	StatusPending    = "pending"
 	StatusProcessing = "processing"
 	StatusCompleted  = "completed"
@@ -65,6 +66,7 @@ type SealedImage struct {
 type NewExtraction struct {
 	ID, DocumentType, ConsentVersion string
 	Owner                            citizen.Owner
+	Status                           string // Status is stored or pending
 	ExpiresAt                        time.Time
 	Images                           []SealedImage
 }

@@ -468,3 +468,50 @@ func TestHTTPAgentResendForwardsTheSameMessageID(t *testing.T) {
 		t.Fatalf("resend changed the question: %v %v", first, second)
 	}
 }
+
+func askWithTicketHeader(t *testing.T, ctx context.Context) (string, bool) {
+	t.Helper()
+	var ticket string
+	var present bool
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		values, ok := r.Header["X-Govai-Citizen-Ticket"]
+		present = ok
+		if ok {
+			ticket = values[0]
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = io.WriteString(w, `{"answer":"Synthetic response.","sources":[]}`)
+	}))
+	defer server.Close()
+	agent, err := NewHTTP(HTTPConfig{URL: server.URL + "/chat", AuthMode: "bearer", BearerToken: "synthetic-service-secret", Timeout: time.Second}, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer agent.Close()
+	if _, err := agent.Ask(ctx, question(t)); err != nil {
+		t.Fatal(err)
+	}
+
+	return ticket, present
+}
+
+func TestHTTPAgentForwardsTheCitizenTicket(t *testing.T) {
+	ticket, present := askWithTicketHeader(t, WithTicket(citizen(), "v1.synthetic.ticket"))
+	if !present || ticket != "v1.synthetic.ticket" {
+		t.Fatal("the ticket was not forwarded")
+	}
+}
+
+func TestHTTPAgentSendsNoTicketWhenNoneWasMinted(t *testing.T) {
+	if _, present := askWithTicketHeader(t, citizen()); present {
+		t.Fatal("no ticket header expected")
+	}
+}
+
+func TestHTTPAgentDropsAnUnsafeTicket(t *testing.T) {
+	if _, present := askWithTicketHeader(t, WithTicket(citizen(), "has a space")); present {
+		t.Fatal("an unsafe ticket must not be sent")
+	}
+}

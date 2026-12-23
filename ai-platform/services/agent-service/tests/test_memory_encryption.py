@@ -7,7 +7,13 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from app.memory.config import load_memory_settings
-from app.memory.encryption import AesGcmCipher, KeyRing, build_key_ring, create_serializer, field_aad
+from app.memory.encryption import (
+    AesGcmCipher,
+    KeyRing,
+    build_key_ring,
+    create_serializer,
+    field_aad,
+)
 from app.memory.errors import MemoryDataError
 
 KEY = bytes(range(32))

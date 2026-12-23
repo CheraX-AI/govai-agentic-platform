@@ -5,16 +5,27 @@ import logging
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
 
-from app.agents.application_agent.ports import ToolError
+from app.agents.application_agent.ports import ToolError, ToolRejectedError
+from app.agents.application_agent.replies import (
+    MODEL_DOWN_REPLY,
+    SERVICE_DOWN_REPLY,
+    SERVICE_REFUSED_REPLY,
+    START_FAILED_REPLY,
+)
 from app.agents.application_agent.schemas import ApplicationFlow
 from app.agents.orchestrator.constants import (
     APPLICATION_AGENT_NODE,
     ASSISTANT_UNAVAILABLE_REPLY,
     CITIZEN_TICKET_KEY,
+    FAILURE_APPLICATION,
     FAILURE_INVALID_QUESTION,
     FAILURE_UNAVAILABLE,
 )
-from app.agents.orchestrator.nodes import latest_question, read_request_id, reply_without_answer
+from app.agents.orchestrator.nodes import (
+    latest_question,
+    read_request_id,
+    reply_without_answer,
+)
 from app.agents.validation import InvalidQuestionError, clean_question
 from app.deadline import deadline_from
 from app.intent.models import INTENT_SERVICE_REQUEST
@@ -64,12 +75,12 @@ class ApplicationAgentNode:
             return update
 
         except APPLICATION_UNAVAILABLE_ERRORS as error:
-            # The flow is left as it was; a failed turn's checkpoint is discarded anyway
+            # The turn is not kept, so the next one continues from the flow of the last answered turn
             logger.warning(
                 "agent failed",
                 extra={"request_id": request_id, "agent": APPLICATION_AGENT_NODE, "error_type": type(error).__name__},
             )
-            update = reply_without_answer(ASSISTANT_UNAVAILABLE_REPLY, FAILURE_UNAVAILABLE)
+            update = reply_without_answer(failure_reply(error, flow), FAILURE_APPLICATION)
             return update
 
         update = turn_update(turn)
@@ -95,11 +106,25 @@ def load_flow(data, request_id):
     return flow
 
 
+def failure_reply(error, flow):
+
+    # Say what failed and whether the application is kept; never the error's text
+    if flow is None:
+        return START_FAILED_REPLY
+    if isinstance(error, LLMError):
+        return MODEL_DOWN_REPLY
+    if isinstance(error, ToolRejectedError):
+        return SERVICE_REFUSED_REPLY
+
+    return SERVICE_DOWN_REPLY
+
+
 def turn_update(turn):
 
     # An answered turn, so memory keeps it; the reply holds labels only
     reply = AIMessage(content=turn.reply)
     flow = turn.flow.model_dump() if turn.flow is not None else None
+    card = turn.card.model_dump() if turn.card is not None else None
     update = {
         "messages": [reply],
         "reply": reply,
@@ -107,6 +132,8 @@ def turn_update(turn):
         "failure": None,
         "intent": INTENT_SERVICE_REQUEST,
         "application": flow,
+        "reply_options": list(turn.options) or None,
+        "draft_card": card,
     }
 
     return update

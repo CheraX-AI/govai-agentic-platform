@@ -4,7 +4,7 @@ import type { Block } from '../../../shared/chat/blocks.ts'
 
 export type {
   Block, BlockType, TextBlock, StepsBlock, DocumentChecklistBlock, OfficeDetailsBlock, DownloadBlock,
-  FeesBlock, ClarificationBlock, NoticeBlock, FollowUpQuestionsBlock,
+  FeesBlock, ClarificationBlock, NoticeBlock, FollowUpQuestionsBlock, ApplicationDraftBlock,
 } from '../../../shared/chat/blocks.ts'
 
 // blocks are validated structured blocks; text stays the fallback when none are valid.

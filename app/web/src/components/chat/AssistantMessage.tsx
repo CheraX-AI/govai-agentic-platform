@@ -51,6 +51,7 @@ export function UserMessage() {
 export function AssistantMessage() {
   const message = useAuiState(state => state.message)
   const running = useAuiState(state => state.thread.isRunning)
+  const latest = useAuiState(state => state.thread.messages.at(-1)?.id === state.message.id)
   const aui = useAui()
   const text = textOf(message)
   if (message.metadata.isOptimistic) return null
@@ -66,14 +67,19 @@ export function AssistantMessage() {
     )
   }
   const data = message.content.find(part => part.type === 'data' && part.name === BLOCKS_PART)
-  const blocks = data?.type === 'data' ? partBlocks(data.data) : []
+  const all = data?.type === 'data' ? partBlocks(data.data) : []
+  // The latest reply's choices show above the message box; older choices stay visible but can't be picked
+  const choice = latest ? all.find(block => block.type === 'clarification') : undefined
+  const rest = latest ? all.filter(block => block.type !== 'clarification') : all
+  // A reply that is only a choice keeps its question in the thread instead of the plain-text fallback
+  const blocks = choice && !rest.length ? [{ type: 'text' as const, text: choice.question }] : rest
   return (
     <article className="chat-message ai" aria-label={`${strings.govai} reply message`}>
       <Meta message={message} own={false} />
       <div className="message-templates">
         <div className="template-bubble">
           {blocks.length
-            ? <BlockList blocks={blocks} busy={running} onAsk={question => aui.thread.append(question)} />
+            ? <BlockList blocks={blocks} busy={running} onAsk={latest ? question => aui.thread.append(question) : undefined} />
             : <SafeMarkdown text={text} />}
         </div>
         <CopyAction label={strings.copy} copied={message.isCopied} className="template-controls" />

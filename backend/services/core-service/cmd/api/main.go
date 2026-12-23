@@ -14,14 +14,18 @@ import (
 	"time"
 
 	"github.com/CheraX-AI/govai-agentic-platform/backend/pkg/authn"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/agentaccess"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/authdetails"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/chat"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/citizen"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/config"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/database"
+	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/drafts"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/history"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/httpapi"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile"
-	profilehttp "github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/httpapi"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/agentclient"
+	profilehttp "github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/httpapi"
 	"github.com/CheraX-AI/govai-agentic-platform/backend/services/core-service/internal/profile/pgstore"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -126,7 +130,14 @@ func run() error {
 		return err
 	}
 
+	accessConfig, err := agentaccess.LoadConfig()
+	if err != nil {
+		return err
+	}
+
 	var profileRoutes httpapi.ProfileRoutes
+	var profileReader profileSource
+	var profileHandler *profilehttp.Handler
 	var runner *profile.Runner
 	if profileConfig.Enabled {
 		if agentConfig.ExtractionURL == "" {
@@ -139,7 +150,15 @@ func run() error {
 			return config.ErrConfig
 		}
 
-		profileRoutes = profilehttp.New(service, profileConfig.MaxImageBytes)
+		// The agent's profile also holds what the citizen saved on the Profile page, read from auth-service
+		profiles, err := withAuthDetails(service)
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		profileReader = profiles
+		profileHandler = profilehttp.New(profiles, profileConfig.MaxImageBytes)
+		profileRoutes = profileHandler
 
 		extractor, err := agentclient.New(agentclient.Config{
 			URL:         agentConfig.ExtractionURL,
@@ -159,14 +178,41 @@ func run() error {
 		slog.Info("document extraction is off")
 	}
 
-	// Mount protected chat routes and start the HTTPS server.
-	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), httpapi.Settings{
+	// Agent access mints chat tickets and serves /internal/v1 to mcp-tool-service; it needs the extraction key ring
+	settings := httpapi.Settings{
 		Origins:       c.Origins,
 		Timeout:       c.RequestTimeout,
 		MaxConcurrent: c.MaxConcurrent,
 		History:       saved,
 		Profile:       profileRoutes,
-	})
+	}
+	if accessConfig.Enabled {
+		if !profileConfig.Enabled {
+			return config.ErrConfig
+		}
+
+		access, err := agentaccess.New(accessConfig, time.Now)
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		draftService, err := drafts.NewService(drafts.NewStore(pool), profileConfig.Ring, confirmedValues{profiles: profileReader}, checkDraftValue)
+		if err != nil {
+			return config.ErrConfig
+		}
+
+		// Set only here: a nil *Access stored in an interface would not be nil
+		settings.Tickets = access
+		settings.Guard = access.Guard
+		draftHandler := drafts.NewHandler(draftService)
+		settings.Internal = []httpapi.InternalRoutes{profileHandler, draftHandler}
+		settings.Drafts = draftHandler
+	} else {
+		slog.Info("agent access is off")
+	}
+
+	// Mount protected chat routes and start the HTTPS server.
+	router, err := httpapi.NewRouter(verifier, agent, slog.Default(), settings)
 	if err != nil {
 		return err
 	}
@@ -260,4 +306,76 @@ func trustedTransport(caFile string) (*http.Transport, error) {
 	}
 
 	return transport, nil
+}
+
+// profileSource reads the citizen's profile; the agent's route and the draft checks share one, so they always agree.
+type profileSource interface {
+	Profile(ctx context.Context, owner citizen.Owner) (profile.Profile, int64, error)
+}
+
+// detailedProfiles adds the auth-service Profile page values to the document-confirmed profile.
+type detailedProfiles struct {
+	*profile.Service
+	details *authdetails.Client
+}
+
+// Profile is the document profile plus the auth values it lacks; without auth-service it is the document profile alone.
+func (d detailedProfiles) Profile(ctx context.Context, owner citizen.Owner) (profile.Profile, int64, error) {
+	current, revision, err := d.Service.Profile(ctx, owner)
+	if err != nil {
+		return current, revision, err
+	}
+
+	extra, err := d.details.Details(ctx, owner)
+	if err != nil {
+		slog.Warn("auth profile details unavailable")
+		return current, revision, nil
+	}
+
+	return authdetails.Merge(current, extra), revision, nil
+}
+
+// withAuthDetails wraps the profile service when CORE_AUTH_DETAILS_URL is set; otherwise it is used as it is.
+func withAuthDetails(service *profile.Service) (profilehttp.Service, error) {
+	settings, err := authdetails.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	if !settings.Enabled {
+		return service, nil
+	}
+
+	client, err := authdetails.New(settings)
+	if err != nil {
+		return nil, err
+	}
+
+	return detailedProfiles{Service: service, details: client}, nil
+}
+
+// confirmedValues gives drafts the citizen's confirmed profile values by field name.
+type confirmedValues struct{ profiles profileSource }
+
+func (c confirmedValues) ConfirmedValues(ctx context.Context, owner citizen.Owner) (map[string]string, error) {
+	current, _, err := c.profiles.Profile(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+
+	values := make(map[string]string, len(current.Fields))
+	for name, field := range current.Fields {
+		values[name] = field.Value
+	}
+
+	return values, nil
+}
+
+// checkDraftValue checks typed NIC numbers and birth dates with the profile rules; other fields pass.
+func checkDraftValue(name, value string) bool {
+	if name != "nic_number" && name != "date_of_birth" {
+		return true
+	}
+
+	return profile.CheckValue(name, value, time.Now())
 }

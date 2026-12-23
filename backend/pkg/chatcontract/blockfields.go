@@ -15,6 +15,12 @@ const maxEmailLength = 254
 // emailPattern is plain ASCII only, so a mailto link cannot carry ?, &, = or % parameters.
 var emailPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 
+// Draft cards use core-service's lowercase draft UUIDs and form field names.
+var (
+	draftIDPattern   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	fieldNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+)
+
 func all(checks ...bool) error {
 	for _, ok := range checks {
 		if !ok {

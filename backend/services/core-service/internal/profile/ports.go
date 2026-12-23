@@ -49,8 +49,9 @@ type ExtractionStore interface {
 	CreateExtraction(ctx context.Context, e NewExtraction) error                           // ErrExtractionOpen
 	GetExtraction(ctx context.Context, owner citizen.Owner, id string) (Extraction, error) // ErrNotFound
 	ListExtractions(ctx context.Context, owner citizen.Owner, limit int) ([]Extraction, error)
-	GetImage(ctx context.Context, owner citizen.Owner, id, side string) ([]byte, error) // ErrNotFound
-	Discard(ctx context.Context, owner citizen.Owner, id string) error                  // ErrNotFound, ErrNotReady
+	GetImage(ctx context.Context, owner citizen.Owner, id, side string) ([]byte, error)   // ErrNotFound
+	Discard(ctx context.Context, owner citizen.Owner, id string) error                    // ErrNotFound, ErrNotReady
+	Execute(ctx context.Context, owner citizen.Owner, id string, expires time.Time) error // ErrNotFound, ErrNotReady
 }
 
 // JobStore is the runner's storage; the ids it uses came from a claim.

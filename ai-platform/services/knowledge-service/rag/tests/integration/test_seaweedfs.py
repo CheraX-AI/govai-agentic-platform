@@ -7,7 +7,12 @@ are uploaded.
 import pytest
 from pydantic import SecretStr
 
-from app.processing.pdf_extractor import DocumentSource, DocumentType, InvalidPDFError, compute_document_id
+from app.processing.pdf_extractor import (
+    DocumentSource,
+    DocumentType,
+    InvalidPDFError,
+    compute_document_id,
+)
 from app.storage.exceptions import (
     BucketNotFoundError,
     DocumentNotFoundError,
@@ -19,7 +24,11 @@ from app.storage.object_storage import create_document_store
 from scripts import upload_documents as upload_script
 from tests.helpers import storage_env_values, write_env_file
 from tests.integration.conftest import TEST_BUCKET
-from tests.integration.test_pipeline import PAGE_ONE_LINES, PAGE_TWO_LINES, write_text_pdf
+from tests.integration.test_pipeline import (
+    PAGE_ONE_LINES,
+    PAGE_TWO_LINES,
+    write_text_pdf,
+)
 
 # Nothing listens on port 1, so connecting there always fails
 UNREACHABLE_ENDPOINT = "http://127.0.0.1:1"

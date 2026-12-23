@@ -12,11 +12,37 @@ MAX_TITLE_LENGTH = 200
 MAX_LABEL_LENGTH = 80
 MAX_VALUE_LENGTH = 1000
 MAX_PENDING_FIELDS = 20
+# Matches the chat contract's item limits
+MAX_CARD_FIELDS = 20
+MAX_OPTIONS = 6
+MAX_OPTION_LENGTH = 80
 
 FieldType = Literal["string", "date", "email", "phone"]
 FieldSource = Literal["profile", "account", "citizen_input"]
+# Where a value came from; "document" is a value the citizen confirmed from an uploaded document
+ValueSource = Literal["document", "profile", "account", "citizen_input"]
+# "review" waits for the citizen to confirm the filled draft, change a detail, or cancel
+FlowStage = Literal["consent", "choice", "upload", "fields", "review"]
 DraftStatus = Literal["incomplete", "ready_for_review", "reviewed"]
-Outcome = Literal["no_service", "which_service", "upload_documents", "profile_review", "asked", "retry", "draft_ready", "draft_saved"]
+Outcome = Literal[
+    "no_service",
+    "which_service",
+    "consent",
+    "choice",
+    "upload_wait",
+    "upload_saved",
+    "cancelled",
+    "profile_review",
+    "asked",
+    "retry",
+    "draft_ready",
+    "draft_saved",
+    "review",
+    "which_detail",
+    "edit_value",
+    "locked_detail",
+    "confirmed",
+]
 FieldName = Annotated[str, Field(pattern=FIELD_NAME_PATTERN)]
 
 
@@ -102,7 +128,7 @@ class FieldValue(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     value: str = Field(min_length=1, max_length=MAX_VALUE_LENGTH, repr=False)
-    source: FieldSource
+    source: ValueSource
 
 
 class CitizenProfile(BaseModel):
@@ -149,13 +175,34 @@ class ApplicationDraft(BaseModel):
 
 
 class ApplicationFlow(BaseModel):
-    """The application in progress kept in graph state: IDs and pending field names only, never values."""
+    """The application in progress kept in graph state: IDs, the stage, the citizen's choices and pending field names, never values."""
 
     model_config = ConfigDict(extra="forbid")
     form_id: str = Field(pattern=ID_PATTERN)
     form_version: str = Field(pattern=VERSION_PATTERN)
     draft_id: str | None = Field(default=None, pattern=ID_PATTERN)
-    pending_fields: list[FieldName] = Field(min_length=1, max_length=MAX_PENDING_FIELDS)
+    # A flow saved before stages existed waits for field answers
+    stage: FlowStage = "fields"
+    # None until asked; True lets the agent read the saved profile and documents
+    consent: bool | None = None
+    # The citizen chose to type the details, so no upload is offered again
+    manual: bool = False
+    pending_fields: list[FieldName] = Field(default_factory=list, max_length=MAX_PENDING_FIELDS)
+
+    @model_validator(mode="after")
+    def check_stage(self):
+
+        # Only the fields stage waits for field answers, and it always waits for at least one
+        if self.stage == "fields" and not self.pending_fields:
+            raise ValueError("The fields stage needs pending fields")
+        if self.stage != "fields" and self.pending_fields:
+            raise ValueError("Only the fields stage has pending fields")
+
+        # The review stage is about one saved draft
+        if self.stage == "review" and not self.draft_id:
+            raise ValueError("The review stage needs a draft")
+
+        return self
 
 
 class ServiceChoice(BaseModel):
@@ -181,12 +228,30 @@ class FieldMapping(BaseModel):
     missing_input: list[FormField] = Field(default_factory=list)
 
 
+class CardField(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: FieldName
+    label: str = Field(min_length=1, max_length=MAX_LABEL_LENGTH)
+
+
+class DraftCard(BaseModel):
+    """What the chat needs to show a draft: its ID, the form title and the field labels; the values are loaded by the web app."""
+
+    model_config = ConfigDict(extra="forbid")
+    draft_id: str = Field(pattern=ID_PATTERN)
+    title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH)
+    fields: list[CardField] = Field(min_length=1, max_length=MAX_CARD_FIELDS)
+
+
 class ApplicationTurn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reply: str = Field(min_length=1)
     outcome: Outcome
     flow: ApplicationFlow | None = None
     draft_id: str | None = None
+    # Choices the citizen can pick above the message box; each is sent back as the citizen's reply
+    options: list[Annotated[str, Field(min_length=1, max_length=MAX_OPTION_LENGTH)]] = Field(default_factory=list, max_length=MAX_OPTIONS)
+    card: DraftCard | None = None
 
 
 # Helper functions

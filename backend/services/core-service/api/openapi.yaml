@@ -35,9 +35,15 @@ paths:
                   type: string
                   format: binary
                   description: Optional, NIC only.
+                execute:
+                  type: string
+                  maxLength: 64
+                  enum: ["true", "false"]
+                  default: "true"
+                  description: With "false" the document is only stored until the execute route is called; absent means "true".
       responses:
         "202":
-          description: Accepted for extraction
+          description: Accepted for extraction, or stored when execute is "false"
           content:
             application/json:
               schema:
@@ -45,7 +51,7 @@ paths:
                 required: [extraction_id, status]
                 properties:
                   extraction_id: {type: string, format: uuid}
-                  status: {type: string, enum: [pending]}
+                  status: {type: string, enum: [pending, stored]}
         "400": {$ref: "#/components/responses/Error"}
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
@@ -119,6 +125,27 @@ paths:
         "404": {$ref: "#/components/responses/Error"}
         "409": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+  /api/v1/documents/extractions/{id}/execute:
+    post:
+      summary: Start the extraction of a stored document; the retention period starts again
+      parameters:
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "202":
+          description: The document is pending and the runner will read it
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [extraction_id, status]
+                properties:
+                  extraction_id: {type: string, format: uuid}
+                  status: {type: string, enum: [pending]}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
   /api/v1/documents/extractions/{id}/confirm:
     post:
       summary: Save the accepted and edited fields into the application profile
@@ -166,10 +193,133 @@ paths:
         "401": {$ref: "#/components/responses/Error"}
         "403": {$ref: "#/components/responses/Error"}
         "503": {$ref: "#/components/responses/Error"}
+  /internal/v1/profile:
+    get:
+      summary: The citizen's confirmed profile values (mcp-tool-service only)
+      description: Mounted only when CORE_AGENT_ACCESS_ENABLED is true. The citizen comes from the ticket, never a parameter.
+      security: [{serviceToken: []}]
+      parameters: [{$ref: "#/components/parameters/CitizenTicket"}]
+      responses:
+        "200":
+          description: Only non-empty fields, each with its value and source
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalProfile"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /internal/v1/documents:
+    get:
+      summary: The citizen's documents with their review status, no values; stored documents are omitted (mcp-tool-service only)
+      security: [{serviceToken: []}]
+      parameters: [{$ref: "#/components/parameters/CitizenTicket"}]
+      responses:
+        "200":
+          description: Document ID, type and extraction status only
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalDocuments"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /internal/v1/drafts:
+    put:
+      summary: Create or update the citizen's review-only draft for a form (mcp-tool-service only)
+      description: >-
+        Needs the drafts:write scope. Values that fail a check are not stored; they are listed in validation_errors
+        and added to missing_fields. Nothing is submitted.
+      security: [{serviceToken: []}]
+      parameters: [{$ref: "#/components/parameters/CitizenTicket"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DraftSave"}
+      responses:
+        "200":
+          description: The saved draft's ID and status
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DraftResult"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "413": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /internal/v1/drafts/{id}:
+    get:
+      summary: One of the citizen's drafts (mcp-tool-service only)
+      security: [{serviceToken: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CitizenTicket"}
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "200":
+          description: The draft with its values
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalDraft"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /internal/v1/drafts/{id}/review:
+    post:
+      summary: Record the citizen's confirmation of a ready draft (mcp-tool-service only)
+      description: >-
+        Needs the drafts:write scope. Moves ready_for_review to reviewed; a reviewed draft stays reviewed, and a
+        later save makes it ready_for_review again. Nothing is submitted.
+      security: [{serviceToken: []}]
+      parameters:
+        - {$ref: "#/components/parameters/CitizenTicket"}
+        - {$ref: "#/components/parameters/ExtractionId"}
+      responses:
+        "200":
+          description: The draft is reviewed
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [draft_id, status]
+                properties:
+                  draft_id: {type: string, format: uuid}
+                  status: {type: string, enum: [reviewed]}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {description: "draft_not_ready (still incomplete) or draft_conflict (changed at the same time)"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/v1/drafts/{id}:
+    get:
+      summary: The logged-in citizen's own application draft, read only
+      description: Another citizen's draft or an unknown ID is not found. The response is never cached.
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: "#/components/parameters/ExtractionId"}]
+      responses:
+        "200":
+          description: The draft with its values by field name
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InternalDraft"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
+    serviceToken: {type: http, scheme: bearer, description: "MCP_CORE_TOKEN shared with mcp-tool-service"}
   parameters:
+    CitizenTicket:
+      name: X-GovAI-Citizen-Ticket
+      in: header
+      required: true
+      description: Short-lived ticket core-service minted for one chat; it names the citizen and the allowed scopes.
+      schema: {type: string, maxLength: 4096}
     ExtractionId:
       name: id
       in: path
@@ -182,13 +332,93 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
   schemas:
+    InternalProfile:
+      type: object
+      required: [fields]
+      properties:
+        fields:
+          type: object
+          additionalProperties:
+            type: object
+            required: [value, source]
+            properties:
+              value: {type: string}
+              source: {type: string, enum: [document, citizen_input]}
+    InternalDocuments:
+      type: object
+      required: [documents]
+      properties:
+        documents:
+          type: array
+          items:
+            type: object
+            required: [document_id, document_type, review_status]
+            properties:
+              document_id: {type: string, format: uuid}
+              document_type: {type: string, enum: [nic, birth_certificate]}
+              review_status: {type: string, enum: [pending, processing, completed, failed, confirmed, discarded]}
+    DraftValue:
+      type: object
+      required: [value, source]
+      properties:
+        value: {type: string, minLength: 1, maxLength: 1000}
+        source: {type: string, enum: [document, profile, account, citizen_input]}
+    DraftSave:
+      type: object
+      required: [form_id, form_version, field_values, missing_fields]
+      properties:
+        draft_id:
+          type: string
+          format: uuid
+          description: >-
+            Omit when the draft is not known. The citizen's draft for the form is then reused, and its
+            citizen_input values that this request does not send are kept and dropped from missing_fields.
+            A named draft is replaced by the request.
+        form_id: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'}
+        form_version: {type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$'}
+        field_values:
+          type: object
+          maxProperties: 60
+          additionalProperties: {$ref: "#/components/schemas/DraftValue"}
+        missing_fields:
+          type: array
+          maxItems: 60
+          items: {type: string, pattern: '^[a-z][a-z0-9_]{0,63}$'}
+    DraftResult:
+      type: object
+      required: [draft_id, status, validation_errors]
+      properties:
+        draft_id: {type: string, format: uuid}
+        status: {type: string, enum: [incomplete, ready_for_review]}
+        validation_errors:
+          type: array
+          items:
+            type: object
+            required: [field, code]
+            properties:
+              field: {type: string}
+              code: {type: string, enum: [invalid_value, not_confirmed, invalid_format]}
+    InternalDraft:
+      type: object
+      required: [draft_id, form_id, form_version, status, field_values, missing_fields]
+      properties:
+        draft_id: {type: string, format: uuid}
+        form_id: {type: string}
+        form_version: {type: string}
+        status: {type: string, enum: [incomplete, ready_for_review, reviewed]}
+        field_values:
+          type: object
+          additionalProperties: {$ref: "#/components/schemas/DraftValue"}
+        missing_fields:
+          type: array
+          items: {type: string}
     ExtractionStatus:
       type: object
       required: [extraction_id, document_type, status, attempts, created_at, expires_at]
       properties:
         extraction_id: {type: string, format: uuid}
         document_type: {type: string, enum: [nic, birth_certificate]}
-        status: {type: string, enum: [pending, processing, completed, failed, confirmed, discarded]}
+        status: {type: string, enum: [stored, pending, processing, completed, failed, confirmed, discarded]}
         failure_code: {type: string}
         attempts: {type: integer}
         created_at: {type: string, format: date-time}
@@ -261,6 +491,7 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/ExtractionStatus"}
+        consent_version: {type: string}
     Error:
       type: object
       required: [error, code]

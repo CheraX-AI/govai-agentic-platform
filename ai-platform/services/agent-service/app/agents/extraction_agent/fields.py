@@ -6,7 +6,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.agents.extraction_agent.schemas import FIELD_NAME_PATTERN, MAX_OCR_TEXT_LENGTH, LabelMatch, RawValue
+from app.agents.extraction_agent.schemas import (
+    FIELD_NAME_PATTERN,
+    MAX_OCR_TEXT_LENGTH,
+    LabelMatch,
+    RawValue,
+)
 
 FieldKind = Literal["nic", "name", "date", "gender", "place", "address", "code"]
 
@@ -15,10 +20,22 @@ ADDRESS_OUTPUTS = ("address_line_1", "address_line_2")
 ADDRESS_MAX_LINES = 3
 VALUE_MAX_LINES = 1
 APOSTROPHES = "'\u2019\u2018`"
+LABEL_SEPARATORS = " :;.,-/|"
+
+# An English word this long before a label means the line is content, e.g. "Colombo District";
+# shorter runs are numbering or the noise English OCR makes of Sinhala and Tamil labels
+CONTENT_WORD = re.compile(r"[A-Za-z]{4,}")
+
+# Text after a label is its value only with a token this long, so OCR noise is not taken as a value
+VALUE_TOKEN = re.compile(r"[A-Za-z0-9]{3,}")
+GENDER_VALUE = re.compile(r"(m|f|male|female)(?![A-Za-z])", re.IGNORECASE)
+
+# "Name of the Registrar" is another label, not "Name" with a value
+LABEL_CONTINUATIONS = ("of",)
 
 NIC_LABELS = {
     "nic_number": ("nic no", "nic number", "national identity card no", "national identity card number",
-                   "identity card no", "identity card number", "id no", "id number"),
+                   "identity card no", "identity card number", "id card no", "id card number", "id no", "id number"),
     "full_name": ("name", "full name", "name in full"),
     "date_of_birth": ("date of birth", "dob", "d o b", "birth date"),
     "gender": ("sex", "gender"),
@@ -32,15 +49,18 @@ BIRTH_CERTIFICATE_LABELS = {
     "date_of_birth": ("date of birth", "dob", "d o b", "birth date"),
     "gender": ("sex", "gender"),
     "place_of_birth": ("place of birth",),
-    "father_full_name": ("father", "fathers name", "fathers full name", "name of father"),
-    "mother_full_name": ("mother", "mothers name", "mothers full name", "name of mother"),
+    "father_full_name": ("father", "fathers name", "fathers full name", "name of father", "name of the father",
+                         "full name of father", "full name of the father"),
+    "mother_full_name": ("mother", "mothers name", "mothers full name", "name of mother", "name of the mother",
+                         "full name of mother", "full name of the mother"),
     "certificate_number": ("certificate no", "certificate number", "serial no", "serial number"),
     "registration_district": ("district", "registration district"),
     "date_of_registration": ("date of registration", "registration date", "date registered"),
 }
 
 
-LOOKUPS = {}
+LOOKUPS: dict[str, dict[str, str]] = {}
+LABEL_PATTERNS: dict[str, list] = {}
 
 
 # Models
@@ -130,19 +150,41 @@ def field_for_label(document_type, text):
     return name
 
 
+def find_label(document_type, text):
+    """(field name, text after the label) for the printed label a line holds, or None.
+
+    The label may follow numbering or OCR noise, as in "3. Name" or "ae / Date of Birth", and its
+    value may follow on the same line with or without a colon. The longest label wins, so
+    "Name of Mother" is never read as "Name".
+    """
+
+    # Labels compare in folded form, like label_key
+    folded = unicodedata.normalize("NFKC", text)
+
+    for name, pattern in label_patterns(document_type):
+        for found in pattern.finditer(folded):
+
+            # An English word before the label makes the line a value, not a label
+            if CONTENT_WORD.search(folded[:found.start()]):
+                continue
+
+            # "of" after the label means a longer label this table does not know
+            rest = folded[found.end():].strip(LABEL_SEPARATORS)
+            words = rest.split()
+            if words and words[0].lower() in LABEL_CONTINUATIONS:
+                continue
+
+            return name, rest
+
+    return None
+
+
 def is_label_line(document_type, text):
-    """True when the line is a known label alone, or starts with a known label followed by ':'."""
+    """True when the line holds a known label, alone or with its value."""
 
-    # A known label alone
-    if field_for_label(document_type, text) is not None:
-        return True
+    found = find_label(document_type, text) is not None
 
-    # A known label before a colon
-    if ":" in text:
-        label = text.split(":", 1)[0]
-        return field_for_label(document_type, label) is not None
-
-    return False
+    return found
 
 
 def map_labels(document_type, ocr):
@@ -162,24 +204,19 @@ def map_labels(document_type, ocr):
     index = 0
     while index < len(lines):
         line = lines[index]
-        name = None
+
+        # Lines without a known label are left for the other steps
+        found = find_label(document_type, line.text)
+        if found is None:
+            index += 1
+            continue
 
         # A label and its value on the same line
-        if ":" in line.text:
-            label, rest = line.text.split(":", 1)
-            name = field_for_label(document_type, label)
-            rest = rest.strip()
-            if name is not None and rest:
-                if name not in values:
-                    values[name] = RawValue(text=cut_text(rest), side=line.side, confidence=line.confidence)
-                used_lines.append(index)
-                index += 1
-                continue
-
-        # A label alone on its line
-        if name is None:
-            name = field_for_label(document_type, line.text)
-        if name is None:
+        name, rest = found
+        if is_value_text(document_type, name, rest):
+            if name not in values:
+                values[name] = RawValue(text=cut_text(rest), side=line.side, confidence=line.confidence)
+            used_lines.append(index)
             index += 1
             continue
 
@@ -232,6 +269,54 @@ def lookup_for(document_type):
         LOOKUPS[document_type] = build_lookup(document_type)
 
     return LOOKUPS[document_type]
+
+
+def alias_pattern(alias):
+
+    # Words may be split by any symbols, and an apostrophe may sit inside a word, as in "Father's"
+    apostrophe = "[" + re.escape(APOSTROPHES) + "]?"
+    words = []
+    for word in alias.split():
+        letters = []
+        for character in word:
+            letters.append(re.escape(character))
+        words.append(apostrophe.join(letters))
+
+    # The label must be whole words, so "sex" never matches inside "Sussex"
+    body = r"[^A-Za-z0-9]+".join(words)
+    pattern = re.compile(r"(?<![A-Za-z0-9])" + body + r"(?![A-Za-z0-9])", re.IGNORECASE)
+
+    return pattern
+
+
+def label_patterns(document_type):
+
+    # Build each table once, longest label first; an unknown type raises
+    if document_type not in LABEL_PATTERNS:
+        entries = []
+        for name, aliases in labels_for(document_type).items():
+            for alias in aliases:
+                entries.append((len(alias), name, alias_pattern(alias)))
+        entries.sort(key=lambda entry: entry[0], reverse=True)
+
+        patterns = []
+        for _, name, pattern in entries:
+            patterns.append((name, pattern))
+        LABEL_PATTERNS[document_type] = patterns
+
+    return LABEL_PATTERNS[document_type]
+
+
+def is_value_text(document_type, name, rest):
+
+    # A gender may be one letter; any other value needs a real token, not OCR noise
+    for spec in field_specs(document_type):
+        if spec.name == name and spec.kind == "gender":
+            return GENDER_VALUE.match(rest) is not None
+
+    found = VALUE_TOKEN.search(rest) is not None
+
+    return found
 
 
 def cut_text(text):

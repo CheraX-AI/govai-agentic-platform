@@ -381,3 +381,25 @@
 /* Saved chat view in the chat page */
 .chat-earlier { align-self: center; margin: 0 auto 12px; display: block; padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: inherit; font-size: 13px; }
 .chat-history-loading { text-align: center; color: var(--tertiary); font-size: 14px; margin-top: 40px; }
+
+/* Suggested replies above the message box (human-in-the-loop choices) */
+.choice-popup {
+  width: 100%; max-width: var(--composer-width); margin: 0 auto 10px; padding: 10px 12px 12px;
+  border: 1px solid var(--border, #e5e7eb); border-radius: 16px; background: #fff;
+  box-shadow: 0 6px 20px rgb(16 24 40 / 8%); animation: choice-popup-in .16s ease-out;
+}
+.choice-popup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--chat-muted); font-size: 13px; }
+.choice-popup-close { width: 28px; height: 28px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.choice-popup-close:hover { background: #f3f4f6; }
+.choice-popup-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-popup-options button {
+  min-height: 40px; padding: 8px 16px; border: 1px solid var(--brand, #a30f2d); border-radius: 999px;
+  background: #fff; color: var(--brand, #a30f2d); font: inherit; font-size: 14px; font-weight: 550; cursor: pointer;
+}
+.choice-popup-options button:hover { background: var(--brand, #a30f2d); color: #fff; }
+.choice-popup-options button:focus-visible, .choice-popup-close:focus-visible { outline: 2px solid var(--brand, #a30f2d); outline-offset: 2px; }
+@keyframes choice-popup-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .choice-popup { animation: none; } }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .choice-popup { background: #1e1e1e; border-color: #333; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .choice-popup-options button { background: #1e1e1e; color: #f28b9c; border-color: #f28b9c; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .choice-popup-options button:hover { background: #f28b9c; color: #1e1e1e; }

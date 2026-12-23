@@ -5,7 +5,14 @@ from pathlib import Path
 from typing import Literal
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    model_validator,
+)
 
 from app.deadline import DEFAULT_BUDGET_SECONDS, MAX_BUDGET_SECONDS
 from app.llm.exceptions import format_validation_error

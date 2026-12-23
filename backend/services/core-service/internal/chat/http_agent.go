@@ -234,6 +234,12 @@ func (a *HTTPAgent) ask(ctx context.Context, q chatcontract.Question, emit func(
 
 	// Trusted by the agent only together with the service token
 	req.Header.Set("X-GovAI-Citizen", citizen)
+
+	// Sent only when core minted one; the agent passes it to MCP unread and only core verifies it
+	if ticket := ticketFrom(ctx); ticket != "" {
+		req.Header.Set("X-GovAI-Citizen-Ticket", ticket)
+	}
+
 	if id := requestIDFrom(ctx); id != "" {
 		req.Header.Set("X-Request-ID", id)
 	}

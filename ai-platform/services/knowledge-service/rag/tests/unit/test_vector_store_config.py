@@ -6,7 +6,6 @@ from app.vector_store.config import REQUIRED_VARIABLES, load_vector_store_settin
 from app.vector_store.exceptions import VectorStoreConfigError
 from tests.helpers import write_env_file
 
-
 # Helper functions
 
 def make_chroma_env(**overrides):

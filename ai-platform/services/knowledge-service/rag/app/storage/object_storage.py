@@ -17,7 +17,7 @@ gets a new key instead of overwriting the old version.
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -27,7 +27,11 @@ from botocore.exceptions import ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
 from pydantic import BaseModel
 
-from app.processing.pdf_extractor import MAX_FILE_SIZE_BYTES, compute_document_id, validate_pdf_file
+from app.processing.pdf_extractor import (
+    MAX_FILE_SIZE_BYTES,
+    compute_document_id,
+    validate_pdf_file,
+)
 from app.storage.exceptions import (
     BucketNotFoundError,
     DocumentNotFoundError,
@@ -198,8 +202,7 @@ class DocumentStore:
         try:
             # Copy the content to disk in blocks to keep memory use low
             with open(temporary_path, "wb") as file:
-                for block in response["Body"].iter_chunks(chunk_size=DOWNLOAD_BLOCK_SIZE):
-                    file.write(block)
+                file.writelines(response["Body"].iter_chunks(chunk_size=DOWNLOAD_BLOCK_SIZE))
 
         except (BotoConnectionError, HTTPClientError):
             temporary_path.unlink(missing_ok=True)
@@ -464,7 +467,7 @@ def object_metadata(document_id, source, source_file):
         "document-type": source.document_type.value,
         "source-file": quote(source_file),
         # Exact upload time, used to find the newest version of a file
-        "uploaded-at": datetime.now(timezone.utc).isoformat(),
+        "uploaded-at": datetime.now(UTC).isoformat(),
     }
 
     # Department guidelines have no service ID

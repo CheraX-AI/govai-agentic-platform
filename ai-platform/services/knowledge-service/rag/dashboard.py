@@ -34,7 +34,11 @@ from app.processing.pdf_extractor import (
 )
 from app.storage.config import load_storage_settings
 from app.storage.exceptions import StorageError
-from app.storage.object_storage import DEPARTMENT_FOLDER, create_document_store, document_id_from_key
+from app.storage.object_storage import (
+    DEPARTMENT_FOLDER,
+    create_document_store,
+    document_id_from_key,
+)
 from app.vector_store.config import load_vector_store_settings
 from app.vector_store.exceptions import VectorStoreError
 from app.vector_store.vector_store import create_vector_store
@@ -75,7 +79,7 @@ ERROR_MESSAGES = [
 ]
 
 # Original file names of stored PDFs never change for a key, so they are read once
-FILE_NAMES = {}
+FILE_NAMES: dict[str, str] = {}
 
 
 # Jobs

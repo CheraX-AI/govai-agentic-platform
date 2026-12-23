@@ -20,7 +20,7 @@ from app.tools.mcp_config import McpToolSettings
 
 TOKEN = "tok-" + secrets.token_urlsafe(40)
 TICKET_TEXT = "synthetic-" + secrets.token_urlsafe(24)
-SEEN = []
+SEEN: list[dict[str, object]] = []
 
 
 # Fakes
@@ -104,6 +104,11 @@ def build_fake_server(port):
             keys.add("draft_id")
         see(ctx, keys)
         return reply({"draft_id": "d1", "status": "incomplete", "validation_errors": []})
+
+    @fake.tool()
+    async def review_application_draft(draft_id: str, ctx: Context):
+        see(ctx, {"draft_id"})
+        return reply({"draft_id": draft_id, "status": "reviewed"})
 
     return fake
 
@@ -324,3 +329,11 @@ def test_failed_start_leaves_no_loop_thread(fake_server, monkeypatch):
 
     after = [thread for thread in threading.enumerate() if thread.name == "mcp-tools"]
     assert len(after) == len(before)
+
+
+def test_review_returns_the_reviewed_draft(tools):
+
+    result = tools.review_application_draft("d1", time_left=5)
+
+    assert result.draft_id == "d1" and result.status == "reviewed"
+    assert SEEN[-1]["keys"] == {"draft_id"}

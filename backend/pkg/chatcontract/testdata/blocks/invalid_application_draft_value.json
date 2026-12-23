@@ -1,0 +1,23 @@
+{
+  "_comment": "A draft card may never carry a field value.",
+  "valid": false,
+  "reply": {
+    "answer": "Synthetic answer.",
+    "conversation_id": "3f2b8c1e-9a4d-4f6b-8c2e-1d7a5b9e0f34",
+    "blocks_version": 1,
+    "blocks": [
+      {
+        "type": "application_draft",
+        "draft_id": "123e4567-e89b-42d3-a456-426614174000",
+        "title": "Synthetic Registration",
+        "fields": [
+          {
+            "name": "full_name",
+            "label": "Full name",
+            "value": "Synthetic Citizen"
+          }
+        ]
+      }
+    ]
+  }
+}

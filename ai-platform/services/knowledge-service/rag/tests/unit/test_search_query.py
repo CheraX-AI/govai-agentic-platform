@@ -6,7 +6,6 @@ from app.retrieval.exceptions import InvalidQueryError
 from app.retrieval.query import MAX_QUESTION_LENGTH, build_query, clean_question
 from app.vector_store.vector_store import DEFAULT_TOP_K, MAX_TOP_K
 
-
 # Cleaning
 
 def test_spaces_and_line_breaks_are_joined():

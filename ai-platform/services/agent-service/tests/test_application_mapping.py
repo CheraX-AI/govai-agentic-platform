@@ -1,10 +1,20 @@
 """Tests for app/agents/application_agent/mapping.py: pure form-to-profile mapping."""
 
-from application_fakes import FORM_ID, make_draft, make_documents, make_form, make_profile, make_required
+from application_fakes import (
+    FORM_ID,
+    make_document_profile,
+    make_documents,
+    make_draft,
+    make_form,
+    make_profile,
+    make_required,
+)
+
 from app.agents.application_agent.answers import check_value
 from app.agents.application_agent.mapping import (
     draft_values,
     map_form,
+    missing_documents,
     pending_form_fields,
     saved_input,
     unanswered_fields,
@@ -103,6 +113,35 @@ def test_unconfirmed_documents_keep_the_required_order():
     required = make_required(("nic", "birth_certificate"))
 
     assert unconfirmed_documents(required, []) == ["nic", "birth_certificate"]
+
+
+def test_document_value_fills_profile_and_typed_fields():
+
+    fields = [field("full_name", source="profile"), field("nic_number", source="citizen_input")]
+
+    mapping = map_form(make_form(fields=fields), make_document_profile())
+
+    assert sorted(mapping.filled) == ["full_name", "nic_number"]
+    assert mapping.filled["nic_number"].source == "document"
+    assert mapping.missing_input == []
+
+
+def test_document_value_never_fills_an_account_field():
+
+    mapping = map_form(make_form(fields=[field("full_name", source="account")]), make_document_profile())
+
+    assert mapping.filled == {}
+    assert names_of(mapping.missing_input) == ["full_name"]
+
+
+def test_missing_documents_keep_form_order_once_per_type():
+
+    required = make_required(("nic", "birth_certificate", "nic"))
+
+    missing = missing_documents(required, make_documents(types=("birth_certificate",)))
+
+    assert [item.document_type for item in missing] == ["nic"]
+    assert len(missing_documents(required, [])) == 2
 
 
 # Pending and answered fields

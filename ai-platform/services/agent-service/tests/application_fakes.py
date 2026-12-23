@@ -1,6 +1,8 @@
 """Shared fakes and builders for the Application Agent tests; all data is synthetic."""
 
+from helpers import make_settings
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from pydantic import Field
 
 from app.agents.application_agent.ports import ToolRejectedError
 from app.agents.application_agent.schemas import (
@@ -16,7 +18,6 @@ from app.agents.application_agent.schemas import (
     RequiredDocument,
 )
 from app.llm.provider import LLMProvider
-from helpers import make_settings
 
 FORM_ID = "demo_tin_registration"
 SERVICE_ID = "svc_tin"
@@ -35,7 +36,7 @@ PROFILE_VALUES = {
 class RecordingChatModel(FakeListChatModel):
     """A fake chat model that keeps the messages of each call, or times out when told to."""
 
-    received: list = []
+    received: list = Field(default_factory=list)
     fail: bool = False
 
     def invoke(self, messages, config=None, **kwargs):
@@ -99,10 +100,12 @@ class FakeTools:
         self.saved.append(draft)
 
         # Canned results in turn, then an incomplete draft
+        result = DraftResult(draft_id="d1", status="incomplete")
         if self.save_results:
-            return self.save_results.pop(0)
+            result = self.save_results.pop(0)
+        self.keep_draft(draft, result)
 
-        return DraftResult(draft_id="d1", status="incomplete")
+        return result
 
     def get_application_draft(self, draft_id, request_id=None, time_left=None):
 
@@ -113,7 +116,31 @@ class FakeTools:
 
         return self.drafts[draft_id]
 
+    def review_application_draft(self, draft_id, request_id=None, time_left=None):
+
+        self.record("review_application_draft", (draft_id,), request_id, time_left)
+
+        return DraftResult(draft_id=draft_id, status="reviewed")
+
     # Test controls
+
+    def keep_draft(self, draft, result):
+        """Store the saved draft like core: one found by its form keeps the typed values the save does not send."""
+
+        values = dict(draft.field_values)
+        earlier = self.drafts.get(result.draft_id)
+        if not draft.draft_id and earlier is not None and earlier.form_id == draft.form_id:
+            for name, value in earlier.field_values.items():
+                if name not in values and value.source == "citizen_input":
+                    values[name] = value
+
+        self.drafts[result.draft_id] = ApplicationDraft(
+            draft_id=result.draft_id,
+            form_id=draft.form_id,
+            form_version=draft.form_version,
+            status=result.status,
+            field_values=values,
+        )
 
     def called(self, name):
         """The recorded calls of one method."""
@@ -178,7 +205,7 @@ def make_form(version="1.0", fields=None, form_id=FORM_ID, title=TITLE):
     return form
 
 
-def make_profile(**overrides):
+def make_profile(source="profile", **overrides):
 
     # Confirmed profile values; an override of None removes that field
     values = dict(PROFILE_VALUES)
@@ -187,9 +214,17 @@ def make_profile(**overrides):
     fields = {}
     for name, value in values.items():
         if value is not None:
-            fields[name] = FieldValue(value=value, source="profile")
+            fields[name] = FieldValue(value=value, source=source)
 
     profile = CitizenProfile(fields=fields)
+
+    return profile
+
+
+def make_document_profile(**overrides):
+
+    # Like make_profile, but every value came from a confirmed document
+    profile = make_profile(source="document", **overrides)
 
     return profile
 
@@ -212,9 +247,11 @@ def make_documents(status="confirmed", types=("nic",)):
     return documents
 
 
-def make_flow(pending=("email",), draft_id="d1", version="1.0", form_id=FORM_ID):
+def make_flow(pending=("email",), draft_id="d1", version="1.0", form_id=FORM_ID, stage="fields", consent=True, manual=False):
 
-    flow = ApplicationFlow(form_id=form_id, form_version=version, draft_id=draft_id, pending_fields=list(pending))
+    # Only the fields stage has pending fields
+    names = list(pending) if stage == "fields" else []
+    flow = ApplicationFlow(form_id=form_id, form_version=version, draft_id=draft_id, stage=stage, consent=consent, manual=manual, pending_fields=names)
 
     return flow
 

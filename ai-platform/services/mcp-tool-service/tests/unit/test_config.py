@@ -141,3 +141,42 @@ def test_internal_host_allows_plain_http():
 def test_internal_host_without_allowlist_is_rejected():
     with pytest.raises(ValueError):
         validate_base_url("http://dummy-department-service")
+
+
+def test_blank_core_url_leaves_the_core_settings_off():
+    settings = load_settings(base_env())
+    assert settings.core_base_url is None
+    assert settings.core_token is None
+    assert settings.core_ca_file is None
+
+
+def test_core_url_needs_the_core_token():
+    with pytest.raises(ConfigError) as caught:
+        load_settings(base_env(GOVAI_CORE_BASE_URL="https://core.example.test:5002"))
+    assert "MCP_CORE_TOKEN" in str(caught.value)
+
+
+def test_valid_core_settings_are_read():
+    settings = load_settings(
+        base_env(
+            GOVAI_CORE_BASE_URL="https://core.example.test:5002",
+            MCP_CORE_TOKEN=TOKEN,
+            GOVAI_CORE_CA_FILE="ca.pem",
+            GOVAI_CORE_TIMEOUT_SECONDS="4",
+        )
+    )
+    assert settings.core_base_url == "https://core.example.test:5002"
+    assert settings.core_token.get_secret_value() == TOKEN
+    assert settings.core_timeout_seconds == 4
+    assert str(settings.core_ca_file) == "ca.pem"
+
+
+def test_core_timeout_above_five_is_refused():
+    with pytest.raises(ConfigError):
+        load_settings(
+            base_env(
+                GOVAI_CORE_BASE_URL="https://core.example.test:5002",
+                MCP_CORE_TOKEN=TOKEN,
+                GOVAI_CORE_TIMEOUT_SECONDS="6",
+            )
+        )

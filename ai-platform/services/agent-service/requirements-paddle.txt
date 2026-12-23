@@ -1,0 +1,4 @@
+# Optional CPU-only comparison engine; keep out of the main service requirements.
+
+paddlepaddle==3.3.1
+paddleocr==3.8.0

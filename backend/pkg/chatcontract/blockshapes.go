@@ -1,6 +1,6 @@
 package chatcontract
 
-// The nine block shapes of version 1 and their checks.
+// The ten block shapes of version 1 and their checks.
 
 type blockShape interface{ check() error }
 
@@ -14,6 +14,7 @@ var blockShapes = map[string]func() blockShape{
 	"clarification":       func() blockShape { return &clarificationBlock{} },
 	"notice":              func() blockShape { return &noticeBlock{} },
 	"follow_up_questions": func() blockShape { return &followUpBlock{} },
+	"application_draft":   func() blockShape { return &applicationDraftBlock{} },
 }
 
 type textBlock struct {
@@ -203,6 +204,33 @@ func (b *followUpBlock) check() error {
 
 	for _, item := range b.Items {
 		if !blockLabel(item) {
+			return ErrResponse
+		}
+	}
+
+	return nil
+}
+
+type draftField struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+}
+
+// applicationDraftBlock names a saved draft and its field labels; it never holds a value.
+type applicationDraftBlock struct {
+	Type    string       `json:"type"`
+	DraftID string       `json:"draft_id"`
+	Title   string       `json:"title"`
+	Fields  []draftField `json:"fields"`
+}
+
+func (b *applicationDraftBlock) check() error {
+	if !draftIDPattern.MatchString(b.DraftID) || !blockLabel(b.Title) || !itemCount(len(b.Fields), 1, MaxBlockItems) {
+		return ErrResponse
+	}
+
+	for _, field := range b.Fields {
+		if !fieldNamePattern.MatchString(field.Name) || !blockLabel(field.Label) {
 			return ErrResponse
 		}
 	}

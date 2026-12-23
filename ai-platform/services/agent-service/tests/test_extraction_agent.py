@@ -4,9 +4,18 @@ import json
 import logging
 
 import pytest
-
 from application_fakes import make_provider
-from extraction_fakes import NEW_NIC, TODAY, FakeOcrEngine, make_image, make_nic_ocr, make_ocr
+from extraction_fakes import (
+    NEW_NIC,
+    NIC_BACK_LINES,
+    NIC_FRONT_LINES,
+    TODAY,
+    FakeOcrEngine,
+    make_image,
+    make_nic_ocr,
+    make_ocr,
+)
+
 from app.agents.extraction_agent.agent import ExtractionAgent, ExtractionInputError
 from app.agents.extraction_agent.fields import candidate_names
 from app.agents.extraction_agent.ports import OcrRejectedError, OcrUnavailableError
@@ -91,9 +100,20 @@ def test_invalid_label_value_is_reported():
 
     result = run(make_ocr(front=nic_front(dob="Date of Birth: 31/02/1990")))
 
-    assert result.fields["date_of_birth"].value is None
+    # The unreadable printed date is reported, and the NIC number fills it for checking
     assert "date_of_birth_invalid" in result.issues
     assert "date_of_birth_missing" not in result.issues
+    assert result.fields["date_of_birth"].value == "1990-05-16"
+    assert result.fields["date_of_birth"].confidence == "low"
+    assert "date_of_birth_from_nic" in result.issues
+
+
+def test_invalid_label_value_without_nic_stays_empty():
+
+    result = run(make_ocr(front=("Name: TEST CITIZEN SAMPLE", "Date of Birth: 31/02/1990")))
+
+    assert result.fields["date_of_birth"].value is None
+    assert "date_of_birth_invalid" in result.issues
 
 
 def test_missing_required_field_is_reported():
@@ -237,9 +257,12 @@ def test_gender_checked_without_birth_date():
 
     result = run(make_ocr(front=("Name: TEST CITIZEN SAMPLE", "Sex: F", "NIC No: 1990 1370 0000")))
 
+    # The printed gender is kept and flagged; the missing birth date comes from the NIC number
     assert "nic_gender_mismatch" in result.issues
+    assert result.fields["gender"].value == "female"
     assert result.fields["gender"].confidence == "low"
-    assert "date_of_birth_missing" in result.issues
+    assert result.fields["date_of_birth"].value == "1990-05-16"
+    assert "date_of_birth_from_nic" in result.issues
 
 
 def test_impossible_nic_is_invalid():
@@ -249,3 +272,115 @@ def test_impossible_nic_is_invalid():
     assert result.fields["nic_number"].value is None
     assert "nic_number_invalid" in result.issues
     assert result.nic_format is None
+
+
+# NIC number by shape and the values it encodes
+
+
+def run_with_second(first, second=None, second_error=None, document_type="nic", left=seconds_left):
+
+    second_engine = FakeOcrEngine(result=second, error=second_error)
+    agent = ExtractionAgent(FakeOcrEngine(result=first), today=today, second_engine=second_engine)
+    result = agent.extract(document_type, IMAGES, left)
+
+    return result, second_engine
+
+
+def test_unlabeled_nic_number_is_found_by_shape():
+
+    result = run(make_ocr(front=("Name: TEST CITIZEN SAMPLE", "xx 1990 1370 0000")))
+
+    assert result.fields["nic_number"].value == NEW_NIC
+    assert result.fields["nic_number"].confidence == "medium"
+    assert result.fields["nic_number"].origin == "ocr_label"
+    assert result.nic_format == "new"
+    assert "nic_number_found_by_shape" in result.issues
+
+
+def test_birth_date_and_gender_come_from_the_nic_number():
+
+    result = run(make_ocr(front=("Name: TEST CITIZEN SAMPLE", "NIC No: 1990 1370 0000")))
+
+    for name, value in (("date_of_birth", "1990-05-16"), ("gender", "male")):
+        assert result.fields[name].value == value
+        assert result.fields[name].confidence == "low"
+        assert result.fields[name].side == "front"
+        assert f"{name}_from_nic" in result.issues
+    assert "date_of_birth_missing" not in result.issues
+
+
+def test_printed_values_win_over_the_nic_number():
+
+    result = run(make_nic_ocr())
+
+    assert result.fields["date_of_birth"].confidence == "high"
+    assert "date_of_birth_from_nic" not in result.issues
+    assert "gender_from_nic" not in result.issues
+
+
+def test_birth_certificate_takes_nothing_by_shape():
+
+    ocr = make_ocr(front=("Name: TEST CHILD SAMPLE", "1990 1370 0000"))
+
+    result = run(ocr, images=[make_image("front")], document_type="birth_certificate")
+
+    assert result.fields["date_of_birth"].value is None
+    assert result.nic_format is None
+
+
+# Second reading
+
+
+def test_second_reading_fills_only_missing_fields():
+
+    first = make_ocr(front=("Name: TEST CITIZEN SAMPLE",))
+    second = make_ocr(front=("Name: OTHER NAME", "Place of Birth: Testville", "NIC No: 1990 1370 0000"))
+
+    result, engine = run_with_second(first, second)
+
+    assert engine.calls == [["front", "back"]]
+    assert result.fields["full_name"].value == "Test Citizen Sample"
+    assert result.fields["place_of_birth"].value == "Testville"
+    assert result.fields["nic_number"].value == NEW_NIC
+
+
+def test_second_reading_is_not_made_when_nothing_is_missing():
+
+    complete = make_ocr(
+        front=NIC_FRONT_LINES + ("Place of Birth: Testville",),
+        back=NIC_BACK_LINES,
+    )
+
+    _, engine = run_with_second(complete, make_ocr())
+
+    assert engine.calls == []
+
+
+def test_failed_second_reading_keeps_the_first():
+
+    first = make_ocr(front=("Name: TEST CITIZEN SAMPLE", "NIC No: 1990 1370 0000"))
+
+    result, _ = run_with_second(first, second_error=OcrUnavailableError("down"))
+
+    assert result.fields["full_name"].value == "Test Citizen Sample"
+    assert "second_reading_unavailable" in result.issues
+
+
+def test_second_reading_is_skipped_when_time_is_short():
+
+    first = make_ocr(front=("Name: TEST CITIZEN SAMPLE",))
+
+    result, engine = run_with_second(first, make_ocr(), left=lambda: 6)
+
+    assert engine.calls == []
+    assert "second_reading_skipped" in result.issues
+
+
+def test_second_reading_rescues_an_empty_first_reading():
+
+    second = make_ocr(front=("Name: TEST CITIZEN SAMPLE", "NIC No: 1990 1370 0000"))
+
+    result, _ = run_with_second(make_ocr(), second)
+
+    assert result.fields["full_name"].value == "Test Citizen Sample"
+    assert "unreadable_image" not in result.issues

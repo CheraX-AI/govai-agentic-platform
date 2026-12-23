@@ -36,7 +36,8 @@ func (r *reviewStore) ListExtractions(context.Context, citizen.Owner, int) ([]Ex
 func (r *reviewStore) GetImage(context.Context, citizen.Owner, string, string) ([]byte, error) {
 	return nil, nil
 }
-func (r *reviewStore) Discard(context.Context, citizen.Owner, string) error { return nil }
+func (r *reviewStore) Discard(context.Context, citizen.Owner, string) error            { return nil }
+func (r *reviewStore) Execute(context.Context, citizen.Owner, string, time.Time) error { return nil }
 func (r *reviewStore) GetProfile(context.Context, citizen.Owner) (SealedProfile, bool, error) {
 	if r.profile == nil {
 		return SealedProfile{}, false, nil

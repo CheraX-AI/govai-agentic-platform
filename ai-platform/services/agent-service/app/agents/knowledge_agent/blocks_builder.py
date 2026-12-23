@@ -3,7 +3,10 @@
 import re
 import unicodedata
 
-from app.agents.orchestrator.constants import FAILURE_INVALID_QUESTION, FAILURE_SAFETY_RESTRICTION
+from app.agents.orchestrator.constants import (
+    FAILURE_INVALID_QUESTION,
+    FAILURE_SAFETY_RESTRICTION,
+)
 from app.intent.models import INTENT_CLARIFY
 
 HEADING_PATTERN = re.compile(r"^#{1,6}\s+(.+)$")
@@ -13,10 +16,21 @@ BOLD_LINE_PATTERN = re.compile(r"^(\*\*|__)(.+?)(\*\*|__):?$")
 BOLD_LEAD_PATTERN = re.compile(r"^\*\*(.+?)\*\*\s*[:\-–]?\s*(.+)$")
 
 # A line ending in ":" this short introduces the list under it
+
 MAX_INTRO_LENGTH = 200
 
 # Words that make a bulleted list a document checklist (English, Sinhala, Tamil)
-CHECKLIST_WORDS = ("document", "required", "bring", "ලේඛන", "ලියකියවිලි", "අවශ්‍ය", "ஆவண", "தேவை")
+
+CHECKLIST_WORDS = (
+    "document",
+    "required",
+    "bring",
+    "ලේඛන",
+    "ලියකියවිලි",
+    "අවශ්‍ය",
+    "ஆவண",
+    "தேவை",
+)
 OPTIONAL_WORDS = ("optional", "විකල්ප", "விருப்ப")
 
 MIN_OPTIONS = 2
@@ -30,20 +44,26 @@ BULLETS = "bullets"
 
 # Public functions
 
+
 def build_blocks(answer, intent=None, failure=None):
     """Candidate blocks (plain dicts) for an answer; [] when the plain answer is enough.
 
-    Never produces fees, office details, downloads or follow-up questions: there is no verified data for them yet.
+    Never produces fees, office details, downloads or follow-up questions: there is no verified
+    data for them yet.
     """
 
     # Line breaks as "\n" and no control characters other than newline and tab
+
     text = clean_text(answer or "")
     if not text.strip():
         return []
 
     # A failure reply is advice, shown as a notice
+
     if failure is not None:
-        blocks = [{"type": "notice", "level": notice_level(failure), "text": text.strip()}]
+        blocks = [
+            {"type": "notice", "level": notice_level(failure), "text": text.strip()}
+        ]
         return blocks
 
     chunks = parse_chunks(text)
@@ -54,6 +74,7 @@ def build_blocks(answer, intent=None, failure=None):
     blocks = layout_blocks(chunks)
 
     # One text block (or none) adds nothing to the plain answer
+
     structured = False
     for block in blocks:
         if block["type"] != "text":
@@ -67,9 +88,11 @@ def build_blocks(answer, intent=None, failure=None):
 
 # Helper functions
 
+
 def clean_text(text):
 
     # Unify line breaks, then drop control characters
+
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     kept = []
     for character in text:
@@ -83,7 +106,9 @@ def clean_text(text):
 
 def notice_level(failure):
 
-    # A refused request is a warning; advice on how to ask is information; anything else is important
+    # A refused request is a warning; advice on how to ask is information; anything else is
+    # important
+
     if failure == FAILURE_SAFETY_RESTRICTION:
         return "warning"
     if failure == FAILURE_INVALID_QUESTION:
@@ -93,15 +118,17 @@ def notice_level(failure):
 
 
 def parse_chunks(text):
-    """Split Markdown into prose paragraphs, headings and lists, in order; each chunk keeps its raw lines."""
+    """Split Markdown into prose paragraphs, headings and lists, in order; each chunk keeps its raw
+    lines.
+    """
 
     chunks = []
     current = None
     blank_before = False
 
     for line in text.split("\n"):
-
         # A blank line ends a paragraph; a list may continue after it
+
         if not line.strip():
             if current is not None and current["kind"] == PROSE:
                 current = None
@@ -111,24 +138,46 @@ def parse_chunks(text):
         kind, content = classify(line)
 
         # An indented line under a list item belongs to that item
-        if current is not None and current["kind"] in (NUMBERED, BULLETS) and kind == PROSE and line.startswith("  "):
+
+        if (
+            current is not None
+            and current["kind"] in (NUMBERED, BULLETS)
+            and kind == PROSE
+            and line.startswith("  ")
+        ):
             current["items"][-1] += "\n" + line.strip()
             current["lines"].append(line)
             continue
 
         # Another item of the same list, even after a blank line
-        if current is not None and kind == current["kind"] and kind in (NUMBERED, BULLETS):
+
+        if (
+            current is not None
+            and kind == current["kind"]
+            and kind in (NUMBERED, BULLETS)
+        ):
             current["items"].append(content)
             current["lines"].append(line)
             blank_before = False
             continue
 
         # A paragraph goes on until a blank line or another kind of line
-        if current is not None and kind == PROSE and current["kind"] == PROSE and not blank_before:
+
+        if (
+            current is not None
+            and kind == PROSE
+            and current["kind"] == PROSE
+            and not blank_before
+        ):
             current["lines"].append(line)
             continue
 
-        current = {"kind": kind, "lines": [line], "items": [content] if kind in (NUMBERED, BULLETS) else [], "text": content}
+        current = {
+            "kind": kind,
+            "lines": [line],
+            "items": [content] if kind in (NUMBERED, BULLETS) else [],
+            "text": content,
+        }
         chunks.append(current)
         if kind == HEADING:
             current = None
@@ -163,9 +212,13 @@ def layout_blocks(chunks):
     while index < len(chunks):
         chunk = chunks[index]
         following = chunks[index + 1] if index + 1 < len(chunks) else None
-        introduces_list = following is not None and following["kind"] in (NUMBERED, BULLETS)
+        introduces_list = following is not None and following["kind"] in (
+            NUMBERED,
+            BULLETS,
+        )
 
         # A heading, or the last line of a paragraph, that introduces a list becomes its title
+
         if chunk["kind"] == HEADING and introduces_list:
             title = title_of(chunk["text"])
             add_list(blocks, pending, following, title)
@@ -194,6 +247,7 @@ def layout_blocks(chunks):
 def add_list(blocks, pending, chunk, title):
 
     # Numbered lists are steps; bulleted lists under a documents heading are a checklist
+
     if chunk["kind"] == NUMBERED:
         block = steps_block(chunk["items"], title)
     elif title is not None and is_checklist_title(title):
@@ -202,6 +256,7 @@ def add_list(blocks, pending, chunk, title):
         block = None
 
     # Any other list stays Markdown text, with its title line
+
     if block is None:
         if title is not None:
             pending.append(title + ":")
@@ -215,6 +270,7 @@ def add_list(blocks, pending, chunk, title):
 def flush_text(blocks, pending):
 
     # Consecutive prose, headings and plain lists form one text block, in order
+
     text = "\n\n".join(pending).strip()
     if text:
         blocks.append({"type": "text", "text": text})
@@ -228,9 +284,13 @@ def steps_block(items, title):
         step = {"text": item}
 
         # "**Fill the form**: details" becomes a titled step
+
         lead = BOLD_LEAD_PATTERN.match(item)
         if lead:
-            step = {"title": lead.group(1).strip().rstrip(":"), "text": lead.group(2).strip()}
+            step = {
+                "title": lead.group(1).strip().rstrip(":"),
+                "text": lead.group(2).strip(),
+            }
 
         steps.append(step)
 
@@ -259,10 +319,15 @@ def clarification_blocks(chunks):
     question_parts = []
     for index, chunk in enumerate(chunks):
         if chunk["kind"] not in (NUMBERED, BULLETS):
-            question_parts.append(title_of(chunk["text"]) if chunk["kind"] == HEADING else "\n".join(chunk["lines"]))
+            question_parts.append(
+                title_of(chunk["text"])
+                if chunk["kind"] == HEADING
+                else "\n".join(chunk["lines"])
+            )
             continue
 
         # The first list holds the options
+
         if not question_parts or not MIN_OPTIONS <= len(chunk["items"]) <= MAX_OPTIONS:
             return []
 
@@ -270,11 +335,18 @@ def clarification_blocks(chunks):
         for item in chunk["items"]:
             options.append({"label": strip_bold(item)})
 
-        blocks = [{"type": "clarification", "question": "\n\n".join(question_parts).strip(), "options": options}]
+        blocks = [
+            {
+                "type": "clarification",
+                "question": "\n\n".join(question_parts).strip(),
+                "options": options,
+            }
+        ]
 
         # Anything after the options stays as text
+
         rest = []
-        for later in chunks[index + 1:]:
+        for later in chunks[index + 1 :]:
             rest.append("\n".join(later["lines"]))
         flush_text(blocks, rest)
 
@@ -286,8 +358,11 @@ def clarification_blocks(chunks):
 def is_intro(line):
 
     # "**Documents**", or a short line ending in ":"
+
     stripped = line.strip()
-    intro = bool(BOLD_LINE_PATTERN.match(stripped)) or (stripped.endswith(":") and len(stripped) <= MAX_INTRO_LENGTH)
+    intro = bool(BOLD_LINE_PATTERN.match(stripped)) or (
+        stripped.endswith(":") and len(stripped) <= MAX_INTRO_LENGTH
+    )
 
     return intro
 
@@ -295,6 +370,7 @@ def is_intro(line):
 def title_of(text):
 
     # Drop heading marks, surrounding bold and the trailing colon
+
     title = text.strip().lstrip("#").strip()
     title = strip_bold(title).rstrip(":").strip()
     title = strip_bold(title)

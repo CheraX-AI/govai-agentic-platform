@@ -23,6 +23,7 @@ from govai_mcp.adapters.department.base import (
     DepartmentAdapter,
     DepartmentError,
 )
+from govai_mcp.errors import ERROR_MESSAGES, error_result
 from govai_mcp.models.department import (
     ApplicationForm,
     DocumentRequirements,
@@ -30,34 +31,9 @@ from govai_mcp.models.department import (
     FormID,
     ServiceCatalog,
 )
+from govai_mcp.tools.citizen import register_citizen_tools
 
 TOOL_TIMEOUT_SECONDS = 5
-ERROR_MESSAGES = {
-    "invalid_arguments": "Arguments do not match the tool's input schema.",
-    "form_not_found": "The department form is unavailable.",
-    "department_unavailable": "The department service is unavailable.",
-    "department_timeout": "The department request timed out.",
-    "invalid_department_response": "The department response does not match the expected contract.",
-    "department_response_too_large": "The department response exceeds the permitted size.",
-    "department_access_denied": "Department access was denied.",
-    "department_rate_limited": "The department request was rate limited.",
-    "department_redirect_refused": "Department redirects are not permitted.",
-    "form_document_unavailable": "The department form document is unavailable.",
-    "form_document_too_large": "The form document exceeds the permitted size.",
-    "invalid_form_document": "The form document is not a supported PDF.",
-    "form_document_version_mismatch": "The document does not match its pinned form version.",
-}
-
-
-def error_result(code: str) -> CallToolResult:
-    if code not in ERROR_MESSAGES:
-        code = "department_unavailable"
-    body = {"error": {"code": code, "message": ERROR_MESSAGES[code]}}
-    return CallToolResult(
-        isError=True,
-        structuredContent=body,
-        content=[TextContent(type="text", text=json.dumps(body))],
-    )
 
 
 async def call_department(
@@ -113,6 +89,7 @@ def create_server(
     adapter: DepartmentAdapter,
     mode: str = "department-http",
     tool_timeout_seconds=TOOL_TIMEOUT_SECONDS,
+    core=None,
 ) -> StrictMCPServer:
     """Register read-only HTTP tools; a configured adapter is always required."""
     if mode != "department-http":
@@ -132,15 +109,27 @@ def create_server(
             yield {}
         finally:
             close = getattr(department, "aclose", None)
-            if close is not None:
-                await close()
+            try:
+                if close is not None:
+                    await close()
+            finally:
+                if core is not None:
+                    await core.aclose()
+
+    if core is None:
+        instructions = "Read-only department form tools. No citizen-data or submission tools."
+    else:
+        instructions = (
+            "Department form tools and the calling citizen's own profile, "
+            "document status and review-only drafts. Nothing is submitted."
+        )
 
     server = StrictMCPServer(
         "GovAI department tools",
         version="0.5.0",
         log_level="WARNING",
         lifespan=lifespan,
-        instructions="Read-only department form tools. No citizen-data or submission tools.",
+        instructions=instructions,
     )
     hints = ToolAnnotations(
         readOnlyHint=True,
@@ -212,5 +201,9 @@ def create_server(
     )
     async def department_form_pdf(form_id: str, version: str) -> bytes:
         return await read_pdf(form_id, version)
+
+    # The citizen tools exist only when core-service is configured
+    if core is not None:
+        register_citizen_tools(server, core, tool_timeout_seconds)
 
     return server

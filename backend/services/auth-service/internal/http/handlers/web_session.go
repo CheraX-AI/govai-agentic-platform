@@ -33,6 +33,7 @@ type WebSessionHandler struct {
 	origin        string
 	chat          *webChat
 	conversations *webConversations
+	documents     *webDocuments
 	notifications *webNotifications
 	profile       *ProfileHandler
 }
@@ -160,7 +161,8 @@ func (h *WebSessionHandler) begin(
 	}
 
 	budget := 10 * time.Second
-	if h.chat != nil && c.Request.URL.Path == "/api/v1/web/chat" {
+	if (h.chat != nil && c.Request.URL.Path == "/api/v1/web/chat") ||
+		(h.documents != nil && c.Request.URL.Path == "/api/v1/web/documents/upload") {
 		budget = 35 * time.Second
 	}
 

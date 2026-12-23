@@ -10,7 +10,7 @@
 .block :where(button, a, input):focus-visible { outline: 3px solid #891b30; outline-offset: 2px; }
 .block-muted { color: var(--chat-muted, #6b7280); font-size: 13px; }
 small.block-muted { display: block; }
-.block:where(.block-steps, .block-checklist, .block-office, .block-download, .block-fees, .block-clarification, .block-follow-ups) {
+.block:where(.block-steps, .block-checklist, .block-office, .block-download, .block-fees, .block-clarification, .block-follow-ups, .block-draft) {
   padding: 14px 16px; border: 1px solid var(--border, #e5e7eb); border-radius: 14px; background: #fff;
 }
 
@@ -52,8 +52,8 @@ small.block-muted { display: block; }
 .block-notice.warning { border-left-color: #b45309; background: #fffbeb; }
 .block-notice > strong { display: block; margin-bottom: 2px; font-size: 14px; }
 
-[data-theme='dark'] :where(.application-layout:not(.notification-light)) .block:where(.block-steps, .block-checklist, .block-office, .block-download, .block-fees, .block-clarification, .block-follow-ups),
-[data-theme='dark'] .development-chat-preview .block:where(.block-steps, .block-checklist, .block-office, .block-download, .block-fees, .block-clarification, .block-follow-ups) { background: #1e1e1e; border-color: #333; }
+[data-theme='dark'] :where(.application-layout:not(.notification-light)) .block:where(.block-steps, .block-checklist, .block-office, .block-download, .block-fees, .block-clarification, .block-follow-ups, .block-draft),
+[data-theme='dark'] .development-chat-preview .block:where(.block-steps, .block-checklist, .block-office, .block-download, .block-fees, .block-clarification, .block-follow-ups, .block-draft) { background: #1e1e1e; border-color: #333; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .block a { color: #f28b9c; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .block-tag { background: #2a2a2a; color: #d4d4d4; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .block-tag.required { background: #3a1820; color: #f28b9c; }
@@ -62,3 +62,16 @@ small.block-muted { display: block; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .block-notice.warning { background: #2a1f0f; border-left-color: #f59e0b; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) :where(.block-options, .block-follow-ups) button:hover:not(:disabled) { background: #2a2a2a; }
 [data-theme='dark'] :where(.application-layout:not(.notification-light), .development-chat-preview) .block :where(button, a, input):focus-visible { outline-color: #f28b9c; }
+
+/* Application draft card: label and value rows, with the draft status */
+.block-draft-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.block-draft-head h3 { margin: 0; }
+.block-draft-fields { display: grid; gap: 0; margin: 0 0 10px; }
+.block-draft-fields > div { display: grid; grid-template-columns: minmax(120px, 38%) 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border, #e5e7eb); }
+.block-draft-fields > div:last-child { border-bottom: 0; }
+.block-draft-fields dt { color: var(--chat-muted, #6b7280); font-size: 14px; }
+.block-draft-fields dd { margin: 0; font-weight: 550; }
+.block-tag.draft-ready_for_review { background: #fff7e6; color: #8a5300; }
+.block-tag.draft-reviewed { background: #e8f6ee; color: #16653a; }
+.block-draft-retry { padding: 0; border: 0; background: none; color: #891b30; font: inherit; text-decoration: underline; cursor: pointer; }
+@media (max-width: 520px) { .block-draft-fields > div { grid-template-columns: 1fr; gap: 2px; } }

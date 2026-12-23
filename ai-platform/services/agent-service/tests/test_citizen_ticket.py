@@ -1,6 +1,8 @@
 """Tests for the citizen ticket: reading the header, the run config, and keeping it out of checkpoint metadata."""
 
 import pytest
+from fake_checkpointer import FakeCheckpointer
+from fake_conversations import FakeConversationStore
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.base import get_checkpoint_metadata
@@ -13,8 +15,6 @@ from app.api.config import AgentAPISettings
 from app.api.main import CHAT_PATH, create_app
 from app.conversations.service import ConversationService
 from app.tools.citizen_ticket import CitizenTicket
-from fake_checkpointer import FakeCheckpointer
-from fake_conversations import FakeConversationStore
 
 TICKET = "synthetic-ticket-" + "x" * 30
 TEST_TOKEN = "synthetic-service-token-0123456789abcdef"

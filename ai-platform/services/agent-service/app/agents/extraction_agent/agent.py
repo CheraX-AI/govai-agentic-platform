@@ -1,22 +1,43 @@
-"""Data Extraction Agent: OCR, label mapping, normalization, model alignment for leftovers, and cross-checks."""
+"""Data Extraction Agent: OCR, label mapping, shape matching, a second reading, model alignment and cross-checks."""
 
 import datetime
 import logging
 
 from app.agents.extraction_agent.align import align_fields
 from app.agents.extraction_agent.fields import candidate_names, field_specs, map_labels
-from app.agents.extraction_agent.nic import nic_matches_birth_date, nic_matches_gender, normalize_nic
-from app.agents.extraction_agent.normalize import normalize_value, split_address, to_confidence
-from app.agents.extraction_agent.schemas import DOCUMENT_TYPES, CandidateField, ExtractionResult
+from app.agents.extraction_agent.nic import (
+    nic_matches_birth_date,
+    nic_matches_gender,
+    normalize_nic,
+)
+from app.agents.extraction_agent.normalize import (
+    normalize_value,
+    split_address,
+    to_confidence,
+)
+from app.agents.extraction_agent.patterns import find_nic_number, nic_birth_values
+from app.agents.extraction_agent.ports import OcrRejectedError, OcrUnavailableError
+from app.agents.extraction_agent.schemas import (
+    DOCUMENT_TYPES,
+    CandidateField,
+    ExtractionResult,
+)
 from app.agents.json_reply import ModelReplyError
 from app.llm.exceptions import LLMError
 
 logger = logging.getLogger(__name__)
 
 MIN_ALIGN_SECONDS = 5
+MIN_SECOND_READING_SECONDS = 8
 # A model-aligned value is never "high"
 MODEL_CONFIDENCE = "medium"
 CROSS_CHECK_CONFIDENCE = "low"
+# A NIC number found by its shape is never "high"; a value worked out from it is "low", so the citizen checks it
+SHAPE_CONFIDENCE = "medium"
+DERIVED_CONFIDENCE = "low"
+# Contract C1 has only "ocr_label" and "model"; a value a vision model read, or worked out from it, is "model"
+MODEL_ENGINES = ("azure_openai_vision",)
+NIC_DERIVED_FIELDS = ("date_of_birth", "gender")
 
 
 # Errors
@@ -30,12 +51,14 @@ class ExtractionInputError(ValueError):
 class ExtractionAgent:
     """Turns the OCR text of a NIC or birth certificate into checked candidate fields."""
 
-    def __init__(self, ocr_engine, provider=None, today=None):
+    def __init__(self, ocr_engine, provider=None, today=None, second_engine=None):
 
-        # provider None turns alignment off; today returns a datetime.date
+        # provider None turns alignment off; second_engine None turns the second reading off;
+        # today returns a datetime.date
         self.ocr_engine = ocr_engine
         self.provider = provider
         self.today = today if today is not None else datetime.date.today
+        self.second_engine = second_engine
 
     def extract(self, document_type, images, seconds_left, request_id=None):
         """Return an ExtractionResult. Raises ExtractionInputError, OcrUnavailableError or OcrRejectedError."""
@@ -53,14 +76,23 @@ class ExtractionAgent:
         had_text = set()
         issues = []
 
-        # Normalize the label values
-        values = label_values(specs, match, had_text, today)
+        # Normalize the label values, then find the NIC number by its shape
+        values = label_values(specs, match, had_text, today, origin_of(ocr))
+        shape_values(document_type, ocr, values, issues, today)
 
-        # Ask the model about the fields the labels did not give
+        # Read the images again with another layout for the fields still empty
+        self.read_again(document_type, specs, images, values, had_text, issues, seconds_left, today)
+
+        # Ask the model about the fields the text did not give
         if not ocr.lines and not ocr.pairs:
-            issues.append("unreadable_image")
+            if not values:
+                issues.append("unreadable_image")
         else:
             self.align_leftovers(document_type, specs, ocr, match, values, had_text, issues, seconds_left, today)
+
+        # Fill the birth date and gender the NIC number encodes, when the card text did not give them
+        if document_type == "nic":
+            nic_values(values, had_text, issues, today)
 
         # Build the candidate fields and cross-check the NIC
         fields = build_fields(document_type, specs, values)
@@ -96,6 +128,39 @@ class ExtractionAgent:
         )
 
         return result
+
+    def read_again(self, document_type, specs, images, values, had_text, issues, seconds_left, today):
+        """Fill empty fields from a second OCR reading; values already found are never replaced."""
+
+        # Only with a second engine and while a field is still empty
+        if self.second_engine is None:
+            return
+
+        missing = []
+        for spec in specs:
+            if spec.name not in values:
+                missing.append(spec)
+        if not missing:
+            return
+
+        # Not enough time for another reading
+        if seconds_left() < MIN_SECOND_READING_SECONDS:
+            issues.append("second_reading_skipped")
+            return
+
+        try:
+            # Read the same images with the second layout
+            ocr = self.second_engine.read(images, seconds_left)
+
+        except (OcrUnavailableError, OcrRejectedError):
+            # The first reading stands; a failed second one only loses the extra fields
+            issues.append("second_reading_unavailable")
+            return
+
+        # Take label values for the missing fields only, then the NIC number by its shape
+        match = map_labels(document_type, ocr)
+        values.update(label_values(missing, match, had_text, today, origin_of(ocr)))
+        shape_values(document_type, ocr, values, issues, today)
 
     def align_leftovers(self, document_type, specs, ocr, match, values, had_text, issues, seconds_left, today):
 
@@ -171,10 +236,10 @@ def check_images(document_type, images):
         raise ExtractionInputError("A birth certificate has one image")
 
 
-def create_extraction_agent(ocr_engine, provider):
+def create_extraction_agent(ocr_engine, provider, second_engine=None):
     """Build the agent with today's date from the system clock."""
 
-    agent = ExtractionAgent(ocr_engine, provider, today=datetime.date.today)
+    agent = ExtractionAgent(ocr_engine, provider, today=datetime.date.today, second_engine=second_engine)
 
     return agent
 
@@ -193,7 +258,14 @@ def normalize_spec(spec, text, today):
     return normalized
 
 
-def label_values(specs, match, had_text, today):
+def origin_of(ocr):
+
+    origin = "model" if ocr.engine in MODEL_ENGINES else "ocr_label"
+
+    return origin
+
+
+def label_values(specs, match, had_text, today, origin="ocr_label"):
 
     # Normalize each value found by label
     values = {}
@@ -205,9 +277,51 @@ def label_values(specs, match, had_text, today):
         had_text.add(spec.name)
         normalized = normalize_spec(spec, raw.text, today)
         if normalized is not None:
-            values[spec.name] = (normalized, to_confidence(raw.confidence), "ocr_label", raw.side)
+            values[spec.name] = (normalized, to_confidence(raw.confidence), origin, raw.side)
 
     return values
+
+
+def shape_values(document_type, ocr, values, issues, today):
+
+    # Only a NIC has a number with a fixed shape; a number found by its label wins
+    if document_type != "nic" or "nic_number" in values:
+        return
+
+    found = find_nic_number(ocr.lines)
+    if found is None:
+        return
+
+    # Store it like a label value, but never above "medium"
+    number, line = found
+    confidence = to_confidence(line.confidence)
+    if confidence == "high":
+        confidence = SHAPE_CONFIDENCE
+    values["nic_number"] = (normalize_value("nic", number, today), confidence, origin_of(ocr), line.side)
+    issues.append("nic_number_found_by_shape")
+
+
+def nic_values(values, had_text, issues, today):
+
+    # Without a NIC number there is nothing to work out
+    entry = values.get("nic_number")
+    if entry is None:
+        return
+
+    number, _, origin, side = entry
+    encoded = nic_birth_values(number, today)
+
+    # Fill only fields the card text did not give; the citizen checks each one
+    for name in NIC_DERIVED_FIELDS:
+        if name in values or name not in encoded:
+            continue
+
+        # Printed text that could not be read is still reported, so the review says why
+        if name in had_text:
+            issues.append(f"{name}_invalid")
+
+        values[name] = (encoded[name], DERIVED_CONFIDENCE, origin, side)
+        issues.append(f"{name}_from_nic")
 
 
 def build_fields(document_type, specs, values):

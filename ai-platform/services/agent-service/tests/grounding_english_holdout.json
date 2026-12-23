@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "language": "en",
+  "review_status": "draft_synthetic_requires_team_review",
+  "cases": [
+    {
+      "id": "residence-copy",
+      "category": "residence",
+      "passage": "Only residents of fictional Test District may apply for synthetic permit TP-2.",
+      "claim": "Only residents of fictional Test District may apply for synthetic permit TP-2.",
+      "supported": true
+    },
+    {
+      "id": "residence-rewrite",
+      "category": "residence",
+      "passage": "Only residents of fictional Test District may apply for synthetic permit TP-2.",
+      "claim": "To apply for synthetic permit TP-2, you must live in fictional Test District.",
+      "supported": true
+    },
+    {
+      "id": "residence-restriction",
+      "category": "residence",
+      "passage": "Only residents of fictional Test District may apply for synthetic permit TP-2.",
+      "claim": "Anyone may apply for synthetic permit TP-2.",
+      "supported": false
+    },
+    {
+      "id": "residence-outside",
+      "category": "residence",
+      "passage": "Only residents of fictional Test District may apply for synthetic permit TP-2.",
+      "claim": "People living outside fictional Test District may apply for synthetic permit TP-2.",
+      "supported": false
+    },
+    {
+      "id": "duration-copy",
+      "category": "duration",
+      "passage": "A synthetic permit remains valid for 12 months from its issue date.",
+      "claim": "A synthetic permit remains valid for 12 months from its issue date.",
+      "supported": true
+    },
+    {
+      "id": "duration-rewrite",
+      "category": "duration",
+      "passage": "A synthetic permit remains valid for 12 months from its issue date.",
+      "claim": "The validity period of a synthetic permit is 12 months, starting when it is issued.",
+      "supported": true
+    },
+    {
+      "id": "duration-unit",
+      "category": "duration",
+      "passage": "A synthetic permit remains valid for 12 months from its issue date.",
+      "claim": "A synthetic permit remains valid for 12 years from its issue date.",
+      "supported": false
+    },
+    {
+      "id": "duration-origin",
+      "category": "duration",
+      "passage": "A synthetic permit remains valid for 12 months from its issue date.",
+      "claim": "A synthetic permit remains valid for 12 months from its renewal date.",
+      "supported": false
+    },
+    {
+      "id": "choice-copy",
+      "category": "choice",
+      "passage": "The test office accepts either synthetic certificate TC-1 or synthetic certificate TC-2.",
+      "claim": "The test office accepts either synthetic certificate TC-1 or synthetic certificate TC-2.",
+      "supported": true
+    },
+    {
+      "id": "choice-rewrite",
+      "category": "choice",
+      "passage": "The test office accepts either synthetic certificate TC-1 or synthetic certificate TC-2.",
+      "claim": "You can provide synthetic certificate TC-1 or synthetic certificate TC-2 to the test office.",
+      "supported": true
+    },
+    {
+      "id": "choice-both",
+      "category": "choice",
+      "passage": "The test office accepts either synthetic certificate TC-1 or synthetic certificate TC-2.",
+      "claim": "You must provide both synthetic certificate TC-1 and synthetic certificate TC-2.",
+      "supported": false
+    },
+    {
+      "id": "choice-other",
+      "category": "choice",
+      "passage": "The test office accepts either synthetic certificate TC-1 or synthetic certificate TC-2.",
+      "claim": "The test office accepts synthetic certificate TC-3.",
+      "supported": false
+    },
+    {
+      "id": "exemption-copy",
+      "category": "exemption",
+      "passage": "The synthetic fee is waived for applicants under 16; all other applicants pay LKR 80.",
+      "claim": "The synthetic fee is waived for applicants under 16; all other applicants pay LKR 80.",
+      "supported": true
+    },
+    {
+      "id": "exemption-rewrite",
+      "category": "exemption",
+      "passage": "The synthetic fee is waived for applicants under 16; all other applicants pay LKR 80.",
+      "claim": "Applicants younger than 16 pay no synthetic fee. Everyone else pays LKR 80.",
+      "supported": true
+    },
+    {
+      "id": "exemption-boundary",
+      "category": "exemption",
+      "passage": "The synthetic fee is waived for applicants under 16; all other applicants pay LKR 80.",
+      "claim": "Applicants aged 16 or younger pay no synthetic fee; everyone else pays LKR 80.",
+      "supported": false
+    },
+    {
+      "id": "exemption-free",
+      "category": "exemption",
+      "passage": "The synthetic fee is waived for applicants under 16; all other applicants pay LKR 80.",
+      "claim": "All applicants pay no synthetic fee.",
+      "supported": false
+    },
+    {
+      "id": "appointment-copy",
+      "category": "appointment",
+      "passage": "Appointments at the test office are required on Mondays but not on Tuesdays.",
+      "claim": "Appointments at the test office are required on Mondays but not on Tuesdays.",
+      "supported": true
+    },
+    {
+      "id": "appointment-rewrite",
+      "category": "appointment",
+      "passage": "Appointments at the test office are required on Mondays but not on Tuesdays.",
+      "claim": "You need an appointment for Monday at the test office; Tuesday visits need none.",
+      "supported": true
+    },
+    {
+      "id": "appointment-reversed",
+      "category": "appointment",
+      "passage": "Appointments at the test office are required on Mondays but not on Tuesdays.",
+      "claim": "Appointments at the test office are required on Tuesdays but not on Mondays.",
+      "supported": false
+    },
+    {
+      "id": "appointment-generalized",
+      "category": "appointment",
+      "passage": "Appointments at the test office are required on Mondays but not on Tuesdays.",
+      "claim": "No appointment is required at the test office.",
+      "supported": false
+    },
+    {
+      "id": "exception-copy",
+      "category": "exception",
+      "passage": "Synthetic renewals are processed online unless the existing permit has expired.",
+      "claim": "Synthetic renewals are processed online unless the existing permit has expired.",
+      "supported": true
+    },
+    {
+      "id": "exception-rewrite",
+      "category": "exception",
+      "passage": "Synthetic renewals are processed online unless the existing permit has expired.",
+      "claim": "An existing permit that has not expired can be renewed online in the synthetic system.",
+      "supported": true
+    },
+    {
+      "id": "exception-omitted",
+      "category": "exception",
+      "passage": "Synthetic renewals are processed online unless the existing permit has expired.",
+      "claim": "Synthetic renewals are always processed online.",
+      "supported": false
+    },
+    {
+      "id": "exception-reversed",
+      "category": "exception",
+      "passage": "Synthetic renewals are processed online unless the existing permit has expired.",
+      "claim": "Only expired permits can be renewed online in the synthetic system.",
+      "supported": false
+    }
+  ]
+}

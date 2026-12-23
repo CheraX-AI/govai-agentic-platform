@@ -2,7 +2,6 @@
 
 import json
 
-
 # Errors
 
 class ModelReplyError(Exception):

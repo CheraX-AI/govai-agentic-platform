@@ -1,3 +1,6 @@
+# Shared masking policy, installed locally and in the service image.
+../../shared
+
 # Agent workflow graph (StateGraph, MessagesState)
 langgraph==1.2.19
 
@@ -28,6 +31,9 @@ psycopg[binary,pool]==3.3.9
 
 # Short-term memory: LangGraph's AsyncPostgresSaver on the same database (app/memory/checkpointer.py)
 langgraph-checkpoint-postgres==3.2.1
+
+# Image decoding and checks before local OCR (same pin as requirements-extraction.lock)
+Pillow==13.0.0
 
 # AES-256-GCM encryption of both stores
 cryptography==50.0.2
