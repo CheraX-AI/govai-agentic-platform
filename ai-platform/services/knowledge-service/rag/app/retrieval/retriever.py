@@ -14,8 +14,8 @@ Steps for each question:
 
 1. Clean and check the question and options (SearchQuery).
 2. Check the collection: an empty one has no results, and its records must
-   come from the same embedding model as the query.
-3. Embed the question with the same Azure OpenAI model as the documents.
+   come from the same embedding model, with the same vector size, as the query.
+3. Embed the question with the same embedding model as the documents.
 4. Search ChromaDB, always limited to published documents, and to the given
    department and service.
 5. Drop matches beyond max_distance and number the rest, best first.
@@ -85,7 +85,7 @@ class Retriever:
 
         query = build_query(question, top_k, department_id, service_id, max_distance)
 
-        # An empty collection has nothing to find, so Azure OpenAI is not called
+        # An empty collection has nothing to find, so the embedding API is not called
 
         stored = self.check_collection()
         if stored is None:
@@ -95,11 +95,6 @@ class Retriever:
         # Turn the question into a vector with the documents' model
 
         query_embedding = self.embed_question(query.question)
-        if len(query_embedding) != stored.dimension:
-            raise RetrievalConfigError(
-                f"Query vectors have {len(query_embedding)} dimensions, "
-                f"stored vectors {stored.dimension}"
-            )
 
         # Search only published documents; callers cannot turn this filter off
 
@@ -153,6 +148,15 @@ class Retriever:
                 "set EMBEDDING_MODEL to the documents' model or re-process the documents"
             )
 
+        # Checked before the question is embedded, so a wrong setting spends no request
+
+        query_dimensions = self.embedder.settings.dimensions
+        if stored.dimension != query_dimensions:
+            raise RetrievalConfigError(
+                f"Query vectors have {query_dimensions} dimensions, "
+                f"stored vectors {stored.dimension}"
+            )
+
         return stored
 
     def embed_question(self, question):
@@ -164,11 +168,11 @@ class Retriever:
             query_embedding = embed_query(self.embedder, question)
 
         except EmbeddingAuthError:
-            raise QueryEmbeddingError("Azure OpenAI rejected the API key")
+            raise QueryEmbeddingError("The embedding API rejected the API key")
 
         except InvalidEmbeddingError as error:
             raise QueryEmbeddingError(
-                f"Azure OpenAI returned an unusable vector: {error}"
+                f"The embedding API returned an unusable vector: {error}"
             )
 
         except Exception as error:  # noqa: BLE001
@@ -202,7 +206,7 @@ class Retriever:
 
 
 def create_retriever(env_file=ENV_FILE):
-    """Build a Retriever from the Azure OpenAI and ChromaDB settings in .env."""
+    """Build a Retriever from the embedding and ChromaDB settings in .env."""
 
     try:
 

@@ -1,4 +1,4 @@
-"""Tests for app/llm/provider.py without calling Azure OpenAI."""
+"""Tests for app/llm/provider.py without calling the LLM provider."""
 
 import json
 
@@ -53,7 +53,7 @@ class FailingChatModel(FakeListChatModel):
 
 
 class FilteredChatModel(FakeListChatModel):
-    """A chat model whose answer Azure's content filter stopped part way."""
+    """A chat model whose answer a content filter stopped part way."""
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
 
@@ -82,7 +82,7 @@ def make_provider(responses):
 
 def status_error(status_code, code=None):
 
-    # An openai HTTP error as the SDK raises it, with Azure's error code in the body
+    # An openai HTTP error as the SDK raises it, with the provider's error code in the body
     response = httpx2.Response(status_code, request=REQUEST)
     body = {"code": code, "message": "Synthetic error"} if code else None
     error = openai.APIStatusError(f"Error code: {status_code}", response=response, body=body)
@@ -94,7 +94,7 @@ def status_error(status_code, code=None):
 
 def test_provider_uses_every_setting():
 
-    # The client gets the endpoint, deployment, and generation settings from .env
+    # The client gets the endpoint, model, and generation settings from .env
     provider = create_llm_provider(make_settings())
     chat_model = provider.chat_model
 
@@ -140,7 +140,7 @@ def test_missing_settings_stop_before_the_client_is_built(tmp_path, monkeypatch)
     for name in make_env():
         monkeypatch.delenv(name, raising=False)
 
-    with pytest.raises(LLMConfigError, match="AZURE_OPENAI_ENDPOINT is required"):
+    with pytest.raises(LLMConfigError, match="LLM_ENDPOINT is required"):
         load_llm_provider(env_file=tmp_path / "missing.env")
 
 
@@ -200,7 +200,7 @@ def test_invoke_turns_provider_errors_into_llm_errors():
     chat_model = FailingChatModel(responses=["unused"], error=status_error(401))
     provider = LLMProvider(chat_model=chat_model, settings=make_settings())
 
-    with pytest.raises(LLMAuthError, match="Azure OpenAI rejected the API key"):
+    with pytest.raises(LLMAuthError, match="The LLM provider rejected the API key"):
         invoke_llm(provider, MESSAGES)
 
 
@@ -213,7 +213,7 @@ def test_real_client_errors_become_llm_errors(monkeypatch):
     monkeypatch.setattr(httpx2.Client, "send", no_network)
     provider = create_llm_provider(make_settings())
 
-    with pytest.raises(LLMUnavailableError, match="Azure OpenAI is not reachable"):
+    with pytest.raises(LLMUnavailableError, match="The LLM provider is not reachable"):
         invoke_llm(provider, MESSAGES)
 
 
@@ -230,7 +230,7 @@ def test_real_client_errors_become_llm_errors(monkeypatch):
         (status_error(500), LLMUnavailableError),
         (status_error(503), LLMUnavailableError),
         (status_error(400), LLMRequestError),
-        (status_error(404, "DeploymentNotFound"), LLMRequestError),
+        (status_error(404), LLMRequestError),
         (openai.APITimeoutError(request=REQUEST), LLMTimeoutError),
         (openai.APIConnectionError(request=REQUEST), LLMUnavailableError),
         (TimeoutError("timed out"), LLMTimeoutError),
@@ -252,12 +252,13 @@ def test_content_filter_is_named():
     assert "content filter blocked the request" in str(llm_error)
 
 
-def test_unknown_deployment_points_to_the_setting():
+def test_unknown_model_points_to_the_setting():
 
-    llm_error = to_llm_error(status_error(404, "DeploymentNotFound"))
+    llm_error = to_llm_error(status_error(404, "model_not_found"))
 
+    assert type(llm_error) is LLMRequestError
     assert "LLM_MODEL" in str(llm_error)
-    assert "DeploymentNotFound" in str(llm_error)
+    assert "model_not_found" not in str(llm_error)
 
 
 def test_unknown_errors_become_the_base_error():

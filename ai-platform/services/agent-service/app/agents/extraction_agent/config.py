@@ -18,8 +18,8 @@ DEFAULT_OCR_LAYOUT = "block"
 DEFAULT_FALLBACK_ENGINE = "tesseract"
 DEFAULT_VISION_MAX_TOKENS = 2000
 MIN_VISION_MAX_TOKENS, MAX_VISION_MAX_TOKENS = 256, 4096
-# An Azure deployment name; never a URL or a key
-DEPLOYMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# A model id, e.g. qwen.qwen3-vl-235b-a22b-instruct; never a URL or a key
+MODEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 DEFAULT_DEADLINE_SECONDS = 45
 MIN_DEADLINE_SECONDS, MAX_DEADLINE_SECONDS = 10, 90
 DEFAULT_MAX_CONCURRENT = 2
@@ -48,7 +48,7 @@ class ExtractionSettings(BaseModel):
     max_concurrent: int
     # Sends leftover OCR lines to the chat model; off keeps document text on this server
     model_alignment: bool
-    # Only for ocr_engine "vision": the deployment, its reply limit, and the local engine used when it fails
+    # Only for ocr_engine "vision": the model, its reply limit, and the local engine used when it fails
     vision_model: str | None = None
     vision_max_tokens: int = DEFAULT_VISION_MAX_TOKENS
     ocr_fallback: str = "none"
@@ -115,10 +115,10 @@ def read_vision(environ):
     if read_choice(environ, "EXTRACTION_OCR_ENGINE", OCR_ENGINES, DEFAULT_OCR_ENGINE) != "vision":
         return {}
 
-    # The vision deployment; blank means the chat deployment, which must then read images
+    # The vision model; blank means the chat model, which must then read images
     model = read(environ, "EXTRACTION_VISION_MODEL") or read(environ, "LLM_MODEL")
-    if not DEPLOYMENT_PATTERN.match(model):
-        raise ExtractionConfigError("EXTRACTION_VISION_MODEL or LLM_MODEL must name the vision deployment")
+    if not MODEL_PATTERN.match(model):
+        raise ExtractionConfigError("EXTRACTION_VISION_MODEL or LLM_MODEL must name the vision model")
 
     vision = {
         "vision_model": model,

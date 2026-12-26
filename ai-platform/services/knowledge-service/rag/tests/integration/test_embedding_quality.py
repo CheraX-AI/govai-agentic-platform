@@ -1,7 +1,7 @@
-"""Checks that real Azure OpenAI vectors find the right chunk, with settings from rag/.env.
+"""Checks that real embedding vectors find the right chunk, with settings from rag/.env.
 
-These tests call the paid API with three short synthetic sentences; they are
-skipped when the Azure OpenAI settings are missing. Run them only on purpose.
+These tests call the real API (free daily allowance) with three short synthetic sentences; they are
+skipped when the embedding settings are missing. Run them only on purpose.
 """
 
 import numpy as np

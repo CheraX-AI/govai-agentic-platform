@@ -1,7 +1,7 @@
 """Integration tests for VectorStore against the real ChromaDB container.
 
 Each test gets a new, empty test collection (see conftest.py). The vectors are
-small synthetic ones, so no Azure OpenAI call is made: a chunk's vector points along
+small synthetic ones, so no embedding API call is made: a chunk's vector points along
 one axis, which makes the nearest chunk for a query predictable.
 """
 

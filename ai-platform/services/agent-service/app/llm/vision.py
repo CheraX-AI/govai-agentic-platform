@@ -1,4 +1,4 @@
-"""Image-reading calls to an Azure OpenAI vision deployment, used only by document extraction."""
+"""Image-reading calls to the vision-capable LLM, used only by document extraction."""
 
 import base64
 import logging
@@ -29,7 +29,7 @@ IMAGE_DETAIL = "high"
 # Public functions
 
 def create_vision_provider(provider, model, max_tokens):
-    """A provider like provider, but on the vision deployment, at temperature 0 and with its own token limit."""
+    """A provider like provider, but on the vision model, at temperature 0 and with its own token limit."""
 
     settings = provider.settings.model_copy(update={"model": model, "max_tokens": max_tokens, "temperature": 0})
     vision = create_llm_provider(settings)
@@ -80,7 +80,7 @@ def invoke_once(provider, messages, timeout):
 
     # No time left means no request
     if timeout <= 0:
-        raise LLMTimeoutError("No time left to ask Azure OpenAI")
+        raise LLMTimeoutError("No time left to ask the LLM provider")
 
     try:
         # Tracing stays off, so the images and the reply never reach LangSmith

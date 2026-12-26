@@ -13,6 +13,7 @@ import streamlit as st
 from app.embeddings.embedding_service import (
     EmbeddingAuthError,
     EmbeddingConfigError,
+    EmbeddingRateLimitError,
     InvalidChunkError,
     InvalidEmbeddingError,
     create_embedder,
@@ -72,6 +73,7 @@ ERROR_MESSAGES = [
     (PDFExtractionError, "This PDF could not be read."),
     (EmbeddingConfigError, "The embedding service is not available. Contact an administrator."),
     (EmbeddingAuthError, "The embedding service is not available. Contact an administrator."),
+    (EmbeddingRateLimitError, "The embedding service is busy or its daily limit is reached. Try again later."),
     (InvalidChunkError, "This document could not be prepared for search."),
     (InvalidEmbeddingError, "This document could not be prepared for search."),
     (StorageError, "The document storage is not available. Try again later."),

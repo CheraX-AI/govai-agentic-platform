@@ -68,7 +68,7 @@ class IntentRouter:
 # Public functions
 
 def create_intent_router(env_file=ENV_FILE):
-    """Build the router with the Azure OpenAI LLM from .env, limited to a short reply, a short timeout and no retry."""
+    """Build the router with the LLM from .env, limited to a short reply, a short timeout and no retry."""
 
     # The same model as the other calls, with its own client so the token limit and the timeout bind every intent call
     settings = load_llm_settings(env_file=env_file)

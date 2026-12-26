@@ -1,4 +1,4 @@
-"""Azure OpenAI chat model settings, read from .env."""
+"""LLM chat model settings, read from .env."""
 
 import os
 from pathlib import Path
@@ -23,13 +23,13 @@ MAX_TEMPERATURE = 1
 MAX_TOKENS_LIMIT = 4096
 MAX_TIMEOUT_SECONDS = 120
 
-# The OpenAI-compatible v1 API of an Azure OpenAI or Azure AI Foundry resource
-ENDPOINT_PATH = "/openai/v1"
+# The OpenAI-compatible API path, e.g. /v1 or /openai/v1
+ENDPOINT_PATH_SUFFIX = "/v1"
 
 # Every setting must be present in .env (or the environment)
 REQUIRED_VARIABLES = [
-    "AZURE_OPENAI_ENDPOINT",
-    "AZURE_OPENAI_API_KEY",
+    "LLM_ENDPOINT",
+    "LLM_API_KEY",
     "LLM_MODEL",
     "LLM_TEMPERATURE",
     "LLM_MAX_TOKENS",
@@ -47,9 +47,9 @@ class LLMSettings(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    endpoint: str = Field(alias="AZURE_OPENAI_ENDPOINT")
-    api_key: SecretStr = Field(alias="AZURE_OPENAI_API_KEY")
-    # The Azure deployment name, e.g. gpt-4.1-mini-1
+    endpoint: str = Field(alias="LLM_ENDPOINT")
+    api_key: SecretStr = Field(alias="LLM_API_KEY")
+    # The model id, e.g. qwen.qwen3-vl-235b-a22b-instruct
     model: str = Field(alias="LLM_MODEL", min_length=1)
     # Low values keep answers close to the documents
     temperature: float = Field(alias="LLM_TEMPERATURE", ge=0, le=MAX_TEMPERATURE, allow_inf_nan=False)
@@ -66,9 +66,9 @@ class LLMSettings(BaseModel):
         if url.scheme != "https" or not url.netloc:
             raise ValueError("must be an https:// URL")
 
-        # Other paths are older Azure APIs that need an api-version
-        if url.path != ENDPOINT_PATH:
-            raise ValueError(f"must end with '{ENDPOINT_PATH}'")
+        # Only the OpenAI-compatible v1 API is supported
+        if not url.path.endswith(ENDPOINT_PATH_SUFFIX):
+            raise ValueError(f"must end with '{ENDPOINT_PATH_SUFFIX}'")
 
         return endpoint
 

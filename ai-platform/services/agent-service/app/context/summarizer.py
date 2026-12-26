@@ -73,7 +73,7 @@ class Summarizer:
 # Public functions
 
 def create_summarizer(max_tokens, env_file=ENV_FILE):
-    """Build the summarizer with the Azure OpenAI LLM from .env, limited to max_tokens, a short timeout and no retry."""
+    """Build the summarizer with the LLM from .env, limited to max_tokens, a short timeout and no retry."""
 
     # Its own client, so the token limit and the timeout bind every summary call
     settings = load_llm_settings(env_file=env_file)

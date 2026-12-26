@@ -1,7 +1,7 @@
 # Build from ai-platform/ so the shared privacy module is included.
 # GovAI knowledge service (RAG): internal retrieval API for agent-service.
 #
-# Settings (Azure OpenAI, ChromaDB, SeaweedFS) come from the environment at runtime,
+# Settings (Cloudflare Workers AI embeddings, ChromaDB, SeaweedFS) come from the environment at runtime,
 # never from the image. See ai-platform/docker-compose.ai.yml.
 
 FROM python:3.13-slim

@@ -1,4 +1,4 @@
-"""Tests for app/embeddings/exceptions.py: classifying Azure OpenAI API errors."""
+"""Tests for app/embeddings/exceptions.py: classifying embedding API errors."""
 
 import pytest
 from pydantic import ValidationError
@@ -10,6 +10,7 @@ from app.embeddings.exceptions import (
     get_status_code,
     is_auth_error,
     is_retryable,
+    retry_after_seconds,
     short_message,
 )
 from tests.helpers import TEST_ENDPOINT, connection_error, status_error
@@ -76,6 +77,28 @@ def test_other_errors_without_status_are_not_retryable(error):
     assert is_retryable(None, error) is False
 
 
+# Retry-After
+
+
+@pytest.mark.parametrize(
+    "error, expected_seconds",
+    [
+        (status_error(429, headers={"Retry-After": "7"}), 7.0),
+        (status_error(429, headers={"Retry-After": "0.5"}), 0.5),
+        (status_error(429, headers={"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"}), None),
+        (status_error(429, headers={"Retry-After": "-3"}), None),
+        (status_error(429, headers={"Retry-After": "nan"}), None),
+        (status_error(429), None),
+        (connection_error(), None),
+        (TimeoutError("read timed out"), None),
+    ],
+)
+def test_retry_after_is_read_only_as_seconds(error, expected_seconds):
+
+    # Only a plain number of seconds is used; anything else falls back to the backoff
+    assert retry_after_seconds(error) == expected_seconds
+
+
 # Error messages
 
 
@@ -87,7 +110,8 @@ def test_format_validation_error_hides_input_values():
         EmbeddingSettings(
             endpoint=TEST_ENDPOINT.replace("https", "http"),
             api_key="sk-secret-value-123456",
-            model="text-embedding-3-small",
+            model="test-model",
+            dimensions=8,
             batch_size=0,
             max_retries=1,
             retry_delay_seconds=0,

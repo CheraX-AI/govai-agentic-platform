@@ -1,4 +1,4 @@
-"""Tests against the real Azure OpenAI deployment, sending only synthetic text; skipped without the .env settings."""
+"""Tests against the real LLM provider, sending only synthetic text; skipped without the .env settings."""
 
 import pytest
 from helpers import SYNTHETIC_QUESTION, SYNTHETIC_SOURCE, TEST_API_KEY, real_settings
@@ -50,7 +50,7 @@ def test_unrelated_question_is_redirected_to_government_services():
 
 def test_rejected_key_is_an_auth_error():
 
-    # The real settings with a key Azure rejects
+    # The real settings with a key the provider rejects
     settings = real_settings().model_copy(update={"api_key": SecretStr(TEST_API_KEY)})
     messages = build_rag_messages(SYNTHETIC_QUESTION, [SYNTHETIC_SOURCE])
     provider = create_llm_provider(settings)

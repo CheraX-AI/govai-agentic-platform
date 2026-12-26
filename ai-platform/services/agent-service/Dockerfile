@@ -4,7 +4,7 @@
 # The default command starts the Chainlit chat; the agent-studio compose service
 # runs the same image with `langgraph dev` for LangGraph Studio, and agent-api
 # runs it with uvicorn for the internal chat API that core-service calls.
-# Settings (Azure OpenAI, knowledge service, LangSmith) come from the environment at
+# Settings (LLM, knowledge service, LangSmith) come from the environment at
 # runtime, never from the image. See ai-platform/docker-compose.ai.yml.
 
 # Optional offline OCR evaluation image. The default application stage below installs

@@ -66,7 +66,7 @@ def test_missing_env_file_reports_the_first_setting(tmp_path, monkeypatch):
     # No file and no environment variables: the endpoint is reported first
     clear_llm_variables(monkeypatch)
 
-    with pytest.raises(LLMConfigError, match="AZURE_OPENAI_ENDPOINT is required in .env"):
+    with pytest.raises(LLMConfigError, match="LLM_ENDPOINT is required in .env"):
         load_llm_settings(env_file=tmp_path / "missing.env")
 
 
@@ -117,7 +117,7 @@ def test_out_of_range_values_are_rejected_by_name(name, value):
 
 def test_trailing_slash_is_removed_from_the_endpoint():
 
-    settings = load_llm_settings(make_env(AZURE_OPENAI_ENDPOINT=TEST_ENDPOINT + "/"))
+    settings = load_llm_settings(make_env(LLM_ENDPOINT=TEST_ENDPOINT + "/"))
 
     assert settings.endpoint == TEST_ENDPOINT
 
@@ -127,22 +127,37 @@ def test_endpoint_without_https_is_rejected():
     # Questions may hold personal details, so plain HTTP is refused
     endpoint = TEST_ENDPOINT.replace("https://", "http://")
 
-    with pytest.raises(LLMConfigError, match="AZURE_OPENAI_ENDPOINT: .*https"):
-        load_llm_settings(make_env(AZURE_OPENAI_ENDPOINT=endpoint))
+    with pytest.raises(LLMConfigError, match="LLM_ENDPOINT: .*https"):
+        load_llm_settings(make_env(LLM_ENDPOINT=endpoint))
 
 
 @pytest.mark.parametrize(
     "endpoint",
     [
-        "https://govai-test.services.ai.azure.com",
-        "https://govai-test.openai.azure.com/openai",
-        "https://govai-test.openai.azure.com/openai/deployments/gpt-4.1-mini",
+        "https://llm.govai-test.invalid",
+        "https://llm.govai-test.invalid/openai",
+        "https://llm.govai-test.invalid/openai/deployments/gpt-4.1-mini",
+        "https://llm.govai-test.invalid/v1/chat/completions",
     ],
 )
 def test_endpoint_must_be_the_v1_api(endpoint):
 
-    with pytest.raises(LLMConfigError, match="AZURE_OPENAI_ENDPOINT: .*/openai/v1"):
-        load_llm_settings(make_env(AZURE_OPENAI_ENDPOINT=endpoint))
+    with pytest.raises(LLMConfigError, match="LLM_ENDPOINT: .*/v1"):
+        load_llm_settings(make_env(LLM_ENDPOINT=endpoint))
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://bedrock-mantle.ap-southeast-2.api.aws/v1",
+        "https://bedrock-runtime.ap-southeast-2.amazonaws.com/openai/v1",
+    ],
+)
+def test_v1_endpoints_are_accepted(endpoint):
+
+    settings = load_llm_settings(make_env(LLM_ENDPOINT=endpoint))
+
+    assert settings.endpoint == endpoint
 
 
 def test_errors_never_show_the_api_key():
@@ -151,7 +166,7 @@ def test_errors_never_show_the_api_key():
     secret = "sk-secret-value-9876"
 
     with pytest.raises(LLMConfigError) as error:
-        load_llm_settings(make_env(AZURE_OPENAI_API_KEY=secret, LLM_TEMPERATURE="5"))
+        load_llm_settings(make_env(LLM_API_KEY=secret, LLM_TEMPERATURE="5"))
 
     assert secret not in str(error.value)
     assert error.value.__cause__ is None

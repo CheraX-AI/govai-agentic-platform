@@ -79,7 +79,7 @@ def scripted_provider(errors=(), timeout_seconds=15):
 
 def silent_server():
 
-    # A TCP server that accepts connections and never answers, like a hung Azure endpoint
+    # A TCP server that accepts connections and never answers, like a hung LLM endpoint
 
     server = socket.socket()
     server.bind(("127.0.0.1", 0))
@@ -236,7 +236,7 @@ def test_second_failure_is_raised(monkeypatch):
 
 def test_hung_model_is_cut_off_at_the_deadline_not_its_own_timeout():
 
-    # A real Azure client with a 30 second timeout, against a server that never answers
+    # A real OpenAI-compatible client with a 30 second timeout, against a server that never answers
 
     server = silent_server()
     try:

@@ -2,7 +2,7 @@
 
 Each test gets a new, empty test collection (see conftest.py). The stored
 vectors are small synthetic ones and the query vector comes from a fake
-embedder, so no Azure OpenAI call is made: a chunk's vector points along one axis,
+embedder, so no embedding API call is made: a chunk's vector points along one axis,
 and the query points along the axis of the chunk it should find.
 """
 
@@ -198,7 +198,7 @@ def test_existing_collection_is_opened_for_search(chroma_settings, vector_store)
 
 def test_retriever_reports_a_missing_collection(chroma_settings, vector_store, tmp_path, monkeypatch):
 
-    # Valid fake Azure OpenAI settings, and a collection that does not exist
+    # Valid fake embedding settings, and a collection that does not exist
     for name in list(make_env()) + CHROMA_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     values = make_env()

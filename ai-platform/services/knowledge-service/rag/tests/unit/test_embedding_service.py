@@ -1,8 +1,4 @@
-"""Tests for app/embeddings/embedding_service.py with a fake client; no request reaches Azure.
-
-Failures use real openai error objects (status_error), so retries and the
-rejected-key handling are checked against what the real client raises.
-"""
+"""Tests for app/embeddings/embedding_service.py with a fake client that raises real openai errors."""
 
 import pytest
 from langchain_openai import OpenAIEmbeddings
@@ -15,9 +11,10 @@ from app.embeddings.embedding_service import (
     embed_document,
     embedding_text,
 )
-from app.embeddings.exceptions import EmbeddingAuthError
+from app.embeddings.exceptions import EmbeddingAuthError, EmbeddingRateLimitError
 from app.embeddings.validators import validate_chunks
 from tests.helpers import (
+    ENV_MODEL,
     TEST_ENDPOINT,
     chunk_ids,
     make_chunk_records,
@@ -49,7 +46,7 @@ def batch_sizes(embedder):
     return sizes
 
 
-# Azure OpenAI client
+# Embedding client
 
 
 def test_create_embedder_uses_the_env_settings():
@@ -60,7 +57,8 @@ def test_create_embedder_uses_the_env_settings():
     client = embedder.embedding_model
 
     assert isinstance(client, OpenAIEmbeddings)
-    assert client.model == "text-embedding-3-small"
+    assert client.model == ENV_MODEL
+    assert client.dimensions is None
     assert client.openai_api_base == TEST_ENDPOINT
     assert client.chunk_size == 20
 
@@ -112,7 +110,7 @@ def test_no_chunks_means_no_calls():
 
 def test_rejected_batch_keeps_the_other_batches():
 
-    # Azure rejects only the middle chunk (400); batch size 1 isolates it
+    # The API rejects only the middle chunk (400); batch size 1 isolates it
 
     chunks = load_test_chunks(make_chunk_records(3))
     embedder = make_fake_embedder(
@@ -145,12 +143,125 @@ def test_server_error_is_retried_for_a_batch(monkeypatch):
     assert len(delays) == 1
 
 
+# Dimensions
+
+
+def test_vectors_of_another_dimension_fail_the_batch():
+
+    # A 4-number vector with EMBEDDING_DIMENSIONS=8 must never reach the collection
+
+    chunks = load_test_chunks(make_chunk_records(2))
+    embedder = make_fake_embedder(vector=[0.1, 0.2, 0.3, 0.4])
+
+    result = embed_chunks(chunks, embedder)
+
+    assert result.embedded == []
+    assert result.failed[0].chunk_ids == ["doc001:0", "doc001:1"]
+    assert result.failed[0].error_type == "InvalidEmbeddingError"
+
+
+# Rate limits
+
+
+def test_rate_limit_waits_as_retry_after_asks(monkeypatch):
+
+    # A 429 with Retry-After: 3 waits 3 seconds, not the backoff, then succeeds
+
+    delays = []
+    monkeypatch.setattr(embedding_service.time, "sleep", delays.append)
+    chunks = load_test_chunks(make_chunk_records(2))
+    errors = [status_error(429, headers={"Retry-After": "3"})]
+    embedder = make_fake_embedder(errors=errors, retry_delay_seconds=1)
+
+    result = embed_chunks(chunks, embedder)
+
+    assert chunk_ids(result.embedded) == ["doc001:0", "doc001:1"]
+    assert delays == [3.0]
+
+
+def test_rate_limit_without_retry_after_backs_off(monkeypatch):
+
+    # Without Retry-After the wait doubles on each attempt
+
+    delays = []
+    monkeypatch.setattr(embedding_service.time, "sleep", delays.append)
+    chunks = load_test_chunks(make_chunk_records(2))
+    embedder = make_fake_embedder(
+        errors=[status_error(429), status_error(429)], max_retries=3, retry_delay_seconds=1
+    )
+
+    embed_chunks(chunks, embedder)
+
+    assert delays == [1, 2]
+
+
+def test_retry_waits_are_capped(monkeypatch):
+
+    # A huge Retry-After never blocks the run for longer than the cap
+
+    delays = []
+    monkeypatch.setattr(embedding_service.time, "sleep", delays.append)
+    chunks = load_test_chunks(make_chunk_records(2))
+    errors = [status_error(429, headers={"Retry-After": "86400"})]
+
+    embed_chunks(chunks, make_fake_embedder(errors=errors))
+
+    assert delays == [embedding_service.MAX_RETRY_DELAY_SECONDS]
+
+
+def test_lasting_rate_limit_stops_every_batch(monkeypatch):
+
+    # Still 429 after the retries (e.g. daily allowance used up): no further batch is sent
+
+    monkeypatch.setattr(embedding_service.time, "sleep", lambda seconds: None)
+    chunks = load_test_chunks(make_chunk_records(4))
+    errors = [status_error(429), status_error(429), status_error(429)]
+    embedder = make_fake_embedder(errors=errors, batch_size=2, max_retries=2)
+
+    result = embed_chunks(chunks, embedder)
+
+    assert result.rate_limited is True
+    assert result.auth_failed is False
+    assert result.embedded == []
+    assert result.failed[0].chunk_ids == ["doc001:0", "doc001:1", "doc001:2", "doc001:3"]
+    assert result.failed[0].error_type == "EmbeddingRateLimitError"
+    assert len(embedder.embedding_model.document_calls) == 3
+
+
+def test_lasting_rate_limit_keeps_earlier_batches(monkeypatch):
+
+    # The first batch succeeds; the limit hits the second, so only the rest fail
+
+    monkeypatch.setattr(embedding_service.time, "sleep", lambda seconds: None)
+    chunks = load_test_chunks(make_chunk_records(4))
+    errors = [None, status_error(429), status_error(429)]
+    embedder = make_fake_embedder(errors=errors, batch_size=2, max_retries=1)
+
+    result = embed_chunks(chunks, embedder)
+
+    assert chunk_ids(result.embedded) == ["doc001:0", "doc001:1"]
+    assert result.failed[0].chunk_ids == ["doc001:2", "doc001:3"]
+    assert result.rate_limited is True
+
+
+def test_lasting_rate_limit_raises_for_the_document(monkeypatch):
+
+    # The caller stops embedding the other documents and can resume later
+
+    monkeypatch.setattr(embedding_service.time, "sleep", lambda seconds: None)
+    chunks = load_test_chunks(make_chunk_records(2))
+    embedder = make_fake_embedder(errors=[status_error(429)], max_retries=0)
+
+    with pytest.raises(EmbeddingRateLimitError, match="429"):
+        embed_document(chunks, embedder)
+
+
 # Authentication
 
 
 def test_rejected_key_stops_every_batch():
 
-    # Azure rejects the key on the first batch, so no further batch is sent
+    # The API rejects the key on the first batch, so no further batch is sent
 
     chunks = load_test_chunks(make_chunk_records(4))
     embedder = make_fake_embedder(
@@ -205,14 +316,14 @@ def test_embed_document_keeps_every_chunk_in_order():
 
     assert embeddings.document_id == "doc001"
     assert embeddings.model == embedder.settings.model
-    assert embeddings.dimension == len(embeddings.records[0].embedding)
+    assert embeddings.dimension == embedder.settings.dimensions == len(embeddings.records[0].embedding)
     assert chunk_ids(embeddings.records) == ["doc001:0", "doc001:1", "doc001:2"]
     assert embeddings.records[0].metadata["service_id"] == "TIN_REGISTRATION"
 
 
 def test_rejected_chunks_are_listed_and_left_out():
 
-    # Azure rejects every chunk
+    # The API rejects every chunk
 
     chunks = load_test_chunks(make_chunk_records(2))
     embedder = make_fake_embedder(
@@ -228,7 +339,7 @@ def test_rejected_chunks_are_listed_and_left_out():
 
 def test_rejected_key_raises_for_the_document():
 
-    # Azure rejects the key: the caller stops embedding the other documents
+    # The API rejects the key: the caller stops embedding the other documents
 
     chunks = load_test_chunks(make_chunk_records(2))
 
@@ -241,7 +352,7 @@ def test_rejected_key_raises_for_the_document():
 
 def test_embedding_text_puts_the_title_first():
 
-    # With a title, Azure receives the title and then the chunk text
+    # With a title, the API receives the title and then the chunk text
 
     records = make_chunk_records(1)
     records[0]["metadata"]["document_title"] = "Obtaining a TIN"

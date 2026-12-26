@@ -39,6 +39,7 @@ class EmbeddingResult(BaseModel):
     embedded: list[EmbeddedChunk] = []
     failed: list[FailedBatch] = []
     auth_failed: bool = False
+    rate_limited: bool = False
 
 
 class DocumentEmbeddings(BaseModel):

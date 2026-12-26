@@ -547,7 +547,7 @@ class ApplicationAgent:
 # Public functions
 
 def create_application_agent(env_file=ENV_FILE):
-    """Build the Application Agent with its own Azure OpenAI client from .env: temperature 0 and short replies."""
+    """Build the Application Agent with its own LLM client from .env: temperature 0 and short replies."""
 
     settings = load_llm_settings(env_file=env_file)
     settings = settings.model_copy(update={"temperature": APPLICATION_TEMPERATURE, "max_tokens": APPLICATION_MAX_TOKENS})
