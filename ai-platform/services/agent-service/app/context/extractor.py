@@ -69,7 +69,7 @@ class ContextExtractor:
 # Public functions
 
 def create_context_extractor(env_file=ENV_FILE):
-    """Build the extractor with the Azure OpenAI LLM from .env."""
+    """Build the extractor with the LLM from .env."""
 
     provider = load_llm_provider(env_file=env_file)
     extractor = ContextExtractor(provider)

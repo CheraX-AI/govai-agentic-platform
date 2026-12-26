@@ -4,7 +4,14 @@ import pytest
 
 from app.embeddings.config import REQUIRED_VARIABLES, load_settings
 from app.embeddings.exceptions import EmbeddingConfigError
-from tests.helpers import TEST_API_KEY, TEST_ENDPOINT, make_env, write_env_file
+from tests.helpers import (
+    ENV_DIMENSIONS,
+    ENV_MODEL,
+    TEST_API_KEY,
+    TEST_ENDPOINT,
+    make_env,
+    write_env_file,
+)
 
 # Helper functions
 
@@ -24,7 +31,8 @@ def test_every_setting_is_read_from_env_values():
 
     assert settings.endpoint == TEST_ENDPOINT
     assert settings.api_key.get_secret_value() == TEST_API_KEY
-    assert settings.model == "text-embedding-3-small"
+    assert settings.model == ENV_MODEL
+    assert settings.dimensions == ENV_DIMENSIONS
     assert settings.batch_size == 20
     assert settings.max_retries == 3
     assert settings.retry_delay_seconds == 0.5
@@ -59,23 +67,49 @@ def test_missing_env_file_reports_the_first_setting(tmp_path, monkeypatch):
     # No file and no environment variables: the endpoint is reported first
     clear_embedding_variables(monkeypatch)
 
-    with pytest.raises(EmbeddingConfigError, match="AZURE_OPENAI_ENDPOINT is required in .env"):
+    with pytest.raises(EmbeddingConfigError, match="EMBEDDING_ENDPOINT is required in .env"):
         load_settings(env_file=tmp_path / "missing.env")
 
 
 def test_values_are_trimmed():
 
     # Spaces around a value in .env are ignored
-    settings = load_settings(make_env(EMBEDDING_MODEL="  text-embedding-3-small  "))
+    settings = load_settings(make_env(EMBEDDING_MODEL=f"  {ENV_MODEL}  "))
 
-    assert settings.model == "text-embedding-3-small"
+    assert settings.model == ENV_MODEL
 
 
 def test_endpoint_trailing_slash_is_removed():
 
-    settings = load_settings(make_env(AZURE_OPENAI_ENDPOINT=TEST_ENDPOINT + "/"))
+    settings = load_settings(make_env(EMBEDDING_ENDPOINT=TEST_ENDPOINT + "/"))
 
     assert settings.endpoint == TEST_ENDPOINT
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1",
+        "https://example.test/openai/v1",
+        "https://example.test/v1",
+    ],
+)
+def test_any_https_v1_endpoint_is_accepted(endpoint):
+
+    # Any OpenAI-compatible v1 API path is valid, e.g. Cloudflare's /ai/v1
+    settings = load_settings(make_env(EMBEDDING_ENDPOINT=endpoint))
+
+    assert settings.endpoint == endpoint
+
+
+def test_old_setting_names_are_not_read():
+
+    # Only the provider-neutral names count; the old names are ignored
+    values = make_env()
+    values["AZURE_OPENAI_ENDPOINT"] = values.pop("EMBEDDING_ENDPOINT")
+
+    with pytest.raises(EmbeddingConfigError, match="EMBEDDING_ENDPOINT is required in .env"):
+        load_settings(values)
 
 
 # Rejecting settings
@@ -98,9 +132,13 @@ def test_missing_or_blank_setting_is_named(name):
 @pytest.mark.parametrize(
     "overrides, expected_message",
     [
-        ({"AZURE_OPENAI_ENDPOINT": "http://govai-test.openai.azure.com/openai/v1"}, "must be an https:// URL"),
-        ({"AZURE_OPENAI_ENDPOINT": "govai-test.openai.azure.com"}, "must be an https:// URL"),
-        ({"AZURE_OPENAI_ENDPOINT": "https://govai-test.openai.azure.com/openai/deployments"}, "must end with '/openai/v1'"),
+        ({"EMBEDDING_ENDPOINT": "http://api.cloudflare.com/client/v4/accounts/abc/ai/v1"}, "must be an https:// URL"),
+        ({"EMBEDDING_ENDPOINT": "api.cloudflare.com/client/v4/accounts/abc/ai/v1"}, "must be an https:// URL"),
+        ({"EMBEDDING_ENDPOINT": "https://api.cloudflare.com/client/v4/accounts/abc/ai/run"}, "must end with '/v1'"),
+        ({"EMBEDDING_ENDPOINT": "https://example.test/openai/v10"}, "must end with '/v1'"),
+        ({"EMBEDDING_DIMENSIONS": "0"}, "EMBEDDING_DIMENSIONS"),
+        ({"EMBEDDING_DIMENSIONS": "8193"}, "EMBEDDING_DIMENSIONS"),
+        ({"EMBEDDING_DIMENSIONS": "large"}, "EMBEDDING_DIMENSIONS"),
         ({"EMBEDDING_BATCH_SIZE": "0"}, "EMBEDDING_BATCH_SIZE"),
         ({"EMBEDDING_BATCH_SIZE": "51"}, "EMBEDDING_BATCH_SIZE"),
         ({"EMBEDDING_BATCH_SIZE": "many"}, "EMBEDDING_BATCH_SIZE"),
@@ -133,7 +171,7 @@ def test_api_key_never_appears_in_errors_or_repr():
     # Another setting is invalid: the error names it but never echoes the key
     secret_key = "sk-secret-value-123456"
     with pytest.raises(EmbeddingConfigError) as error:
-        load_settings(make_env(AZURE_OPENAI_API_KEY=secret_key, EMBEDDING_BATCH_SIZE="0"))
+        load_settings(make_env(EMBEDDING_API_KEY=secret_key, EMBEDDING_BATCH_SIZE="0"))
 
     assert secret_key not in str(error.value)
 

@@ -1,4 +1,4 @@
-"""Tests for app/retrieval/retriever.py with a fake Azure OpenAI client and a fake vector store.
+"""Tests for app/retrieval/retriever.py with a fake embedding client and a fake vector store.
 
 No service is called: the fakes record what the Retriever sends and return
 fixed answers, so the filters, result building, and error handling can be
@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from app.embeddings.embedding_service import QUERY_INSTRUCTION
 from app.retrieval.exceptions import (
     InvalidQueryError,
     QueryEmbeddingError,
@@ -180,7 +181,7 @@ def test_cleaned_question_is_embedded_and_its_vector_searched():
 
     retriever.retrieve("  How do I\n get a TIN?  ")
 
-    assert embedder.embedding_model.query_calls == ["How do I get a TIN?"]
+    assert embedder.embedding_model.query_calls == [QUERY_INSTRUCTION + "How do I get a TIN?"]
     assert (
         retriever.vector_store.searches[0]["query_embedding"]
         == embedder.embedding_model.vector
@@ -307,7 +308,7 @@ def test_no_match_is_an_empty_result_not_an_error():
     assert response.results == []
 
 
-def test_empty_collection_returns_no_results_without_calling_azure():
+def test_empty_collection_returns_no_results_without_calling_the_api():
 
     embedder = make_fake_embedder()
     retriever = make_retriever(embedder=embedder, vector_store=EmptyVectorStore())
@@ -373,7 +374,22 @@ def test_query_vector_of_another_size_is_rejected():
     assert vector_store.searches == []
 
 
-# Azure OpenAI errors
+def test_size_mismatch_is_found_before_the_question_is_embedded():
+
+    # A wrong EMBEDDING_DIMENSIONS spends no embedding request
+    vector_store = FakeVectorStore(
+        info=EmbeddingInfo(model=TEST_MODEL, dimension=1024)
+    )
+    embedder = make_fake_embedder()
+    retriever = make_retriever(embedder=embedder, vector_store=vector_store)
+
+    with pytest.raises(RetrievalConfigError, match="1024"):
+        retriever.retrieve("How do I get a TIN?")
+
+    assert embedder.embedding_model.query_calls == []
+
+
+# Embedding API errors
 
 
 def test_rejected_key_is_a_query_embedding_error():
@@ -385,7 +401,7 @@ def test_rejected_key_is_a_query_embedding_error():
         retriever.retrieve("How do I get a TIN?")
 
 
-def test_azure_outage_is_a_query_embedding_error():
+def test_provider_outage_is_a_query_embedding_error():
 
     errors = [status_error(503), status_error(503), status_error(503)]
     embedder = make_fake_embedder(errors=errors, max_retries=2)
@@ -450,7 +466,7 @@ def test_every_failure_shares_one_base_class():
 @pytest.fixture
 def offline_embedding_client(monkeypatch):
 
-    # Factory error tests exercise ChromaDB setup, not NVIDIA model discovery.
+    # Factory error tests exercise ChromaDB setup, not the embedding API.
     # Keep real settings validation; replace only the unrelated external client.
 
     monkeypatch.setattr(
@@ -463,7 +479,7 @@ def test_missing_chromadb_settings_are_a_config_error(
     tmp_path, monkeypatch, offline_embedding_client
 ):
 
-    # Valid Azure OpenAI settings, but no ChromaDB settings
+    # Valid embedding settings, but no ChromaDB settings
 
     for name in ["CHROMA_HOST", "CHROMA_PORT", "CHROMA_COLLECTION"]:
         monkeypatch.delenv(name, raising=False)

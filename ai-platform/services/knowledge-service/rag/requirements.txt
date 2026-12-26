@@ -11,7 +11,7 @@ langchain-text-splitters==1.1.3
 # Shared LangChain Document type
 langchain-core==1.7.3
 
-# Embeddings through Azure OpenAI (OpenAI-compatible v1 endpoint)
+# Embeddings through Cloudflare Workers AI (OpenAI-compatible v1 endpoint)
 langchain-openai==1.7.3
 
 # Settings, chunk, and result models

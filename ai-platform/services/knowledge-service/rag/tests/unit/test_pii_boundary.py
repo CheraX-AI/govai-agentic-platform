@@ -1,4 +1,4 @@
-"""Intercept serialized Azure SDK requests; never contact an external provider."""
+"""Intercept serialized embedding SDK requests; never contact an external provider."""
 
 import json
 from pathlib import Path
@@ -29,11 +29,11 @@ FIXTURES = json.loads(
 # The API key below is synthetic, and every URL must be the stubbed test origin.
 
 
-def stub_azure(fail_first=False, always_fail=False):
+def stub_provider(fail_first=False, always_fail=False):
     payloads = []
 
     def receive(request):
-        assert str(request.url).startswith("https://synthetic.test/openai/v1/")
+        assert str(request.url).startswith("https://synthetic.test/ai/v1/")
         payload = json.loads(request.content)
         payloads.append(payload)
         if always_fail or (fail_first and len(payloads) == 1):
@@ -54,7 +54,7 @@ def stub_azure(fail_first=False, always_fail=False):
     model = OpenAIEmbeddings(
         model="synthetic-embedding",
         api_key=TEST_API_KEY,
-        base_url="https://synthetic.test/openai/v1",
+        base_url="https://synthetic.test/ai/v1",
         chunk_size=2,
         max_retries=0,
         check_embedding_ctx_length=False,
@@ -62,9 +62,10 @@ def stub_azure(fail_first=False, always_fail=False):
         http_async_client=httpx2.AsyncClient(transport=transport),
     )
     settings = EmbeddingSettings(
-        endpoint="https://synthetic.test/openai/v1",
+        endpoint="https://synthetic.test/ai/v1",
         api_key=TEST_API_KEY,
         model="synthetic-embedding",
+        dimensions=3,
         batch_size=2,
         max_retries=1,
         retry_delay_seconds=0,
@@ -73,8 +74,8 @@ def stub_azure(fail_first=False, always_fail=False):
 
 
 @pytest.mark.parametrize("passage", [False, True], ids=["query", "document-and-title"])
-def test_actual_azure_payload_masks_queries_passages_and_titles(passage):
-    embedder, payloads = stub_azure()
+def test_actual_provider_payload_masks_queries_passages_and_titles(passage):
+    embedder, payloads = stub_provider()
     if passage:
         chunk = Chunk(
             chunk_id="synthetic:0",
@@ -101,7 +102,7 @@ def test_actual_azure_payload_masks_queries_passages_and_titles(passage):
 @pytest.mark.parametrize("case", FIXTURES["cases"], ids=lambda case: case["id"])
 @pytest.mark.parametrize("passage", [False, True], ids=["query", "passage-and-title"])
 def test_versioned_language_cases_reach_actual_embedding_payload_safely(case, passage):
-    embedder, payloads = stub_azure()
+    embedder, payloads = stub_provider()
     if passage:
         chunk = Chunk(
             chunk_id="synthetic:0",
@@ -124,14 +125,14 @@ def test_versioned_language_cases_reach_actual_embedding_payload_safely(case, pa
 
 
 def test_retry_reuses_only_masked_request_and_errors_are_private(caplog):
-    embedder, payloads = stub_azure(fail_first=True)
+    embedder, payloads = stub_provider(fail_first=True)
     embed_query(embedder, PERSONAL)
     assert len(payloads) == 2
     assert payloads[0] == payloads[1]
     assert all(original not in json.dumps(payloads) for original in PERSONAL.split())
     assert all(original not in caplog.text for original in PERSONAL.split())
 
-    embedder, _ = stub_azure(always_fail=True)
+    embedder, _ = stub_provider(always_fail=True)
     with pytest.raises(EmbeddingError) as failure:
         embed_query(embedder, PERSONAL)
     assert all(original not in str(failure.value) for original in PERSONAL.split())

@@ -17,7 +17,7 @@ Client (Chainlit chat, LangGraph Studio)         │
          ├─ search query from the context step, else the follow-up rewritten to stand alone
          ├─ KnowledgeRagClient ── POST /api/v1/retrieve ──► knowledge-service (RAG)
          ├─ RAG prompt with the numbered chunks
-         └─ Masked Azure OpenAI call ─► validated answer
+         └─ Masked LLM call ─► validated answer
 ```
 
 All model paths use the same external-provider privacy boundary. The optional
@@ -94,9 +94,9 @@ agent-service/
 │   │   ├── mcp_shapes.py           # MCP tool results into the agent's models, and drafts into tool arguments
 │   │   └── mcp_application_tools.py # McpToolsFactory and McpApplicationTools: the agent's tools over MCP
 │   └── llm/
-│       ├── config.py               # Azure OpenAI chat model settings read from .env
+│       ├── config.py               # LLM chat model settings read from .env
 │       ├── exceptions.py           # LLM errors and safe error summaries
-│       ├── provider.py             # LLMProvider: create the Azure OpenAI client, invoke it, classify errors
+│       ├── provider.py             # LLMProvider: create the LLM client, invoke it, classify errors
 │       └── tracing.py              # LangSmith run config for any agent's LLM call
 ├── scripts/
 │   ├── chat_ui.py                  # Chainlit chat with the agent graph
@@ -108,7 +108,7 @@ agent-service/
 ├── tests/                          # Unit tests, and live tests skipped without the services
 ├── Dockerfile                      # Image for the Chainlit chat, LangGraph Studio and the chat API
 ├── .dockerignore                   # Keeps .env, .venv, tests, and caches out of the image
-├── .env.example                    # Template for .env (Azure OpenAI LLM, knowledge service, agent API, LangSmith)
+├── .env.example                    # Template for .env (LLM, knowledge service, agent API, LangSmith)
 ├── langgraph.json                  # LangGraph Studio: the govai_agent graph from create_graph()
 ├── pytest.ini
 └── requirements.txt
@@ -129,25 +129,23 @@ On macOS or Linux, use `source .venv/bin/activate`.
 
 ## LLM settings
 
-The agents use a chat model deployed in Azure OpenAI (Azure AI Foundry), through the
-resource's OpenAI-compatible v1 endpoint. All LLM settings, including the API key, live
-in `agent-service/.env`. The code has no default values, so each variable below is
-required. (The knowledge service makes its embeddings with the same Azure OpenAI
-resource, configured in `knowledge-service/rag/.env`.)
+The agents use a chat model on Amazon Bedrock, through its OpenAI-compatible v1
+endpoint. All LLM settings, including the API key, live in `agent-service/.env`. The
+code has no default values, so each variable below is required. (The knowledge service
+makes its own embeddings, configured in `knowledge-service/rag/.env`.)
 
 1. Copy the template: `Copy-Item .env.example .env`
-2. In the Azure portal, open the resource's **Keys and Endpoint** page. Set
-   `AZURE_OPENAI_ENDPOINT` to the endpoint followed by `/openai/v1`,
-   `AZURE_OPENAI_API_KEY` to one of the keys, and `LLM_MODEL` to the deployment name.
+2. Set `LLM_ENDPOINT` to the Bedrock OpenAI-compatible endpoint, `LLM_API_KEY` to a
+   Bedrock API key, and `LLM_MODEL` to the model id.
 
 | Variable | Example | Purpose |
 | --- | --- | --- |
-| `AZURE_OPENAI_ENDPOINT` | `https://<resource>.services.ai.azure.com/openai/v1` | The v1 endpoint; must be `https` and end with `/openai/v1` |
-| `AZURE_OPENAI_API_KEY` | | Secret API key of the Azure resource |
-| `LLM_MODEL` | `gpt-4.1-mini-1` | The Azure **deployment name** the agents use |
+| `LLM_ENDPOINT` | `https://bedrock-mantle.ap-southeast-2.api.aws/v1` | The OpenAI-compatible endpoint; must be `https` and end with `/v1` (e.g. also `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`) |
+| `LLM_API_KEY` | | Secret Bedrock API key, sent as a Bearer token |
+| `LLM_MODEL` | `qwen.qwen3-vl-235b-a22b-instruct` | The model id the agents use |
 | `LLM_TEMPERATURE` | `0.1` | Sampling temperature, 0–1; low values keep answers close to the documents |
 | `LLM_MAX_TOKENS` | `1024` | Maximum tokens in one answer, 1–4096 |
-| `LLM_TIMEOUT_SECONDS` | `30` | Seconds to wait for Azure OpenAI, up to 120 (one retry on a dropped connection, 429, or 5xx) |
+| `LLM_TIMEOUT_SECONDS` | `30` | Seconds to wait for the LLM provider, up to 120 (one retry on a dropped connection, 429, or 5xx) |
 
 ### How the settings are loaded
 
@@ -165,7 +163,7 @@ resource, configured in `knowledge-service/rag/.env`.)
   error messages never include it.
 - The OpenAI client treats the key as a secret field, so it is never part of a LangSmith
   trace (checked in `tests/test_llm_provider.py`).
-- Requests go only to `AZURE_OPENAI_ENDPOINT`, over HTTPS.
+- Requests go only to `LLM_ENDPOINT`, over HTTPS.
 
 ### Check the settings
 
@@ -174,7 +172,7 @@ python scripts/check_llm.py
 ```
 
 The script sends one synthetic question with one synthetic document (no real
-government information) and prints the endpoint, the deployment, the prompt version, whether the call
+government information) and prints the endpoint, the model, the prompt version, whether the call
 was traced to LangSmith, and the answer.
 
 Exit codes: `0` the model answered, `1` the call failed, `2` invalid settings.
@@ -193,19 +191,19 @@ messages = build_rag_messages(question, sources)
 answer = invoke_llm(provider, messages, config=build_trace_config())
 ```
 
-Creating the provider makes no API call, so a wrong key or deployment name shows up on
+Creating the provider makes no API call, so a wrong key or model id shows up on
 the first question.
 
 | Error | Meaning |
 | --- | --- |
 | `LLMConfigError` | A setting is missing or invalid, or the client could not be created |
-| `LLMAuthError` | Azure OpenAI rejected the API key (401, 403) |
-| `LLMTimeoutError` | Azure OpenAI did not answer within `LLM_TIMEOUT_SECONDS` (or 408, 504) |
-| `LLMUnavailableError` | Azure OpenAI is not reachable, rate limiting (429), or had a server error (5xx) |
-| `LLMRequestError` | Azure OpenAI rejected the request: unknown deployment (404), the content filter blocked the question or answer, or e.g. a prompt that is too long |
+| `LLMAuthError` | The LLM provider rejected the API key (401, 403) |
+| `LLMTimeoutError` | The LLM provider did not answer within `LLM_TIMEOUT_SECONDS` (or 408, 504) |
+| `LLMUnavailableError` | The LLM provider is not reachable, rate limiting (429), or had a server error (5xx) |
+| `LLMRequestError` | The LLM provider rejected the request: unknown model (404), the content filter blocked the question or answer, or e.g. a prompt that is too long |
 | `LLMError` | Base class; also an empty answer or an unexpected failure |
 
-Error messages keep only the HTTP status and Azure's error code (e.g. `DeploymentNotFound`),
+Error messages keep only the HTTP status and a known error code (e.g. `invalid_request`),
 never the error body, because it can repeat the request, which holds the citizen's question.
 
 ## Knowledge Agent and RAG
@@ -221,7 +219,7 @@ For each question, `KnowledgeAgent.answer()`:
    every published document with the standalone query (see Conversation context);
 2. builds the messages (`SYSTEM_PROMPT` plus the numbered chunks, or a line saying the
    knowledge base has no information, then the earlier chat and the question) and calls
-   the Azure OpenAI model; only `SYSTEM_PROMPT` tells the model how to answer;
+   the LLM; only `SYSTEM_PROMPT` tells the model how to answer;
 3. removes any `[n]` document numbers the model still wrote (an answer of only numbers
    is an `LLMError`);
 4. returns a `KnowledgeAnswer`: the answer, the scope, and the prompt version. Citizens
@@ -259,7 +257,7 @@ Add these to `agent-service/.env` (all required, no defaults):
 Every question is one LangSmith trace: the graph run, the `router_route` call, then
 either `small_talk_answer`, or `knowledge_agent_rewrite` (follow-ups without a context query only),
 the `knowledge_rag_retrieve` retriever step (the chunks used), and the
-`knowledge_agent_answer` Azure OpenAI call.
+`knowledge_agent_answer` LLM call.
 
 ### Use in code
 
@@ -291,7 +289,7 @@ The graph never shows internal errors. The details are logged with the request I
 | Query rewrite fails | The citizen's own words are searched |
 | Small-talk model call fails | The same "temporarily unavailable" message as below |
 | Knowledge service down or timed out (`KnowledgeServiceUnavailableError`) | "The GovAI assistant is temporarily unavailable. Please try again in a few moments." |
-| Azure OpenAI failed (`LLMError` subclasses) | The same message |
+| The LLM call failed (`LLMError` subclasses) | The same message |
 | Empty or too long question | A reply that says how to ask (no router, agent or knowledge service call) |
 | A message under 3 characters, e.g. "hi" or "ok" | Not searched; the model answers it without documents |
 | Missing setting | `create_graph()` stops with a message naming the variable |
@@ -313,7 +311,7 @@ forwards only the question text.
 ```text
 Citizen app ─► core-service POST /api/chat/message (JWT, citizen)
                  └─► agent-api POST /api/v1/chat (service token, X-Request-ID)
-                       └─► graph ─► Knowledge Agent ─► knowledge-service + Azure OpenAI
+                       └─► graph ─► Knowledge Agent ─► knowledge-service + LLM
 ```
 
 The API runs the graph, not the Knowledge Agent, so a Coordinator Agent can be added
@@ -383,7 +381,7 @@ are not shown which ones. core-service still sends the apps `"sources": []`.
 | Empty question, or one the search refuses | 200 | advice on how to ask, as the answer |
 | Conversation unknown or another citizen's | 404 | `{"detail": "Conversation not found."}` |
 | A question of this conversation is still being answered | 409 | `{"detail": "..."}`, `Retry-After: 2`; core-service sends the apps 503 `answer_pending`, and they ask again |
-| Knowledge service, Azure OpenAI or the conversation database failed | 503 | `{"detail": "..."}` |
+| Knowledge service, the LLM or the conversation database failed | 503 | `{"detail": "..."}` |
 | Missing or wrong token, or missing or invalid `X-GovAI-Citizen` (checked before the body) | 401 | `{"detail": "..."}` |
 | Body is not exactly `{"message": "<1-1000 characters>"}` plus an optional valid `conversation_id` and `message_id` | 422 | fixed message; the input is never echoed |
 
@@ -453,7 +451,7 @@ core-service ─(service token, X-GovAI-Citizen, {message, conversation_id?})─
   1. start the turn in PostgreSQL     new conversation, or check the owner (404 if not theirs)
                                       same question pending → 409; repeat within 10 min → stored answer
   2. short-term memory (checkpoint)   missing or out of date → context and summary, and the answered turns after it, from conversation_turns
-  3. graph                            update the context → knowledge-service (searching with the standalone query) + Azure OpenAI → summarize older turns → trim → save checkpoint
+  3. graph                            update the context → knowledge-service (searching with the standalone query) + LLM → summarize older turns → trim → save checkpoint
   4. finish the turn in PostgreSQL    answer and context saved before it is returned; failed turns are marked failed;
                                       older checkpoints of the conversation are pruned
 ```
@@ -743,11 +741,11 @@ variables are set; there is no tracing code in this service.
    | `LANGSMITH_HIDE_OUTPUTS` | `true` | Hide the answer |
 
 3. Run `python scripts/check_llm.py`. A trace named `knowledge_agent_answer` appears in
-   the project, with the Azure OpenAI call, model, token counts, and timing.
+   the project, with the LLM call, model, token counts, and timing.
 
 `langgraph dev` loads `.env` through `langgraph.json`, so LangGraph Studio runs are
 traced the same way. One Studio or Chainlit question shows the full path: the graph
-run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
+run, the `knowledge_rag_retrieve` retriever step, and the LLM call.
 
 ### What is sent
 
@@ -760,7 +758,7 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
   same ID the knowledge service logs.
 - With `LANGSMITH_HIDE_INPUTS` and `LANGSMITH_HIDE_OUTPUTS` set to `true`, the question,
   documents, and answer text are not sent.
-- The Azure OpenAI API key is never sent.
+- The LLM API key is never sent.
 
 ### Data rules
 
@@ -772,7 +770,7 @@ run, the `knowledge_rag_retrieve` retriever step, and the Azure OpenAI call.
 
 ## Privacy boundary for the planned extraction workflow
 
-The current provider remains Azure OpenAI. This branch masks external chat and
+The current LLM provider is Amazon Bedrock. This branch masks external chat and
 embedding payloads; it does not yet provide a local OCR or application-filling
 model adapter. No runtime setting enables original personal values for AI calls.
 The Dev orchestrator has been integrated in this working branch. Its router,
@@ -922,11 +920,11 @@ pytest
 | `tests/test_request_deadline.py` | Nothing (fake clock, fake transports, a local socket that never answers) |
 | `tests/test_conversation_context.py`, `test_intent_router.py` | Nothing (fake chat model) |
 | `tests/test_memory_window.py`, `test_memory_encryption.py`, `test_memory_config.py` | Nothing |
-| `tests/test_llm_live.py` | `AZURE_OPENAI_*` and the `LLM_*` settings in `.env`, and internet |
+| `tests/test_llm_live.py` | The `LLM_*` settings in `.env`, and internet |
 | `tests/test_rag_live.py` | The above, the `KNOWLEDGE_*` settings, and the knowledge service running |
 | `tests/test_memory_live.py` | `AGENT_MEMORY_*` in `.env` and the memory database set up (conversations and checkpoints) |
 
-`test_llm_live.py` sends only a synthetic question and document to the real Azure OpenAI deployment.
+`test_llm_live.py` sends only a synthetic question and document to the real LLM provider.
 It checks that the model answers from the document without a `[1]` marker, gives the
 insufficient-information reply when there are no documents, and that a rejected key
 raises `LLMAuthError`.
@@ -964,8 +962,8 @@ core-service uploads a citizen's NIC (front and back) or birth certificate and c
 | `app/api/extraction.py` | Route, request limits, error codes, `build_extraction` at startup |
 | `app/agents/extraction_agent/config.py` | `EXTRACTION_*` settings |
 | `app/tools/local_ocr.py` | `LocalOcrEngine`: the agent's OCR port on top of `app/extraction` |
-| `app/tools/vision_ocr.py` | `VisionOcrEngine`: reads the photos with an Azure OpenAI vision deployment; `FallbackOcrEngine` |
-| `app/llm/vision.py` | Image messages for the vision deployment, with the output safety check and no tracing |
+| `app/tools/vision_ocr.py` | `VisionOcrEngine`: reads the photos with the vision-capable LLM; `FallbackOcrEngine` |
+| `app/llm/vision.py` | Image messages for the vision model, with the output safety check and no tracing |
 | `app/agents/extraction_agent/` | Label mapping, normalization, NIC checks, contract C1 result |
 
 Request (`application/json`, at most two images of 6 MiB each):
@@ -996,10 +994,10 @@ is kept only when it appears in the OCR text. Startup fails when the chosen engi
 tools are missing: Pillow and `tesseract`, or `paddleocr` for `EXTRACTION_OCR_ENGINE=paddle`.
 
 With `EXTRACTION_OCR_ENGINE=vision` the photos are rotated upright, shrunk to 2048 px and
-sent to the vision deployment (`EXTRACTION_VISION_MODEL`, or `LLM_MODEL` when blank).
-This sends the document image to Azure, so turn it on only after the data review.
+sent to the vision model (`EXTRACTION_VISION_MODEL`, or `LLM_MODEL` when blank).
+This sends the document image to the LLM provider, so turn it on only after the data review.
 The model returns field values as JSON; they go through the same normalization and
-NIC checks, with origin `model`. When the deployment fails or times out and at least
+NIC checks, with origin `model`. When the vision model fails or times out and at least
 4 seconds are left, `EXTRACTION_OCR_FALLBACK` (default `tesseract`) reads the photos
 instead; `none` turns the fallback off.
 

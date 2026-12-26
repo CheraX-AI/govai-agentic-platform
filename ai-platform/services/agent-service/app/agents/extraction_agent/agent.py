@@ -36,7 +36,7 @@ CROSS_CHECK_CONFIDENCE = "low"
 SHAPE_CONFIDENCE = "medium"
 DERIVED_CONFIDENCE = "low"
 # Contract C1 has only "ocr_label" and "model"; a value a vision model read, or worked out from it, is "model"
-MODEL_ENGINES = ("azure_openai_vision",)
+MODEL_ENGINES = ("vision_model",)
 NIC_DERIVED_FIELDS = ("date_of_birth", "gender")
 
 

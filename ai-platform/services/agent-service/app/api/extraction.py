@@ -156,7 +156,7 @@ def build_extraction():
     if settings is None:
         return None
 
-    # The vision engine and model alignment both use the chat deployment's endpoint and key
+    # The vision engine and model alignment both use the chat model's endpoint and key
     provider = None
     if settings.ocr_engine == "vision" or settings.model_alignment:
         provider = load_llm_provider()
@@ -191,13 +191,13 @@ def build_ocr_engines(settings, provider):
         engines = (LocalOcrEngine(settings.ocr_engine, settings.ocr_layout), second_ocr_engine(settings))
         return engines
 
-    # The vision deployment reads both sides at once, so no second reading is needed
+    # The vision model reads both sides at once, so no second reading is needed
     check_vision()
     vision = VisionOcrEngine(create_vision_provider(provider, settings.vision_model, settings.vision_max_tokens))
     if settings.ocr_fallback == "none":
         return vision, None
 
-    # A local engine takes over when the vision deployment is down; without its tools there is no fallback
+    # A local engine takes over when the vision model is down; without its tools there is no fallback
     try:
         check_local_ocr(settings.ocr_fallback)
 

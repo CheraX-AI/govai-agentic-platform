@@ -1,11 +1,4 @@
-"""Embed a document's chunks with Azure OpenAI: batching and retries.
-
-Vectors from different models cannot be mixed, so every DocumentEmbeddings
-records the model that produced it.
-
-This module is also the package's public API: names from the other embedding
-modules are re-exported here, and app.embeddings re-exports this module.
-"""
+"""Embed chunks and questions with Cloudflare Workers AI: batching, retries, and the package's public API."""
 
 import logging
 import time
@@ -14,15 +7,18 @@ from govai_privacy import mask_data
 
 from app.embeddings.config import EmbeddingSettings, load_settings
 from app.embeddings.exceptions import (
+    RATE_LIMIT_STATUS_CODE,
     EmbeddingAuthError,
     EmbeddingConfigError,
     EmbeddingError,
+    EmbeddingRateLimitError,
     InvalidChunkError,
     InvalidEmbeddingError,
     format_validation_error,
     get_status_code,
     is_auth_error,
     is_retryable,
+    retry_after_seconds,
     short_message,
 )
 from app.embeddings.models import (
@@ -44,9 +40,19 @@ from app.embeddings.validators import (
 
 logger = logging.getLogger(__name__)
 
-# Seconds to wait for one Azure request before it counts as a timeout
+# Seconds to wait for one embedding request before it counts as a timeout
 
 REQUEST_TIMEOUT_SECONDS = 30
+
+# Longest wait before one retry, even when Retry-After asks for more
+
+MAX_RETRY_DELAY_SECONDS = 60
+
+# Qwen3-Embedding retrieves better when questions carry this instruction; documents stay plain
+
+QUERY_INSTRUCTION = (
+    "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery: "
+)
 
 # Public API; existing imports from embedding_service and app.embeddings use these names
 
@@ -60,6 +66,7 @@ __all__ = [
     "EmbeddingAuthError",
     "EmbeddingConfigError",
     "EmbeddingError",
+    "EmbeddingRateLimitError",
     "EmbeddingResult",
     "EmbeddingSettings",
     "FailedBatch",
@@ -81,7 +88,7 @@ __all__ = [
 
 
 def create_embedder(settings):
-    """Create the Azure OpenAI embedding client from the settings."""
+    """Create the embedding client for the OpenAI-compatible endpoint in the settings."""
 
     # Imported here so the client library loads only when embeddings are used
 
@@ -91,7 +98,7 @@ def create_embedder(settings):
 
     embedding_model = OpenAIEmbeddings(
 
-        # The Azure v1 endpoint speaks the OpenAI API, so the deployment name is the model
+        # No dimensions parameter is sent; the model's own size is checked on every vector
 
         model=settings.model,
         base_url=settings.endpoint,
@@ -103,8 +110,7 @@ def create_embedder(settings):
 
         max_retries=0,
 
-        # Send the text as it is: no tokenizer download, and an over-long chunk fails instead of
-        # being split
+        # Send the text as it is: no tokenizer download and no splitting by the client
 
         check_embedding_ctx_length=False,
     )
@@ -121,15 +127,14 @@ def embed_chunks(chunks, embedder, on_progress=None):
 
     A failed batch is recorded and the remaining batches continue, so one bad
     batch never discards the chunks that were embedded successfully. After an
-    authentication failure the remaining chunks are marked failed without
-    calling Azure again.
+    authentication failure or a lasting rate limit the remaining chunks are
+    marked failed without calling the API again.
 
     on_progress(done, total), when given, is called after each batch.
     """
 
     settings = embedder.settings
     result = EmbeddingResult()
-    expected_dimension = None
 
     for start in range(0, len(chunks), settings.batch_size):
 
@@ -144,13 +149,13 @@ def embed_chunks(chunks, embedder, on_progress=None):
 
         try:
 
-            # Send the batch to Azure OpenAI
+            # Send the batch to the embedding API
 
             vectors = embed_with_retry(embedder, texts)
 
-            # Check the vectors; every batch must have the same dimension
+            # Check the vectors; each must have the configured dimension
 
-            validate_vectors(vectors, len(batch), expected_dimension)
+            validate_vectors(vectors, len(batch), settings.dimensions)
 
         except EmbeddingAuthError as error:
 
@@ -163,6 +168,21 @@ def embed_chunks(chunks, embedder, on_progress=None):
             result.auth_failed = True
             logger.error(
                 "embedding stopped: authentication failed",
+                extra={"chunks": len(remaining_ids)},
+            )
+            break
+
+        except EmbeddingRateLimitError as error:
+
+            # Still limited after the retries (e.g. daily allowance used up): stop spending requests
+
+            remaining_ids = []
+            for chunk in chunks[start:]:
+                remaining_ids.append(chunk.chunk_id)
+            result.failed.append(failed_batch(remaining_ids, error))
+            result.rate_limited = True
+            logger.error(
+                "embedding stopped: rate limited",
                 extra={"chunks": len(remaining_ids)},
             )
             break
@@ -181,9 +201,6 @@ def embed_chunks(chunks, embedder, on_progress=None):
                 on_progress(start + len(batch), len(chunks))
             continue
 
-        # The first successful batch sets the dimension for the rest
-
-        expected_dimension = len(vectors[0])
         if on_progress is not None:
             on_progress(start + len(batch), len(chunks))
 
@@ -218,19 +235,21 @@ def embed_query(embedder, question):
     A question and the document chunks come from the same model, so their
     vectors can be compared.
 
-    Raises EmbeddingAuthError when Azure rejects the key, InvalidEmbeddingError
-    for an unusable vector, and the OpenAI client's own error for other failures.
+    Raises EmbeddingAuthError when the key is rejected, InvalidEmbeddingError
+    for an unusable vector, and EmbeddingError for other failures.
     """
 
-    # Send the question to Azure OpenAI, retrying errors a later attempt can fix
+    # Send the question to the embedding API, retrying errors a later attempt can fix
 
     vector = call_with_retry(
-        embedder.embedding_model.embed_query, question, embedder.settings
+        embedder.embedding_model.embed_query,
+        QUERY_INSTRUCTION + question,
+        embedder.settings,
     )
 
-    # Check the vector like a batch of one: a non-empty list of finite numbers
+    # Check the vector like a batch of one, with the configured dimension
 
-    validate_vectors([vector], 1, None)
+    validate_vectors([vector], 1, embedder.settings.dimensions)
 
     return vector
 
@@ -240,7 +259,8 @@ def embed_document(chunks, embedder, on_progress=None):
 
     A failed batch is recorded and the other batches are kept. Nothing is saved
     to disk: the embeddings go straight to the vector store. Raises
-    EmbeddingAuthError when Azure rejects the key, so the caller can stop.
+    EmbeddingAuthError when the key is rejected and EmbeddingRateLimitError
+    when rate limited, so the caller can stop.
     """
 
     settings = embedder.settings
@@ -255,6 +275,11 @@ def embed_document(chunks, embedder, on_progress=None):
     if result.auth_failed:
         raise EmbeddingAuthError(result.failed[-1].message)
 
+    # A lasting rate limit fails the next documents too, so stop here as well
+
+    if result.rate_limited:
+        raise EmbeddingRateLimitError(result.failed[-1].message)
+
     # Keep the embedded chunks together with the model that made them
 
     embeddings = None
@@ -262,7 +287,7 @@ def embed_document(chunks, embedder, on_progress=None):
         embeddings = DocumentEmbeddings(
             document_id=document_id,
             model=settings.model,
-            dimension=len(result.embedded[0].embedding),
+            dimension=settings.dimensions,
             records=result.embedded,
         )
 
@@ -290,7 +315,7 @@ def embed_with_retry(embedder, texts):
 
 
 def call_with_retry(embed, inputs, settings):
-    """Call Azure OpenAI, retrying only errors that a later attempt can fix."""
+    """Call the embedding API, retrying only errors that a later attempt can fix."""
 
     # Mask once before the first attempt. Retries reuse only this safe copy.
     # This covers queries and ingestion passages, including their title prefix.
@@ -300,7 +325,7 @@ def call_with_retry(embed, inputs, settings):
     for attempt in range(settings.max_retries + 1):
         try:
 
-            # Send the inputs to Azure OpenAI
+            # Send the inputs to the embedding API
 
             vectors = embed(inputs)
 
@@ -317,16 +342,30 @@ def call_with_retry(embed, inputs, settings):
                     short_message(error), status_code=status_code
                 ) from None
 
-            # Give up on errors a retry cannot fix, or when retries are used up
+            # Give up on errors a retry cannot fix
 
-            if not is_retryable(status_code, error) or attempt == settings.max_retries:
+            if not is_retryable(status_code, error):
                 raise EmbeddingError(
                     short_message(error), status_code=status_code
                 ) from None
 
-            # Wait longer after each failed attempt, then try again
+            # Retries used up: a rate limit gets its own error so callers can stop
 
-            delay = settings.retry_delay_seconds * (2**attempt)
+            if attempt == settings.max_retries:
+                if status_code == RATE_LIMIT_STATUS_CODE:
+                    raise EmbeddingRateLimitError(
+                        short_message(error), status_code=status_code
+                    ) from None
+                raise EmbeddingError(
+                    short_message(error), status_code=status_code
+                ) from None
+
+            # Wait as Retry-After asks, else longer after each attempt, never over the cap
+
+            delay = retry_after_seconds(error)
+            if delay is None:
+                delay = settings.retry_delay_seconds * (2**attempt)
+            delay = min(delay, MAX_RETRY_DELAY_SECONDS)
             logger.warning(
                 "embedding request failed; retrying",
                 extra={
@@ -346,7 +385,7 @@ def call_with_retry(embed, inputs, settings):
 
 
 def embedding_text(chunk):
-    """The text sent to Azure OpenAI for a chunk: its document title, then the chunk text.
+    """The text sent to the embedding API for a chunk: its document title, then the chunk text.
 
     A chunk deep in a document often does not repeat what the document is about,
     e.g. a page listing company forms never says "TIN". The title gives every

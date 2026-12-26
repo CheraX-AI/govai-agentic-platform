@@ -1,4 +1,4 @@
-"""Synthetic retrieval-boundary tests; no Azure, ChromaDB or VM access."""
+"""Synthetic retrieval-boundary tests; no LLM provider, ChromaDB or VM access."""
 
 import asyncio
 import json

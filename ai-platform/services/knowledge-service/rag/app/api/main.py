@@ -8,7 +8,7 @@ must listen on 127.0.0.1 only:
 Design:
 
 - Factory: create_app() builds the FastAPI app. The Retriever (the existing
-  facade over Azure OpenAI embeddings and ChromaDB) is created once at startup from
+  facade over Cloudflare Workers AI embeddings and ChromaDB) is created once at startup from
   rag/.env, or passed in by tests (dependency injection).
 - The API adds no search logic; it only turns HTTP into Retriever calls and
   RetrievalError subclasses into HTTP status codes.

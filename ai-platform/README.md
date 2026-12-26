@@ -6,7 +6,7 @@ says otherwise.
 
 ```text
 Browser ──► agent-chat (Chainlit, :8502) ──► knowledge-service (internal) ──► ChromaDB
-                    └──► Azure OpenAI chat model             └──► Azure OpenAI embeddings
+                    └──► Amazon Bedrock chat model           └──► Cloudflare Workers AI embeddings
 ```
 
 Details: [agent-service/README.md](services/agent-service/README.md) and
@@ -21,10 +21,13 @@ Copy-Item ai-platform/services/agent-service/.env.example ai-platform/services/a
 Copy-Item ai-platform/services/knowledge-service/rag/.env.example ai-platform/services/knowledge-service/rag/.env
 ```
 
-Both services use the same Azure OpenAI resource. `knowledge-service/rag/.env` needs its
-endpoint, API key, and the embedding deployment name (`EMBEDDING_MODEL`, a
-`text-embedding-3-small` deployment). `agent-service/.env` needs the endpoint, API key,
-and the chat deployment name (`LLM_MODEL`).
+The two services use different providers. `agent-service/.env` needs the Amazon Bedrock
+OpenAI-compatible endpoint (`LLM_ENDPOINT`, ending in `/v1`), a Bedrock API key
+(`LLM_API_KEY`) and the model ID (`LLM_MODEL`, e.g. `qwen.qwen3-vl-235b-a22b-instruct`).
+`knowledge-service/rag/.env` needs the Cloudflare Workers AI endpoint
+(`EMBEDDING_ENDPOINT`, `https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1`), a
+Workers AI API token (`EMBEDDING_API_KEY`), the model (`EMBEDDING_MODEL`,
+`@cf/qwen/qwen3-embedding-0.6b`) and its vector size (`EMBEDDING_DIMENSIONS=1024`).
 
 ## 2. Use both compose files (once per terminal)
 
@@ -99,7 +102,7 @@ active:
 | Offline only (agent) | `ai-platform/services/agent-service` | `pytest --ignore tests/test_llm_live.py --ignore tests/test_rag_live.py` |
 | Offline only (RAG) | `ai-platform/services/knowledge-service/rag` | `pytest tests/unit` |
 
-Tests that need Azure OpenAI, SeaweedFS, or ChromaDB are skipped when those are not available;
+Tests that need Bedrock, Cloudflare, SeaweedFS, or ChromaDB are skipped when those are not available;
 `pytest -rs` shows why.
 
 ## Troubleshooting
@@ -130,8 +133,8 @@ service directory. There is no reversible placeholder map and no masking-off fla
 | Search-query embedding | Knowledge `embed_query()` | `call_with_retry()` |
 | Ingestion passage embedding, including document title | Knowledge `embed_chunks()` | Same embedding retry boundary |
 
-Current Dev uses Azure-compatible Chat Completions for generation and NVIDIA for
-embeddings. Protect both; do not assume the generation endpoint is NVIDIA. No
+Current Dev uses Amazon Bedrock (OpenAI-compatible Chat Completions) for generation
+and Cloudflare Workers AI for embeddings. Protect both. No
 separate evaluator or structured-formatting provider call was found in this
 inventory. New provider calls must use these boundaries and add outbound tests.
 
@@ -188,7 +191,7 @@ From `ai-platform/services/knowledge-service/rag`:
 python -m pytest tests/unit ../../../shared/test_privacy.py
 ```
 
-The new boundary tests use real ChatOpenAI/NVIDIA SDK serialization with intercepted
+The new boundary tests use real ChatOpenAI/OpenAI SDK serialization with intercepted
 HTTP transports. They cover normal/stream/async answers, intent, rewrite/context,
 summaries, query/passage/title embeddings and retries/errors without AI credentials
 or real citizen data. CI runs them with the existing Python jobs on relevant pushes
@@ -491,7 +494,7 @@ No score has been selected or installed. These non-secret agent settings are opt
 | Setting | Meaning |
 | --- | --- |
 | `KNOWLEDGE_MAX_DISTANCE` | Measured finite cosine-distance limit, greater than 0 and at most 2 |
-| `KNOWLEDGE_EMBEDDING_MODEL` | Exact deployment identity returned by retrieval; required with the cutoff |
+| `KNOWLEDGE_EMBEDDING_MODEL` | Exact embedding model returned by retrieval (`@cf/qwen/qwen3-embedding-0.6b`); required with the cutoff |
 
 With no cutoff, existing non-empty retrieval remains compatible and is **not**
 calibrated GA-221 acceptance. Empty retrieval now returns the existing
@@ -518,9 +521,9 @@ python -m pytest tests/test_relevance.py tests/test_knowledge_rag_client.py
 python -m pytest tests/test_knowledge_agent.py tests/test_request_deadline.py
 ```
 
-After the teammate's Azure embedding branch is available and paid re-embedding
-has separate approval and completion, use the new collection only. Do not compare
-new query vectors with the old NVIDIA collection. Record the actual deployment,
+After re-embedding with Cloudflare `@cf/qwen/qwen3-embedding-0.6b` (1024 dimensions)
+into a new collection, use the new collection only. Do not compare new query vectors
+with an older NVIDIA or Azure collection. Record the actual model,
 collection snapshot, document IDs, chunk IDs/pages, publication state and raw
 cosine distances for each reviewed question. Use fresh held-out paraphrases too;
 do not choose and claim validation on the same examples. Report false acceptances,
@@ -542,9 +545,8 @@ The diagnostic report compares selected document/page evidence and counts errors
 It does not select or write deployment settings, approve documents, validate claim
 truth, or turn the draft fixture into acceptance. Review borderline cases manually.
 
-Pending: team review of expected passages and approved corpus, integration with
-`feat/knowledge-azure-embeddings`, new-collection measurements, cutoff calibration,
-held-out evaluation and deployment acceptance. Sinhala/Tamil relevance evaluation
+Pending: team review of expected passages and approved corpus, new-collection
+measurements, cutoff calibration, held-out evaluation and deployment acceptance. Sinhala/Tamil relevance evaluation
 is deferred to Sprint 3. No VM, private configuration or paid API was used here.
 
 

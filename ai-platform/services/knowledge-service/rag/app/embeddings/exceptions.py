@@ -1,4 +1,4 @@
-"""Embedding errors and the helpers that classify Azure OpenAI API failures."""
+"""Embedding errors and the helpers that classify embedding API failures."""
 
 import openai
 
@@ -8,6 +8,7 @@ MAX_ERROR_MESSAGE_LENGTH = 300
 
 RETRYABLE_STATUS_CODES = {408, 429}
 AUTH_STATUS_CODES = {401, 403}
+RATE_LIMIT_STATUS_CODE = 429
 
 # A dropped connection or a timeout (openai.APITimeoutError is an APIConnectionError)
 
@@ -45,11 +46,15 @@ class EmbeddingAuthError(EmbeddingError):
     """The provider rejected the credentials, so no further batch can succeed."""
 
 
+class EmbeddingRateLimitError(EmbeddingError):
+    """Still rate limited after every retry, e.g. the free daily allowance is used up."""
+
+
 # Public functions
 
 
 def get_status_code(error):
-    """Read the HTTP status code from an Azure OpenAI error, or None when it has none."""
+    """Read the HTTP status code from an API error, or None when it has none."""
 
     # openai.APIStatusError carries the status; a timeout or dropped connection has none
 
@@ -62,11 +67,33 @@ def get_status_code(error):
 
 def is_auth_error(status_code):
 
-    # 401 and 403 mean Azure rejected the API key
+    # 401 and 403 mean the provider rejected the API key
 
     auth_error = status_code in AUTH_STATUS_CODES
 
     return auth_error
+
+
+def retry_after_seconds(error):
+    """Read a Retry-After header given in seconds, or None when there is none."""
+
+    # Only an API status error carries the HTTP response and its headers
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return None
+
+    # An HTTP-date or any other value is ignored, and the normal backoff is used
+    try:
+        seconds = float(headers.get("retry-after", ""))
+
+    except (TypeError, ValueError):
+        return None
+
+    if not 0 <= seconds < float("inf"):
+        return None
+
+    return seconds
 
 
 def is_retryable(status_code, error=None):

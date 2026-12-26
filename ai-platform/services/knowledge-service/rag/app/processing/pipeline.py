@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.embeddings.embedding_service import (
     DocumentEmbeddings,
     EmbeddingAuthError,
+    EmbeddingRateLimitError,
     InvalidChunkError,
     embed_document,
     validate_chunks,
@@ -42,6 +43,8 @@ class ProcessedDocument(BaseModel):
     total_pages: int
     chunk_count: int
     needs_ocr: bool
+    # UTF-8 bytes the embedding API would receive; an upper bound on its tokens
+    embedding_bytes: int = 0
     embedded_chunk_count: int = 0
     failed_chunk_ids: list[str] = []
     embeddings: DocumentEmbeddings | None = None
@@ -57,6 +60,7 @@ class PipelineReport(BaseModel):
     processed: list[ProcessedDocument] = []
     failed: list[FailedDocument] = []
     embedding_stopped: bool = False
+    rate_limited: bool = False
 
     @property
     def failed_chunk_count(self):
@@ -74,8 +78,9 @@ class PipelineReport(BaseModel):
 def process_document(pdf_path, source, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP, embedder=None):
     """Extract and chunk one PDF, then embed its chunks when an embedder is given.
 
-    Raises a PDFExtractionError subclass when the PDF cannot be processed, and
-    EmbeddingAuthError when the provider rejects the key.
+    Raises a PDFExtractionError subclass when the PDF cannot be processed,
+    EmbeddingAuthError when the provider rejects the key, and
+    EmbeddingRateLimitError when the provider keeps rate limiting.
     """
 
     # Extract the text of every page
@@ -92,6 +97,7 @@ def process_document(pdf_path, source, chunk_size=CHUNK_SIZE, chunk_overlap=CHUN
         total_pages=document.total_pages,
         chunk_count=len(chunks),
         needs_ocr=document.needs_ocr,
+        embedding_bytes=embedding_bytes(chunks),
     )
 
     # Without an embedder (dry run) or without chunks there is nothing more to do
@@ -113,8 +119,8 @@ def process_documents(items, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
     """Process many PDFs, given as (pdf_path, source) pairs.
 
     A PDF that cannot be processed is recorded as failed and the rest continue.
-    If the embedding provider rejects the key, the remaining PDFs are still
-    extracted and chunked, but no longer embedded.
+    If the embedding provider rejects the key or keeps rate limiting, the
+    remaining PDFs are still extracted and chunked, but no longer embedded.
     """
 
     report = PipelineReport()
@@ -137,6 +143,14 @@ def process_documents(items, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
             logger.error("embedding stopped: authentication failed", extra={"source_file": pdf_path.name})
             report.failed.append(failed_document(pdf_path, error))
             report.embedding_stopped = True
+            embedder = None
+            continue
+
+        # Retrying now would spend more requests (e.g. daily allowance used up), so stop embedding
+        except EmbeddingRateLimitError as error:
+            logger.error("embedding stopped: rate limited", extra={"source_file": pdf_path.name})
+            report.failed.append(failed_document(pdf_path, error))
+            report.rate_limited = True
             embedder = None
             continue
 
@@ -164,6 +178,20 @@ def process_documents(items, chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
 
 
 # Helper functions
+
+def embedding_bytes(chunks):
+
+    # Each chunk is sent with its title line, as embedding_text() builds it
+    total = 0
+    for chunk in chunks:
+        text = chunk.page_content
+        title = chunk.metadata.get("document_title")
+        if title:
+            text = f"{title}\n\n{text}"
+        total += len(text.encode("utf-8"))
+
+    return total
+
 
 def failed_chunk_ids(failed_batches):
 

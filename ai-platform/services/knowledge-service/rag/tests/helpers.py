@@ -1,9 +1,4 @@
-"""Shared test helpers: the real Azure OpenAI embedder from rag/.env, fakes, and test data builders.
-
-Unit tests use the fake client and never call Azure. Integration tests that need
-the real API use the settings in rag/.env and are skipped with a clear reason
-when they are missing; they send only the short synthetic sentences built here.
-"""
+"""Shared test helpers: the real embedder from rag/.env, a fake client, and test data builders."""
 
 
 import httpx
@@ -24,19 +19,21 @@ from app.embeddings import (
 )
 from app.embeddings.config import ENV_FILE, REQUIRED_VARIABLES
 
-# Settings accept this key, but it is not a real key: Azure rejects it with 401
-TEST_API_KEY = "azure-test-key-not-real-1234"
+# Settings accept this key, but it is not a real key: the API rejects it with 401
+TEST_API_KEY = "embedding-test-key-not-real-1234"
 
-# A valid Azure v1 endpoint shape; unit tests never send a request to it
-TEST_ENDPOINT = "https://govai-test.openai.azure.com/openai/v1"
+# A valid Cloudflare v1 endpoint shape; unit tests never send a request to it
+TEST_ENDPOINT = "https://api.cloudflare.com/client/v4/accounts/test-account/ai/v1"
 
-# Model name used in test data that never reaches Azure
+# Model name and vector size used in test data that never reaches the API
 TEST_MODEL = "test-model"
-
-# Vector size used in test data that never reaches Azure
 DIMENSION = 8
 
-# About 14,000 tokens; text-embedding-3 models reject inputs over 8,191 tokens with a 400 error
+# The model in .env and its vector size
+ENV_MODEL = "@cf/qwen/qwen3-embedding-0.6b"
+ENV_DIMENSIONS = 1024
+
+# About 14,000 tokens, longer than the embedding model accepts
 TOO_LONG_TEXT = "TIN registration requires a completed form. " * 2000
 
 # Chunks on different topics, for checking that search finds the right one
@@ -47,16 +44,16 @@ TOPIC_TEXTS = [
 ]
 
 
-# Real Azure OpenAI
+# Real embedding API
 
 def real_settings(**overrides):
     """The settings from rag/.env, with some values replaced. Skips the test when they are missing."""
 
-    # Load the real settings; without them the test cannot reach Azure
+    # Load the real settings; without them the test cannot reach the API
     try:
         settings = load_settings()
     except EmbeddingConfigError as error:
-        pytest.skip(f"real Azure OpenAI settings are not available in rag/.env ({error})")
+        pytest.skip(f"real embedding settings are not available in rag/.env ({error})")
 
     # Replace the values the test needs, such as a small batch size
     settings = settings.model_copy(update=overrides)
@@ -66,7 +63,7 @@ def real_settings(**overrides):
 
 def make_embedder(**overrides):
 
-    # The real Azure OpenAI client, built from the settings in rag/.env
+    # The real embedding client, built from the settings in rag/.env
     embedder = create_embedder(real_settings(**overrides))
 
     return embedder
@@ -74,21 +71,21 @@ def make_embedder(**overrides):
 
 def make_invalid_key_embedder(**overrides):
 
-    # The real Azure OpenAI client with a key Azure rejects; any API call fails with 401
+    # The real embedding client with a key the API rejects; any call fails with 401
     overrides["api_key"] = SecretStr(TEST_API_KEY)
     embedder = make_embedder(**overrides)
 
     return embedder
 
 
-# Fake Azure OpenAI, for tests that must not call the API
+# Fake embedding API, for tests that must not call it
 
-def status_error(status_code, message="request failed"):
+def status_error(status_code, message="request failed", headers=None):
     """An openai.APIStatusError with the given HTTP status, as the real client raises it."""
 
     # The client builds its errors from the HTTP response, so a response is needed
     request = httpx.Request("POST", f"{TEST_ENDPOINT}/embeddings")
-    response = httpx.Response(status_code, request=request)
+    response = httpx.Response(status_code, request=request, headers=headers)
     error = openai.APIStatusError(f"Error code: {status_code} - {message}", response=response, body=None)
 
     return error
@@ -171,11 +168,12 @@ def write_real_env_file(path, **overrides):
 
 def make_settings(**overrides):
 
-    # Valid settings for code that does not call Azure
+    # Valid settings for code that does not call the API
     values = {
         "endpoint": TEST_ENDPOINT,
         "api_key": TEST_API_KEY,
         "model": TEST_MODEL,
+        "dimensions": DIMENSION,
         "batch_size": 2,
         "max_retries": 2,
         "retry_delay_seconds": 0,
@@ -191,9 +189,10 @@ def make_env(**overrides):
     """A complete, valid set of .env values, with some replaced by overrides."""
 
     values = {
-        "AZURE_OPENAI_ENDPOINT": TEST_ENDPOINT,
-        "AZURE_OPENAI_API_KEY": TEST_API_KEY,
-        "EMBEDDING_MODEL": "text-embedding-3-small",
+        "EMBEDDING_ENDPOINT": TEST_ENDPOINT,
+        "EMBEDDING_API_KEY": TEST_API_KEY,
+        "EMBEDDING_MODEL": ENV_MODEL,
+        "EMBEDDING_DIMENSIONS": str(ENV_DIMENSIONS),
         "EMBEDDING_BATCH_SIZE": "20",
         "EMBEDDING_MAX_RETRIES": "3",
         "EMBEDDING_RETRY_DELAY_SECONDS": "0.5",

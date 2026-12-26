@@ -194,7 +194,7 @@ def test_unavailable_knowledge_service_gives_a_safe_reply():
 def test_llm_failure_gives_a_safe_reply():
 
     agent = FakeKnowledgeAgent(
-        error=LLMTimeoutError("Azure OpenAI did not respond in time")
+        error=LLMTimeoutError("The LLM provider did not respond in time")
     )
 
     result = ask(build_graph(agent), "Synthetic question?")
@@ -1541,7 +1541,7 @@ def test_router_gets_the_conversation_context():
 
 @pytest.mark.parametrize(
     "error",
-    [LLMTimeoutError("Azure OpenAI did not respond in time"), IntentError("invalid")],
+    [LLMTimeoutError("The LLM provider did not respond in time"), IntentError("invalid")],
 )
 def test_failed_intent_call_falls_back_to_the_workflow(error):
 
@@ -1768,7 +1768,7 @@ def test_router_gets_the_question_history_and_request_id():
 def test_small_talk_failure_gives_a_safe_reply():
 
     small_talk = FakeSmallTalk(
-        error=LLMTimeoutError("Azure OpenAI did not respond in time")
+        error=LLMTimeoutError("The LLM provider did not respond in time")
     )
 
     result = ask(routed_graph(ROUTE_SMALL_TALK, small_talk=small_talk), "Hello!")

@@ -5,7 +5,7 @@ import pytest
 pytest.importorskip("streamlit")
 
 import dashboard
-from app.embeddings.embedding_service import EmbeddingAuthError
+from app.embeddings.embedding_service import EmbeddingAuthError, EmbeddingRateLimitError
 from app.storage.exceptions import StorageConnectionError
 from app.storage.object_storage import StoredDocument
 from app.vector_store.exceptions import VectorStoreConnectionError
@@ -119,7 +119,7 @@ def test_format_seconds():
 @pytest.mark.parametrize(
     "error",
     [
-        EmbeddingAuthError("azure-secret-key rejected"),
+        EmbeddingAuthError("provider-secret-key rejected"),
         StorageConnectionError("http://seaweedfs:8333 is not reachable"),
         VectorStoreConnectionError("chromadb:8000 is not reachable"),
         RuntimeError("Traceback password=hunter2"),
@@ -129,8 +129,16 @@ def test_friendly_error_hides_technical_details(error):
 
     message = dashboard.friendly_error(error)
 
-    for secret in ("azure-secret-key", "seaweedfs", "chromadb", "hunter2", "Traceback"):
+    for secret in ("provider-secret-key", "seaweedfs", "chromadb", "hunter2", "Traceback"):
         assert secret not in message
+
+
+def test_rate_limit_asks_staff_to_try_later():
+
+    message = dashboard.friendly_error(EmbeddingRateLimitError("[429] RateLimitError: embedding operation failed"))
+
+    assert "Try again later" in message
+    assert "429" not in message
 
 
 # Job steps

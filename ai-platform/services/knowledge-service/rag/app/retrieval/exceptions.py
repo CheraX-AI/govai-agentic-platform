@@ -20,7 +20,7 @@ class InvalidQueryError(RetrievalError):
 
 
 class QueryEmbeddingError(RetrievalError):
-    """The question could not be turned into a vector, e.g. Azure OpenAI is down or rejected the key."""
+    """The question could not be turned into a vector, e.g. the embedding API is down or rejected the key."""
 
 
 class RetrievalUnavailableError(RetrievalError):

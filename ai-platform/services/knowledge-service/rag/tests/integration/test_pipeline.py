@@ -107,7 +107,7 @@ def write_blank_pdf(pdf_path, password=None):
 
 def test_service_guideline_is_extracted_chunked_and_embedded(tmp_path):
 
-    # Process a two-page service guideline with a fake embedder (no Azure OpenAI call)
+    # Process a two-page service guideline with a fake embedder (no embedding API call)
     pdf_path = write_text_pdf(tmp_path / "tin_guide.pdf", [PAGE_ONE_LINES, PAGE_TWO_LINES])
 
     result = process_document(pdf_path, SERVICE_SOURCE, chunk_size=300, chunk_overlap=50, embedder=make_fake_embedder())
@@ -225,11 +225,11 @@ def test_batch_continues_after_failed_documents(tmp_path):
     }
 
 
-# Embedding (real Azure OpenAI API, settings from rag/.env)
+# Embedding (real embedding API, settings from rag/.env)
 
 def test_pipeline_embeds_every_chunk(tmp_path):
 
-    # Process a PDF and embed its chunks with Azure OpenAI
+    # Process a PDF and embed its chunks with the embedding API
     pdf_path = write_text_pdf(tmp_path / "tin_guide.pdf", [PAGE_ONE_LINES, PAGE_TWO_LINES])
 
     result = process_document(
@@ -251,7 +251,7 @@ def test_pipeline_embeds_every_chunk(tmp_path):
 
 def test_scanned_pdf_is_not_sent_for_embedding(tmp_path):
 
-    # A PDF without text has no chunks; with a key Azure rejects, any call would fail
+    # A PDF without text has no chunks; with a key the API rejects, any call would fail
     pdf_path = write_blank_pdf(tmp_path / "scanned.pdf")
 
     report = process_documents([(pdf_path, DEPARTMENT_SOURCE)], embedder=make_invalid_key_embedder())
@@ -260,9 +260,9 @@ def test_scanned_pdf_is_not_sent_for_embedding(tmp_path):
     assert report.processed[0].embeddings is None
 
 
-def test_rejected_chunks_are_reported_per_document(tmp_path):
+def test_over_long_chunk_is_not_rejected_by_the_provider(tmp_path):
 
-    # One page longer than the embedding model accepts, kept as a single chunk
+    # Cloudflare cuts an over-long input instead of rejecting it, so the chunk size keeps text whole
     pdf_path = write_text_pdf(tmp_path / "long_guide.pdf", [[TOO_LONG_TEXT]])
 
     report = process_documents(
@@ -272,19 +272,16 @@ def test_rejected_chunks_are_reported_per_document(tmp_path):
         embedder=make_embedder(),
     )
 
-    # The PDF is still processed and chunked; only its embeddings are missing
     document = report.processed[0]
 
     assert report.failed == []
     assert document.chunk_count == 1
-    assert document.embeddings is None
-    assert len(document.failed_chunk_ids) == 1
-    assert report.failed_chunk_count == 1
+    assert document.embedded_chunk_count == 1
 
 
 def test_rejected_key_stops_embedding_but_keeps_chunking(tmp_path):
 
-    # Azure rejects the key on the first PDF
+    # The API rejects the key on the first PDF
     first_pdf = write_text_pdf(tmp_path / "tin_guide.pdf", [PAGE_ONE_LINES])
     second_pdf = write_text_pdf(tmp_path / "tin_faq.pdf", [PAGE_TWO_LINES])
 
@@ -293,7 +290,7 @@ def test_rejected_key_stops_embedding_but_keeps_chunking(tmp_path):
         embedder=make_invalid_key_embedder(),
     )
 
-    # The second PDF is chunked without being sent to Azure OpenAI
+    # The second PDF is chunked without being sent to the embedding API
     assert report.embedding_stopped is True
     assert [failure.error_type for failure in report.failed] == ["EmbeddingAuthError"]
     assert [document.source_file for document in report.processed] == ["tin_faq.pdf"]
