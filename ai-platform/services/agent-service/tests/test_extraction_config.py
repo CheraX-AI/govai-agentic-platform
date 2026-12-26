@@ -116,6 +116,14 @@ def test_vision_values_override_defaults():
     assert settings.ocr_fallback == "none"
 
 
+@pytest.mark.parametrize("model", ["qwen.qwen3-vl-235b-a22b-instruct", "openai.gpt-oss-120b-1:0"])
+def test_bedrock_model_ids_accepted(model):
+
+    settings = load(**VISION, EXTRACTION_VISION_MODEL=model)
+
+    assert settings.vision_model == model
+
+
 @pytest.mark.parametrize(
     "values",
     [

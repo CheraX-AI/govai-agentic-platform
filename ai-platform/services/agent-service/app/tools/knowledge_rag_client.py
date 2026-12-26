@@ -76,7 +76,7 @@ class RagClientSettings(BaseModel):
     @model_validator(mode="after")
     def check_calibrated_model(self):
 
-        # A cutoff must be explicitly bound to the deployment used to measure it.
+        # A cutoff must be explicitly bound to the embedding model used to measure it.
 
         if self.max_distance is not None and self.embedding_model is None:
             raise ValueError(
@@ -308,7 +308,7 @@ def check_response(response):
             f"Knowledge service rejected the request: {detail}"
         )
 
-    # 5xx: the knowledge service, ChromaDB, or Azure OpenAI embeddings failed
+    # 5xx: the knowledge service, ChromaDB, or the embedding model failed
 
     raise KnowledgeServiceUnavailableError(
         f"Knowledge service could not search: {detail}"

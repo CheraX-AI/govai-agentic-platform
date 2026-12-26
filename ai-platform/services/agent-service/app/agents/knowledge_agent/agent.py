@@ -335,13 +335,13 @@ class KnowledgeAgent:
 
 
 def create_knowledge_agent(env_file=ENV_FILE):
-    """Build the Knowledge Agent with the RAG client and its own Azure OpenAI client from .env."""
+    """Build the Knowledge Agent with the RAG client and its own LLM client from .env."""
 
     # The RAG client first: it needs no connection to be created
 
     rag_client = create_rag_client(env_file=env_file)
 
-    # The Azure OpenAI chat model
+    # The LLM chat model
 
     settings = load_llm_settings(env_file=env_file)
     settings = settings.model_copy(update={"temperature": KNOWLEDGE_TEMPERATURE})

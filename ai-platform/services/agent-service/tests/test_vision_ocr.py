@@ -233,7 +233,7 @@ def test_fields_become_labelled_pairs_and_lines():
 
     result = parse_vision_reply(reply, BOTH_SIDES)
 
-    assert result.engine == ENGINE_NAME == "azure_openai_vision"
+    assert result.engine == ENGINE_NAME == "vision_model"
     pairs = [(pair.label, pair.value, pair.side, pair.confidence) for pair in result.pairs]
     assert pairs == [
         (FIELD_LABELS["nic_number"], "1990 1370 0000", "front", None),

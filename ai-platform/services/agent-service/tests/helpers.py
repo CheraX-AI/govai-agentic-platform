@@ -9,14 +9,14 @@ import pytest
 from app.llm.config import LLMSettings, load_llm_settings
 from app.llm.exceptions import LLMConfigError
 
-# Not a real key: Azure rejects it
-TEST_API_KEY = "test-azure-key-not-real-1234"
+# Not a real key: the provider rejects it
+TEST_API_KEY = "test-llm-key-not-real-1234"
 
 # A made-up resource; the provider tests block the network, so it is never called
-TEST_ENDPOINT = "https://govai-test.services.ai.azure.com/openai/v1"
+TEST_ENDPOINT = "https://llm.govai-test.invalid/v1"
 
-# An Azure deployment name
-TEST_MODEL = "gpt-4.1-mini-test"
+# A model id
+TEST_MODEL = "qwen.test-model"
 
 # A clearly fictional document, so no real passport rule is ever stated by a test
 SYNTHETIC_SOURCE = {
@@ -43,8 +43,8 @@ def make_env(**overrides):
 
     # Valid values for every required variable
     env = {
-        "AZURE_OPENAI_ENDPOINT": TEST_ENDPOINT,
-        "AZURE_OPENAI_API_KEY": TEST_API_KEY,
+        "LLM_ENDPOINT": TEST_ENDPOINT,
+        "LLM_API_KEY": TEST_API_KEY,
         "LLM_MODEL": TEST_MODEL,
         "LLM_TEMPERATURE": "0.1",
         "LLM_MAX_TOKENS": "512",
@@ -77,15 +77,15 @@ def write_env_file(path, values):
     return path
 
 
-# Real Azure OpenAI
+# Real LLM provider
 
 def real_settings():
     """The settings from agent-service/.env. Skips the test when they are missing."""
 
-    # Load the real settings; without them the test cannot reach Azure OpenAI
+    # Load the real settings; without them the test cannot reach the LLM provider
     try:
         settings = load_llm_settings()
     except LLMConfigError as error:
-        pytest.skip(f"real Azure OpenAI LLM settings are not available in agent-service/.env ({error})")
+        pytest.skip(f"real LLM settings are not available in agent-service/.env ({error})")
 
     return settings

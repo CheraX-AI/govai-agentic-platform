@@ -177,9 +177,9 @@ def test_async_retrieval_cancels_http_await_and_preserves_contract():
     asyncio.run(scenario())
 
 
-def test_installed_azure_client_closes_local_http_stream_on_cancel():
+def test_installed_openai_client_closes_local_http_stream_on_cancel():
 
-    # Real installed SDK, local SSE server, synthetic token: never calls Azure.
+    # Real installed SDK, local SSE server, synthetic token: never calls the LLM provider.
 
     from aiohttp import web
     from langchain_openai import ChatOpenAI

@@ -2,7 +2,7 @@
 
 LangChain-based document processing and retrieval for the GovAI knowledge service.
 It reads PDFs from SeaweedFS, extracts their text, splits it into chunks, embeds them
-with Azure OpenAI, and stores them in ChromaDB, all in memory: no document text is written to
+with Cloudflare Workers AI (`@cf/qwen/qwen3-embedding-0.6b`, 1024 dimensions), and stores them in ChromaDB, all in memory: no document text is written to
 disk. The agent searches them through the internal retrieval API.
 
 For the everyday commands (start, process documents, search, test), see
@@ -20,12 +20,12 @@ rag/
 │   │   ├── chunker.py            # Splits extracted text into chunks
 │   │   └── pipeline.py           # Runs extraction, chunking, and embedding in order
 │   ├── embeddings/
-│   │   ├── config.py             # Azure OpenAI settings read from .env
-│   │   ├── exceptions.py         # Errors and Azure OpenAI error classification
+│   │   ├── config.py             # Embedding settings read from .env
+│   │   ├── exceptions.py         # Errors and embedding API error classification
 │   │   ├── models.py             # Pydantic models
 │   │   ├── validators.py         # Chunk, metadata, and vector checks
 │   │   ├── storage.py            # Vector-store input (to_vector_store_batch)
-│   │   └── embedding_service.py  # Azure OpenAI client, batching, retries, embed_document()
+│   │   └── embedding_service.py  # Embedding client, batching, retries, embed_document()
 │   ├── storage/
 │   │   ├── config.py             # SeaweedFS settings read from .env
 │   │   ├── exceptions.py         # Storage errors
@@ -41,8 +41,8 @@ rag/
 │   └── search_documents.py       # Searches the stored chunks with a question
 ├── tests/
 │   ├── unit/                     # Unit tests, offline (fake embedding client)
-│   ├── integration/              # Real SeaweedFS, ChromaDB, and Azure OpenAI; the scripts end to end
-├── .env.example                  # Template for .env (Azure OpenAI, SeaweedFS, ChromaDB settings, empty secrets)
+│   ├── integration/              # Real SeaweedFS, ChromaDB, and embedding API; the scripts end to end
+├── .env.example                  # Template for .env (embedding, SeaweedFS, ChromaDB settings, empty secrets)
 ├── Dockerfile                    # Image for the internal retrieval API (and the scripts)
 ├── .dockerignore                 # Keeps .env, .venv, tests, and caches out of the image
 ├── pytest.ini
@@ -57,7 +57,7 @@ rag/
 | `pypdf` | PDF parser used by `PyPDFLoader` |
 | `langchain-text-splitters` | `RecursiveCharacterTextSplitter` for chunking |
 | `langchain-core` | Shared LangChain `Document` type |
-| `langchain-openai` | `OpenAIEmbeddings` on the Azure OpenAI v1 endpoint |
+| `langchain-openai` | `OpenAIEmbeddings` on Cloudflare's OpenAI-compatible `/ai/v1` endpoint |
 | `pydantic` | Settings, chunk, and result models |
 | `numpy` | Vector checks (NaN and infinity) and similarity maths |
 | `boto3`, `botocore` | S3 client for the SeaweedFS object storage |
@@ -117,6 +117,10 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 pip install -r requirements.txt
 ```
 
+This also installs the shared masking package (`ai-platform/shared`, imported as
+`govai_privacy`), the same way the Docker image does. Run it from this folder, because the
+path in `requirements.txt` is relative.
+
 ### 5. Verify the installation
 
 ```powershell
@@ -140,7 +144,7 @@ Do not commit government documents to Git.
 
 ## Embedding settings
 
-All embedding settings, including the Azure OpenAI API key and every model detail, live in
+All embedding settings, including the Cloudflare API token and every model detail, live in
 `rag/.env`. The code has no default values, so each variable below is required.
 
 ### Set up `.env`
@@ -151,19 +155,23 @@ All embedding settings, including the Azure OpenAI API key and every model detai
    Copy-Item .env.example .env
    ```
 
-2. In the Azure resource that already serves the agent's chat model, deploy
-   `text-embedding-3-small` (Azure AI Foundry, Deployments). Open `.env` and set the
-   endpoint, the key (Keys and Endpoint), and the deployment name. Keep the other values
-   or change them.
+2. In the Cloudflare dashboard, copy your account ID and create an API token with the
+   Workers AI permission. Open `.env` and set the endpoint with your account ID, the token,
+   the model, and its dimensions. Keep the other values or change them.
 
 | Variable | Example | Purpose |
 | --- | --- | --- |
-| `AZURE_OPENAI_ENDPOINT` | `https://<resource>.openai.azure.com/openai/v1` | The resource's OpenAI v1 endpoint; must be `https://` and end with `/openai/v1` |
-| `AZURE_OPENAI_API_KEY` | | Secret API key of the Azure resource |
-| `EMBEDDING_MODEL` | `text-embedding-3-small` | Azure deployment name of the embedding model |
+| `EMBEDDING_ENDPOINT` | `https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1` | OpenAI-compatible API; must be `https://` and end with `/v1` |
+| `EMBEDDING_API_KEY` | | Secret Cloudflare API token (Workers AI permission) |
+| `EMBEDDING_MODEL` | `@cf/qwen/qwen3-embedding-0.6b` | The embedding model |
+| `EMBEDDING_DIMENSIONS` | `1024` | Vector size of the model; every returned vector is checked against it |
 | `EMBEDDING_BATCH_SIZE` | `50` | Chunks per API request, 1–50 |
 | `EMBEDDING_MAX_RETRIES` | `2` | Retries for timeouts (408), rate limits (429), server errors (5xx), and dropped connections, 0–5 |
-| `EMBEDDING_RETRY_DELAY_SECONDS` | `1.0` | Wait before the first retry; doubles on each further retry |
+| `EMBEDDING_RETRY_DELAY_SECONDS` | `1.0` | Wait before the first retry; doubles on each further retry. A `Retry-After` header in seconds is used instead; no wait is longer than 60 seconds |
+
+A 401 or 403 stops embedding at once. A 429 that lasts through every retry (for example,
+the free daily allowance is used up) also stops embedding, so no more requests are spent;
+continue later with `--resume` (see [Processing documents](#processing-documents)).
 
 ### How the settings are loaded
 
@@ -171,7 +179,7 @@ All embedding settings, including the Azure OpenAI API key and every model detai
 - Real environment variables override values in `.env`, which is useful in CI.
 - The script can use another file with `--env-file`.
 - A missing or blank value stops the run before any PDF is processed, with a message
-  that names the variable, for example `AZURE_OPENAI_API_KEY is required in .env`.
+  that names the variable, for example `EMBEDDING_API_KEY is required in .env`.
 
 ### Keeping the key secret
 
@@ -180,10 +188,24 @@ All embedding settings, including the Azure OpenAI API key and every model detai
   and error messages never include it.
 - Only `.env.example`, with an empty key, is committed.
 
-Every chunk is sent to the Azure OpenAI resource. Use it only with documents that are
-approved for that. Text is sent as it is: a chunk longer than the model accepts
-(8,191 tokens) fails instead of being cut, so no text is lost silently. Changing the model means every document must be embedded again; every stored
-chunk records its model, so vectors are never mixed.
+Every chunk is sent to Cloudflare Workers AI. Use it only with documents that are approved
+for that. Personal details (NIC, passport, phone, email, and the other `govai_privacy`
+patterns) are masked in every question and chunk, title included, before anything is sent.
+Text is not split by the client, and Cloudflare cuts an over-long input instead of
+rejecting it, so the chunker's 1,000-character chunks are what keep every chunk whole. Questions are sent with Qwen3's retrieval instruction in front; chunks are
+sent plain.
+
+Changing the model or its dimensions means every document must be embedded again into a
+new collection. Every stored chunk records its model, and storing or searching refuses a
+collection that holds another model's vectors or another vector size, so vectors are never
+mixed.
+
+### Free daily allowance
+
+The Workers Free plan includes 10,000 neurons a day (reset at 00:00 UTC); requests beyond
+it fail. `qwen3-embedding-0.6b` costs 1,075 neurons per million input tokens, about
+9 million tokens a day, shared by processing and live questions. Before a large run,
+check the cost with `--dry-run`, and use `--resume` to continue a stopped run.
 
 ## Document storage (SeaweedFS)
 
@@ -377,7 +399,7 @@ Add these to `rag/.env`:
 | --- | --- | --- |
 | `CHROMA_HOST` | `localhost` | ChromaDB host; inside Docker use `chromadb` |
 | `CHROMA_PORT` | `8001` | The `CHROMA_PORT` from the root `.env`; inside Docker use `8000` |
-| `CHROMA_COLLECTION` | `govai_knowledge` | Collection for all document chunks |
+| `CHROMA_COLLECTION` | `govai_knowledge_qwen3_1024` | Collection for all document chunks; one collection per embedding model |
 
 ### What is stored
 
@@ -386,7 +408,7 @@ One record per chunk:
 | Field | Content |
 | --- | --- |
 | ID | `chunk_id`, `<document_id>:<chunk_index>`, stable for the same PDF content |
-| Embedding | The Azure OpenAI vector |
+| Embedding | The 1024-number vector from the embedding model |
 | Document | The chunk text |
 | Metadata | `document_id`, `department_id`, `service_id`, `document_type`, `document_title`, `source_file`, `page_number`, `chunk_index`, `object_key` (the PDF in SeaweedFS), `embedding_model` |
 
@@ -446,13 +468,14 @@ script:
    SHA-256 in its key;
 2. extracts the text of every page;
 3. splits the text into chunks, each with an `object_key` pointing to the PDF in SeaweedFS;
-4. embeds the chunks with Azure OpenAI;
+4. embeds the chunks with Cloudflare Workers AI;
 5. stores the fully embedded documents in ChromaDB.
 
 All steps run in memory; nothing but the temporary PDF is written to disk.
 
-It checks SeaweedFS, the Azure OpenAI settings, and ChromaDB before downloading anything, so a
-missing setting or a stopped container fails fast.
+It checks SeaweedFS, the embedding settings, and ChromaDB before downloading anything, so a
+missing setting, a stopped container, or a collection that holds another model's vectors
+fails fast.
 
 | Option | Purpose |
 | --- | --- |
@@ -462,14 +485,15 @@ missing setting or a stopped container fails fast.
 | `--document-type` | `service_guideline` or `department_guideline` (required) |
 | `--status` | `published` (default) or `draft`; only published documents can be found |
 | `--env-file` | Settings file, default `rag/.env` |
-| `--dry-run` | Only extract and chunk, and print the counts (no Azure OpenAI, no ChromaDB) |
+| `--dry-run` | Only extract and chunk, and print the chunk count with an upper bound on tokens and neurons (no embedding API, no ChromaDB unless `--resume`) |
+| `--resume` | Skip PDFs already stored in the collection, e.g. to continue after the daily limit |
 
 The summary ends with the ChromaDB result:
 
 ```text
 Processed PDFs:  1
 Failed PDFs:     0
-Model:           azure-openai / text-embedding-3-small
+Model:           @cf/qwen/qwen3-embedding-0.6b (1024 dimensions)
 Chunks embedded: 9
 Chunks failed:   0
 ChromaDB:        1 documents, 9 chunks stored
@@ -482,9 +506,27 @@ options, settings, SeaweedFS, or ChromaDB.
 
 A document is stored only when every chunk was embedded. A failed batch is reported,
 and that document is not stored, so a partly embedded version never replaces a complete
-one; run the script again to embed and store it. Every run embeds all chunks again;
-ChromaDB updates the records by `chunk_id`, so nothing is duplicated. If Azure rejects
-the API key, embedding stops, but the remaining PDFs are still extracted and chunked.
+one; run the script again to embed and store it. Without `--resume` every run embeds all
+chunks again (needed after a `--status` change); ChromaDB updates the records by
+`chunk_id`, so nothing is duplicated. If the API key is rejected or the rate limit lasts,
+embedding stops, but the remaining PDFs are still extracted and chunked.
+
+### Re-embedding into a new collection
+
+To move to another model, embed everything into a new collection and switch to it only
+when it is complete. Set `CHROMA_COLLECTION` (for example `govai_knowledge_qwen3_1024`) in
+the settings file, then for each department and service:
+
+```powershell
+# Cost estimate first: no embedding call, no writes
+python scripts/process_documents.py --department-id IRD --service-id TIN_REGISTRATION --document-type service_guideline --dry-run --resume
+
+# Embed; if the daily allowance runs out, run the same command again after 00:00 UTC
+python scripts/process_documents.py --department-id IRD --service-id TIN_REGISTRATION --document-type service_guideline --resume
+```
+
+`--resume` skips every PDF whose chunks are already in the collection. Only complete
+documents are stored, so a stopped run never leaves a half-embedded document behind.
 
 ## Dashboard (development)
 
@@ -514,7 +556,7 @@ To check what the stored chunks return for a question, run from the `rag` folder
 python scripts/search_documents.py "How do I register for a TIN?" --department-id IRD --service-id TIN_REGISTRATION --top-k 3
 ```
 
-The question is embedded with the same Azure OpenAI model, and the closest chunks are printed
+The question is embedded with the same embedding model, and the closest chunks are printed
 with their distance (smaller is closer, 0 to 2), file, page, chunk ID, and SeaweedFS key.
 
 | Option | Purpose |
@@ -530,7 +572,7 @@ agent-service reaches the RAG through this API. Citizens and the frontend never 
 it; they talk to the agent, and the agent calls this API when it answers a question.
 
 ```text
-Client ──► agent-service (Knowledge Agent) ──► POST /api/v1/retrieve ──► Retriever ──► Azure OpenAI + ChromaDB
+Client ──► agent-service (Knowledge Agent) ──► POST /api/v1/retrieve ──► Retriever ──► Cloudflare Workers AI + ChromaDB
 ```
 
 ### Start it
@@ -588,7 +630,7 @@ can be followed through both services. The question itself is never logged.
 | Error | Status | `detail` example |
 | --- | --- | --- |
 | `InvalidQueryError` | 422 | `question: Value error, question is empty` |
-| `QueryEmbeddingError` | 503 | `Azure OpenAI rejected the API key` |
+| `QueryEmbeddingError` | 503 | `The embedding API rejected the API key` |
 | `RetrievalUnavailableError` | 503 | `ChromaDB is not reachable` |
 | `RetrievalConfigError` and others | 500 | `Documents were embedded with ..., but queries use ...` |
 
@@ -600,14 +642,15 @@ Every error body is `{"detail": "<short message>"}`, without the question or a s
 pytest
 ```
 
-The unit tests run offline and never call Azure: they use a fake embedding client that
-raises real `openai` errors (401, 400, 5xx, dropped connections), so batching, retries,
-and the rejected-key handling are covered without spending API credits.
+The unit tests run offline and never call the embedding API: they use a fake embedding
+client that raises real `openai` errors (401, 400, 429 with or without `Retry-After`, 5xx,
+dropped connections), so batching, retries, rate limits, and the rejected-key handling are
+covered without spending the free allowance.
 
 The integration tests that embed (`test_pipeline.py`, `test_embedding_quality.py`, and
-the script tests) call the **real Azure OpenAI API** with the settings in `rag/.env`
+the script tests) call the **real Cloudflare Workers AI API** with the settings in `rag/.env`
 and are skipped without them. They send only short synthetic sentences, never real
-government documents, and cost credits, so run them only on purpose.
+government documents, and use the free daily allowance, so run them only on purpose.
 
 The integration tests use the **real SeaweedFS and ChromaDB containers** with the
 settings in `rag/.env`, but never the real data: they use a separate
@@ -619,10 +662,10 @@ running container they are skipped, and `pytest -rs` shows why.
 | --- | --- |
 | `tests/unit/*` | Nothing (fake embedding client; `test_api.py` uses a fake Retriever) |
 | `tests/integration/test_seaweedfs.py` | SeaweedFS |
-| `tests/integration/test_chromadb.py` | ChromaDB (synthetic vectors, no Azure OpenAI) |
-| `tests/integration/test_embedding_quality.py` | Azure OpenAI |
-| `tests/integration/test_process_documents_script.py` | SeaweedFS, ChromaDB, Azure OpenAI |
-| `tests/integration/test_search_script.py` | SeaweedFS, ChromaDB, Azure OpenAI |
+| `tests/integration/test_chromadb.py` | ChromaDB (synthetic vectors, no embedding API) |
+| `tests/integration/test_embedding_quality.py` | Embedding API |
+| `tests/integration/test_process_documents_script.py` | SeaweedFS, ChromaDB, embedding API |
+| `tests/integration/test_search_script.py` | SeaweedFS, ChromaDB, embedding API |
 
 | What | Command |
 | --- | --- |

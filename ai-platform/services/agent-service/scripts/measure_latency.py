@@ -6,8 +6,8 @@ Usage (from the agent-service folder):
     python scripts/measure_latency.py --requests 200 --llm-seconds 1.5 --slow-share 0.1
 --slow-seconds 40
 
-The real API, deadline and Knowledge Agent run; only the knowledge service and Azure
-OpenAI are replaced by fakes that wait. A share of the LLM calls can hang (slow-share),
+The real API, deadline and Knowledge Agent run; only the knowledge service and the
+LLM are replaced by fakes that wait. A share of the LLM calls can hang (slow-share),
 to show that every reply still arrives before the deadline. Memory is off.
 """
 
@@ -69,7 +69,7 @@ class WaitingRagClient:
 
 
 class WaitingChatModel(FakeListChatModel):
-    """Waits like Azure OpenAI; a share of calls hang until their timeout runs out."""
+    """Waits like the LLM provider; a share of calls hang until their timeout runs out."""
 
     seconds: float = 1.0
     slow_share: float = 0.0
@@ -152,8 +152,8 @@ def simulated_agent(args):
     # Settings like .env, with the simulated chat model
 
     settings = LLMSettings(
-        AZURE_OPENAI_ENDPOINT="https://synthetic.openai.azure.com/openai/v1",
-        AZURE_OPENAI_API_KEY="synthetic-key",
+        LLM_ENDPOINT="https://llm.synthetic.invalid/v1",
+        LLM_API_KEY="synthetic-key",
         LLM_MODEL="synthetic",
         LLM_TEMPERATURE=0.1,
         LLM_MAX_TOKENS=512,

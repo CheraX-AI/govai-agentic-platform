@@ -1,4 +1,4 @@
-"""OCR engine for the extraction agent that asks an Azure OpenAI vision deployment to read document images."""
+"""OCR engine for the extraction agent that asks a vision-capable LLM to read document images."""
 
 import importlib.util
 import io
@@ -34,7 +34,7 @@ from app.llm.vision import invoke_vision
 
 logger = logging.getLogger(__name__)
 
-ENGINE_NAME = "azure_openai_vision"
+ENGINE_NAME = "vision_model"
 PROMPT_VERSION = "v2"
 # Less time than this left means the vision call cannot finish
 MIN_VISION_SECONDS = 4
@@ -88,7 +88,7 @@ output: |
 # Public classes
 
 class VisionOcrEngine:
-    """Implements OcrEngine with a vision deployment; values come back as label pairs plus the leftover lines."""
+    """Implements OcrEngine with a vision model; values come back as label pairs plus the leftover lines."""
 
     name = ENGINE_NAME
 

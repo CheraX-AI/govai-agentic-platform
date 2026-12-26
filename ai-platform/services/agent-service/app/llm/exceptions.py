@@ -15,19 +15,19 @@ class LLMConfigError(LLMError):
 
 
 class LLMAuthError(LLMError):
-    """Azure OpenAI rejected the API key."""
+    """The LLM provider rejected the API key."""
 
 
 class LLMTimeoutError(LLMError):
-    """Azure OpenAI did not answer within the timeout."""
+    """The LLM provider did not answer within the timeout."""
 
 
 class LLMUnavailableError(LLMError):
-    """Azure OpenAI is not reachable, is rate limiting, or had a server error."""
+    """The LLM provider is not reachable, is rate limiting, or had a server error."""
 
 
 class LLMRequestError(LLMError):
-    """Azure OpenAI rejected the request, e.g. an unknown deployment or the content filter."""
+    """The LLM provider rejected the request, e.g. an unknown model or the content filter."""
 
 
 class UnsafeOutputError(LLMRequestError):

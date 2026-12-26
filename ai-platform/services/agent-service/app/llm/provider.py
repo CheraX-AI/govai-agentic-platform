@@ -1,4 +1,4 @@
-"""Creates the Azure OpenAI chat model and sends messages to it."""
+"""Creates the LLM chat model and sends messages to it."""
 
 import logging
 import time
@@ -61,11 +61,11 @@ class LLMProvider(BaseModel):
 
 
 def create_llm_provider(settings):
-    """Create the Azure OpenAI chat client from the settings. No API call is made."""
+    """Create the LLM chat client from the settings. No API call is made."""
 
     try:
 
-        # The Azure v1 endpoint speaks the OpenAI API, so no api-version is needed
+        # The endpoint speaks the OpenAI-compatible v1 API
 
         chat_model = ChatOpenAI(
             model=settings.model,
@@ -101,7 +101,7 @@ def load_llm_provider(env_file=ENV_FILE):
 
     settings = load_llm_settings(env_file=env_file)
 
-    # Create the Azure OpenAI client
+    # Create the LLM client
 
     provider = create_llm_provider(settings)
 
@@ -119,11 +119,11 @@ def invoke_llm(provider, messages, config=None, timeout=None):
     # A timeout of zero or less means the request has no time left
 
     if timeout is not None and timeout <= 0:
-        raise LLMTimeoutError("No time left to ask Azure OpenAI")
+        raise LLMTimeoutError("No time left to ask the LLM provider")
 
     try:
 
-        # Send the messages to Azure OpenAI; the timeout is passed on to this one request
+        # Send the messages to the LLM provider; the timeout is passed on to this one request
 
         options = {"timeout": timeout} if timeout is not None else {}
         reply = provider.chat_model.invoke(
@@ -136,10 +136,10 @@ def invoke_llm(provider, messages, config=None, timeout=None):
 
         raise to_llm_error(error) from None
 
-    # Azure's content filter can stop an answer part way; a partial answer is not shown
+    # A content filter can stop an answer part way; a partial answer is not shown
 
     if reply.response_metadata.get("finish_reason") == CONTENT_FILTER:
-        raise LLMRequestError("Azure OpenAI content filter blocked the answer")
+        raise LLMRequestError("The LLM provider's content filter blocked the answer")
 
     # An empty answer cannot be shown to a citizen
 
@@ -248,7 +248,7 @@ def check_reply_metadata(reply):
 
 
 def to_llm_error(error):
-    """Turn an Azure OpenAI client error into an LLMError subclass with a short message."""
+    """Turn an LLM client error into an LLMError subclass with a short message."""
 
     # Keep safe classified errors unchanged, but do not trust their text blindly.
     # A callback or adapter can raise our error type with an echoed identifier.
@@ -264,13 +264,13 @@ def to_llm_error(error):
     # Timeouts; APITimeoutError is a kind of APIConnectionError, so it is checked first
 
     if isinstance(error, (openai.APITimeoutError, TimeoutError)):
-        llm_error = LLMTimeoutError("Azure OpenAI did not respond in time")
+        llm_error = LLMTimeoutError("The LLM provider did not respond in time")
         return llm_error
 
-    # Network errors: Azure cannot be reached
+    # Network errors: the LLM provider cannot be reached
 
     if isinstance(error, (openai.APIConnectionError, ConnectionError)):
-        llm_error = LLMUnavailableError("Azure OpenAI is not reachable")
+        llm_error = LLMUnavailableError("The LLM provider is not reachable")
         return llm_error
 
     # Anything else without an HTTP status
@@ -279,13 +279,13 @@ def to_llm_error(error):
         llm_error = LLMError(f"LLM request failed: {error_summary(error)}")
         return llm_error
 
-    # HTTP errors: only the status and Azure's error code are kept, never the error body
+    # HTTP errors: only the status and the provider's error code are kept, never the error body
 
     status_code = error.status_code
 
     # Codes are provider-controlled text too; retain only fixed, recognized labels.
 
-    allowed_codes = {CONTENT_FILTER, "DeploymentNotFound", "invalid_request"}
+    allowed_codes = {CONTENT_FILTER, "invalid_request"}
     error_code = (
         error.code
         if isinstance(error.code, str) and error.code in allowed_codes
@@ -293,28 +293,26 @@ def to_llm_error(error):
     )
 
     if status_code in AUTH_STATUS_CODES:
-        llm_error = LLMAuthError("Azure OpenAI rejected the API key")
+        llm_error = LLMAuthError("The LLM provider rejected the API key")
 
     elif status_code in TIMEOUT_STATUS_CODES:
-        llm_error = LLMTimeoutError("Azure OpenAI did not respond in time")
+        llm_error = LLMTimeoutError("The LLM provider did not respond in time")
 
     elif status_code == RATE_LIMIT_STATUS_CODE:
-        llm_error = LLMUnavailableError("Azure OpenAI rate limit reached")
+        llm_error = LLMUnavailableError("The LLM provider rate limit was reached")
 
     elif status_code >= 500:
-        llm_error = LLMUnavailableError(f"Azure OpenAI server error ({status_code} {error_code})")
+        llm_error = LLMUnavailableError(f"The LLM provider had a server error ({status_code} {error_code})")
 
     elif error_code == CONTENT_FILTER:
-        llm_error = LLMRequestError("Azure OpenAI content filter blocked the request")
+        llm_error = LLMRequestError("The LLM provider's content filter blocked the request")
 
     elif status_code == NOT_FOUND_STATUS_CODE:
-        llm_error = LLMRequestError(
-            f"Azure OpenAI deployment not found, check LLM_MODEL ({error_code})"
-        )
+        llm_error = LLMRequestError("The LLM provider did not find the model, check LLM_MODEL")
 
     else:
         llm_error = LLMRequestError(
-            f"Azure OpenAI rejected the request ({status_code} {error_code})"
+            f"The LLM provider rejected the request ({status_code} {error_code})"
         )
 
     return llm_error
